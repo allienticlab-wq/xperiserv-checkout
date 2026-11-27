@@ -2684,12 +2684,17 @@ export async function handleZohoCallback(
 
   // Extract webhook vs return URL fields
   const eventType = String(rawPayload.event_type || '').toLowerCase();
-  const eventObj =
+  const rawEventObj =
     rawPayload.event_object?.payment ||
+    rawPayload.event_object?.payments ||
     rawPayload.event_object?.payment_link ||
+    rawPayload.event_object?.payment_links ||
     rawPayload.payment ||
+    rawPayload.payments ||
     rawPayload.payment_link ||
+    rawPayload.payment_links ||
     rawPayload;
+  const eventObj = Array.isArray(rawEventObj) ? rawEventObj[0] || rawPayload : rawEventObj;
 
   let txnid = String(
     rawPayload.txnid ||
@@ -2758,7 +2763,11 @@ export async function handleZohoCallback(
     try {
       if (zohoPaymentId) {
         apiStatusPayload = await ZohoPaymentsAdapter.fetchPaymentStatus(zohoPaymentId, zohoConfig);
-        const fetchedPayment = apiStatusPayload?.payment || apiStatusPayload?.data;
+        const rawFetchedPayment =
+          apiStatusPayload?.payments || apiStatusPayload?.payment || apiStatusPayload?.data;
+        const fetchedPayment = Array.isArray(rawFetchedPayment)
+          ? rawFetchedPayment[0]
+          : rawFetchedPayment;
         if (fetchedPayment?.status) {
           zohoStatus = String(fetchedPayment.status).toLowerCase();
           signatureVerified = true;
@@ -2768,9 +2777,20 @@ export async function handleZohoCallback(
           paymentLinkId,
           zohoConfig
         );
-        const fetchedLink = apiStatusPayload?.payment_link || apiStatusPayload?.data;
-        if (fetchedLink?.status) {
-          zohoStatus = String(fetchedLink.status).toLowerCase();
+        const rawFetchedLink =
+          apiStatusPayload?.payment_links ||
+          apiStatusPayload?.payment_link ||
+          apiStatusPayload?.data;
+        const fetchedLink = Array.isArray(rawFetchedLink) ? rawFetchedLink[0] : rawFetchedLink;
+        if (fetchedLink) {
+          if (fetchedLink.status) {
+            zohoStatus = String(fetchedLink.status).toLowerCase();
+          } else if (
+            Number(fetchedLink.amount_paid || 0) > 0 &&
+            Number(fetchedLink.amount_paid || 0) >= Number(fetchedLink.amount || 0)
+          ) {
+            zohoStatus = 'paid';
+          }
           if (fetchedLink.payments?.[0]?.payment_id) {
             zohoPaymentId = String(fetchedLink.payments[0].payment_id);
           }

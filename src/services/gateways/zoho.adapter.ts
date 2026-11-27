@@ -584,8 +584,17 @@ export class ZohoPaymentsAdapter {
       );
     }
 
-    const linkObj = parsed.payment_link || parsed.payments_session || parsed.data || parsed;
-    const redirectUrl = String(linkObj.url || linkObj.payment_url || parsed.url || '').trim();
+    const rawLink =
+      parsed.payment_links ||
+      parsed.payment_link ||
+      parsed.payments_sessions ||
+      parsed.payments_session ||
+      parsed.data ||
+      parsed;
+    const linkObj = Array.isArray(rawLink) ? rawLink[0] || {} : rawLink || {};
+    const redirectUrl = String(
+      linkObj.url || linkObj.payment_url || linkObj.short_url || parsed.url || ''
+    ).trim();
     const paymentLinkId = String(
       linkObj.payment_link_id || linkObj.payments_session_id || linkObj.id || ''
     ).trim();
@@ -696,7 +705,8 @@ export class ZohoPaymentsAdapter {
       );
     }
 
-    const rfd = parsed.refund || parsed.data || parsed;
+    const rawRfd = parsed.refunds || parsed.refund || parsed.data || parsed;
+    const rfd = Array.isArray(rawRfd) ? rawRfd[0] || {} : rawRfd || {};
     return {
       refundId: String(rfd.refund_id || rfd.id || `ZPAY-RFD-${Date.now().toString(36).toUpperCase()}`),
       status: String(rfd.status || 'initiated'),

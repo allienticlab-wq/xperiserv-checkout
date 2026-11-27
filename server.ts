@@ -3,7 +3,7 @@ import { createServer as createViteServer } from 'vite';
 import path from 'path';
 import crypto from 'crypto';
 import * as dotenv from 'dotenv';
-import { eq } from 'drizzle-orm';
+import { eq, inArray, sql } from 'drizzle-orm';
 import { db } from './src/db/index.ts';
 import {
   apiKeys,
@@ -271,6 +271,44 @@ app.post('/api/v1/admin/purge-data', optionalAuth, async (_req: AuthRequest, res
     res.json({ purged: true });
   } catch (error: any) {
     res.status(500).json({ error: error.message || 'Failed to purge data' });
+  }
+});
+
+// Reset Dashboard Stats (clears orders, payments, refunds, sessions & settlements while preserving products, payment links, GST info & gateway keys)
+app.post('/api/v1/admin/reset-stats', optionalAuth, async (req: AuthRequest, res) => {
+  try {
+    await ensureSeeded();
+    await db.execute(sql`
+      DELETE FROM refunds;
+      DELETE FROM payments;
+      DELETE FROM checkout_sessions;
+      DELETE FROM orders;
+      DELETE FROM settlement_records;
+      UPDATE customers SET total_orders = 0, total_spent_paise = 0, updated_at = NOW();
+      UPDATE payment_links SET purchases_count = 0, updated_at = NOW();
+      UPDATE coupons SET used_count = 0;
+    `);
+
+    await db.insert(auditLogs).values({
+      actorEmail: req.dbUser?.email || 'admin@xperiserv.in',
+      actorRole: 'Super Administrator',
+      action: 'DASHBOARD_STATS_RESET',
+      resourceType: 'platform_stats',
+      resourceId: 'all_metrics',
+      severity: 'WARN',
+      detailsJson: JSON.stringify({
+        resetAt: new Date().toISOString(),
+        preserved: ['products', 'private_products', 'payment_links', 'payment_gateways', 'merchant_tax_config'],
+      }),
+    });
+
+    res.json({
+      reset: true,
+      message:
+        'Dashboard stats, orders, payments, refunds, and settlements reset to 0. Products, payment links, and gateway keys were kept.',
+    });
+  } catch (error: any) {
+    res.status(500).json({ error: error.message || 'Failed to reset dashboard stats' });
   }
 });
 
@@ -1138,6 +1176,102 @@ app.patch('/api/v1/orders/:id', optionalAuth, async (req: AuthRequest, res) => {
     res.json({ order: updated[0] });
   } catch (error: any) {
     res.status(500).json({ error: error.message || 'Failed to update order' });
+  }
+});
+
+// Permanently delete a Normal (Public) or Private Link Order and its dependent records
+app.delete('/api/v1/orders/:id', optionalAuth, async (req: AuthRequest, res) => {
+  try {
+    await ensureSeeded();
+    const orderId = Number(req.params.id);
+    if (!Number.isInteger(orderId) || orderId <= 0) {
+      return res.status(400).json({ error: 'Invalid order ID' });
+    }
+
+    const found = await db.select().from(orders).where(eq(orders.id, orderId));
+    const order = found[0];
+    if (!order) {
+      return res.status(404).json({ error: 'Order not found' });
+    }
+
+    const orderPayments = await db
+      .select()
+      .from(payments)
+      .where(eq(payments.orderId, orderId));
+    const txnIds = orderPayments.map((p) => p.transactionId).filter(Boolean);
+
+    if (txnIds.length > 0) {
+      await db
+        .delete(settlementRecords)
+        .where(inArray(settlementRecords.transactionId, txnIds));
+    }
+
+    await db.delete(refunds).where(eq(refunds.orderId, orderId));
+    await db.delete(payments).where(eq(payments.orderId, orderId));
+    await db.delete(checkoutSessions).where(eq(checkoutSessions.orderId, orderId));
+    await db.delete(orders).where(eq(orders.id, orderId));
+
+    // Reconcile Private Link purchase counter if this was a paid private link order
+    if (order.paymentLinkId && order.paymentStatus === 'Paid') {
+      const linkRows = await db
+        .select()
+        .from(paymentLinks)
+        .where(eq(paymentLinks.id, order.paymentLinkId));
+      if (linkRows[0]) {
+        const nextCount = Math.max(0, Number(linkRows[0].purchasesCount || 0) - 1);
+        await db
+          .update(paymentLinks)
+          .set({ purchasesCount: nextCount, updatedAt: new Date() })
+          .where(eq(paymentLinks.id, order.paymentLinkId));
+      }
+    }
+
+    // Reconcile customer order count and total spend
+    if (order.customerId) {
+      const remainingOrders = await db
+        .select()
+        .from(orders)
+        .where(eq(orders.customerId, order.customerId));
+      const paidRemaining = remainingOrders.filter((o) => o.paymentStatus === 'Paid');
+      const totalSpentPaise = paidRemaining.reduce(
+        (sum, o) => sum + Number(o.totalAmountPaise || 0),
+        0
+      );
+      await db
+        .update(customers)
+        .set({
+          totalOrders: remainingOrders.length,
+          totalSpentPaise,
+          updatedAt: new Date(),
+        })
+        .where(eq(customers.id, order.customerId));
+    }
+
+    await db.insert(auditLogs).values({
+      actorEmail: req.dbUser?.email || 'admin@xperiserv.in',
+      actorRole: 'Super Administrator',
+      action: 'ORDER_DELETED',
+      resourceType: 'order',
+      resourceId: order.orderNumber,
+      severity: 'WARN',
+      detailsJson: JSON.stringify({
+        orderId,
+        orderNumber: order.orderNumber,
+        isPrivateLinkOrder: Boolean(order.isPrivateLinkOrder),
+        totalAmountPaise: order.totalAmountPaise,
+        deletedPaymentsCount: orderPayments.length,
+      }),
+    });
+
+    res.json({
+      deleted: true,
+      orderId,
+      orderNumber: order.orderNumber,
+      isPrivateLinkOrder: Boolean(order.isPrivateLinkOrder),
+      message: `${order.isPrivateLinkOrder ? 'Private' : 'Normal'} order ${order.orderNumber} deleted permanently.`,
+    });
+  } catch (error: any) {
+    res.status(500).json({ error: error.message || 'Failed to delete order' });
   }
 });
 

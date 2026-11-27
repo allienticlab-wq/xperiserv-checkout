@@ -345,6 +345,15 @@ export default function App() {
       }
     >
   >({});
+  const [deletingOrderId, setDeletingOrderId] = useState<number | null>(null);
+  const [resettingStats, setResettingStats] = useState(false);
+  const [confirmDialog, setConfirmDialog] = useState<{
+    kind: 'DELETE_ORDER' | 'RESET_STATS';
+    title: string;
+    description: string;
+    confirmLabel: string;
+    order?: any;
+  } | null>(null);
 
   // Routing State: / is Customer Storefront; /admin is Admin Portal (Login or Dashboard)
   const [isAdminRoute, setIsAdminRoute] = useState<boolean>(() => {
@@ -605,6 +614,83 @@ export default function App() {
       }
     } finally {
       setPurgingData(false);
+    }
+  };
+
+  const requestDeleteOrder = (ord: any) => {
+    setConfirmDialog({
+      kind: 'DELETE_ORDER',
+      title: `Delete ${ord.isPrivateLinkOrder ? 'Private' : 'Normal'} Order ${ord.orderNumber}?`,
+      description: `This permanently deletes order ${ord.orderNumber} (${ord.customerName} · ${formatINR(ord.totalAmountPaise)}) along with its linked payment attempts, refunds, and checkout session, and updates dashboard stats immediately.`,
+      confirmLabel: 'Delete Order',
+      order: ord,
+    });
+  };
+
+  const requestResetStats = () => {
+    setConfirmDialog({
+      kind: 'RESET_STATS',
+      title: 'Reset All Dashboard Stats to Zero?',
+      description:
+        'This clears all orders (Normal & Private), gateway transactions, refunds, checkout sessions, and settlement records, and resets revenue & counters to ₹0. Your Products, Private Products, Payment Links, Business GST Info, and Payment Gateway keys will NOT be deleted.',
+      confirmLabel: 'Reset Stats to 0',
+    });
+  };
+
+  const handleConfirmAction = async () => {
+    if (!confirmDialog) return;
+    const dialog = confirmDialog;
+
+    if (dialog.kind === 'DELETE_ORDER' && dialog.order) {
+      const ord = dialog.order;
+      setDeletingOrderId(ord.id);
+      try {
+        const res = await fetch(`/api/v1/orders/${ord.id}`, {
+          method: 'DELETE',
+          headers: authToken ? { Authorization: `Bearer ${authToken}` } : {},
+        });
+        const data = await res.json();
+        if (res.ok) {
+          if (selectedOrderDetail?.id === ord.id) setSelectedOrderDetail(null);
+          if (editingOrder?.id === ord.id) setEditingOrder(null);
+          if (invoicePreviewOrder?.id === ord.id) setInvoicePreviewOrder(null);
+          setConfirmDialog(null);
+          await fetchPlatformData();
+          showToast(data.message || `Deleted order ${ord.orderNumber}`);
+        } else {
+          showToast(data.error || 'Failed to delete order');
+        }
+      } catch {
+        showToast('Network error while deleting order');
+      } finally {
+        setDeletingOrderId(null);
+      }
+      return;
+    }
+
+    if (dialog.kind === 'RESET_STATS') {
+      setResettingStats(true);
+      try {
+        const res = await fetch('/api/v1/admin/reset-stats', {
+          method: 'POST',
+          headers: authToken ? { Authorization: `Bearer ${authToken}` } : {},
+        });
+        const data = await res.json();
+        if (res.ok) {
+          setSelectedOrderDetail(null);
+          setEditingOrder(null);
+          setInvoicePreviewOrder(null);
+          setConfirmDialog(null);
+          await fetchPlatformData();
+          showToast(data.message || 'Dashboard stats reset to zero');
+        } else {
+          showToast(data.error || 'Failed to reset stats');
+        }
+      } catch {
+        showToast('Network error while resetting stats');
+      } finally {
+        setResettingStats(false);
+      }
     }
   };
 
@@ -1651,6 +1737,37 @@ export default function App() {
               {/* 1. OVERVIEW DASHBOARD */}
               {activeSection === 'overview' && (
                 <div className="space-y-6">
+                  {/* Dashboard Quick Actions Bar */}
+                  <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-900/70 border border-slate-800 rounded-xl px-4 py-3">
+                    <div>
+                      <div className="text-xs font-semibold text-white">
+                        Live Revenue, Orders &amp; Settlement Overview
+                      </div>
+                      <div className="text-[11px] text-slate-400">
+                        Manage individual normal/private orders below or reset dashboard stats while keeping your products and gateway keys.
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => fetchPlatformData()}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 rounded-lg transition-colors"
+                      >
+                        <RefreshCw className="w-3.5 h-3.5" />
+                        <span>Refresh</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={resettingStats}
+                        onClick={requestResetStats}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-rose-500/15 hover:bg-rose-500/25 disabled:opacity-50 text-rose-300 border border-rose-500/40 rounded-lg transition-colors"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                        <span>{resettingStats ? 'Resetting...' : 'Reset Stats'}</span>
+                      </button>
+                    </div>
+                  </div>
+
                   {/* Top KPI Strip */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                     <div className="bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-1">
@@ -2020,23 +2137,57 @@ export default function App() {
                               <th className="py-2">Customer</th>
                               <th className="py-2">Status</th>
                               <th className="py-2 text-right">Amount</th>
+                              <th className="py-2 text-right">Delete</th>
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-slate-800/60">
-                            {ordersList.slice(0, 5).map((ord: any) => (
-                              <tr key={ord.id} className="hover:bg-slate-800/30">
-                                <td className="py-2.5 font-mono text-slate-200">
-                                  {ord.orderNumber}
-                                </td>
-                                <td className="py-2.5 text-slate-300">{ord.customerName}</td>
-                                <td className="py-2.5 text-slate-400">
-                                  {ord.orderStatus} · {ord.paymentStatus}
-                                </td>
-                                <td className="py-2.5 text-right font-mono tabular-nums text-white">
-                                  {formatINR(ord.totalAmountPaise)}
+                            {ordersList.length === 0 ? (
+                              <tr>
+                                <td colSpan={5} className="py-6 text-center text-slate-500">
+                                  No orders yet.
                                 </td>
                               </tr>
-                            ))}
+                            ) : (
+                              ordersList.slice(0, 6).map((ord: any) => (
+                                <tr key={ord.id} className="hover:bg-slate-800/30">
+                                  <td className="py-2.5">
+                                    <div className="flex items-center gap-1.5">
+                                      <span className="font-mono text-slate-200">
+                                        {ord.orderNumber}
+                                      </span>
+                                      <span
+                                        className={`px-1.5 py-0.5 text-[9px] font-mono rounded border ${
+                                          ord.isPrivateLinkOrder
+                                            ? 'bg-amber-950/70 text-amber-300 border-amber-500/40'
+                                            : 'bg-emerald-950/60 text-emerald-300 border-emerald-500/30'
+                                        }`}
+                                      >
+                                        {ord.isPrivateLinkOrder ? 'Private' : 'Normal'}
+                                      </span>
+                                    </div>
+                                  </td>
+                                  <td className="py-2.5 text-slate-300">{ord.customerName}</td>
+                                  <td className="py-2.5 text-slate-400">
+                                    {ord.orderStatus} · {ord.paymentStatus}
+                                  </td>
+                                  <td className="py-2.5 text-right font-mono tabular-nums text-white">
+                                    {formatINR(ord.totalAmountPaise)}
+                                  </td>
+                                  <td className="py-2.5 text-right">
+                                    <button
+                                      type="button"
+                                      disabled={deletingOrderId === ord.id}
+                                      onClick={() => requestDeleteOrder(ord)}
+                                      title={`Delete ${ord.isPrivateLinkOrder ? 'Private' : 'Normal'} Order ${ord.orderNumber}`}
+                                      className="inline-flex items-center gap-1 px-2 py-1 text-[10px] font-medium bg-rose-500/15 hover:bg-rose-500/30 disabled:opacity-50 text-rose-300 border border-rose-500/30 rounded transition-colors"
+                                    >
+                                      <Trash2 className="w-3 h-3" />
+                                      <span>{deletingOrderId === ord.id ? '...' : 'Delete'}</span>
+                                    </button>
+                                  </td>
+                                </tr>
+                              ))
+                            )}
                           </tbody>
                         </table>
                       </div>
@@ -2144,7 +2295,16 @@ export default function App() {
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={resettingStats}
+                        onClick={requestResetStats}
+                        className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold bg-rose-500/15 text-rose-300 border border-rose-500/40 rounded-lg hover:bg-rose-500/25 disabled:opacity-50"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                        Reset Stats
+                      </button>
                       <button
                         onClick={() => setActiveSection('business-gst')}
                         className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold bg-amber-500/20 text-amber-300 border border-amber-500/40 rounded-lg hover:bg-amber-500/30"
@@ -2344,19 +2504,28 @@ export default function App() {
                                       >
                                         Invoice
                                       </button>
-                                      <button
-                                        onClick={() =>
-                                          setSelectedOrderDetail(
-                                            selectedOrderDetail?.id === ord.id ? null : ord
-                                          )
-                                        }
-                                        className="px-2.5 py-1 text-[11px] font-medium bg-slate-800 text-slate-300 rounded hover:bg-slate-700 whitespace-nowrap"
-                                      >
-                                        Timeline
-                                      </button>
-                                    </div>
-                                  </td>
-                                </tr>
+                                        <button
+                                          onClick={() =>
+                                            setSelectedOrderDetail(
+                                              selectedOrderDetail?.id === ord.id ? null : ord
+                                            )
+                                          }
+                                          className="px-2.5 py-1 text-[11px] font-medium bg-slate-800 text-slate-300 rounded hover:bg-slate-700 whitespace-nowrap"
+                                        >
+                                          Timeline
+                                        </button>
+                                        <button
+                                          type="button"
+                                          disabled={deletingOrderId === ord.id}
+                                          onClick={() => requestDeleteOrder(ord)}
+                                          className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold bg-rose-500/15 text-rose-300 border border-rose-500/40 rounded hover:bg-rose-500/30 disabled:opacity-50 whitespace-nowrap"
+                                        >
+                                          <Trash2 className="w-3 h-3" />
+                                          <span>{deletingOrderId === ord.id ? 'Deleting...' : 'Delete'}</span>
+                                        </button>
+                                      </div>
+                                    </td>
+                                  </tr>
                               );
                             })}
                         </tbody>
@@ -5361,15 +5530,24 @@ export default function App() {
                                             >
                                               Edit Order
                                             </button>
-                                            <button
-                                              onClick={() => setInvoicePreviewOrder(ord)}
-                                              className="px-2.5 py-1 text-[11px] font-medium bg-slate-800 text-slate-200 rounded hover:bg-slate-700"
-                                            >
-                                              Invoice
-                                            </button>
-                                          </div>
-                                        </td>
-                                      </tr>
+                                              <button
+                                                onClick={() => setInvoicePreviewOrder(ord)}
+                                                className="px-2.5 py-1 text-[11px] font-medium bg-slate-800 text-slate-200 rounded hover:bg-slate-700"
+                                              >
+                                                Invoice
+                                              </button>
+                                              <button
+                                                type="button"
+                                                disabled={deletingOrderId === ord.id}
+                                                onClick={() => requestDeleteOrder(ord)}
+                                                className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold bg-rose-500/15 text-rose-300 border border-rose-500/40 rounded hover:bg-rose-500/30 disabled:opacity-50"
+                                              >
+                                                <Trash2 className="w-3 h-3" />
+                                                <span>{deletingOrderId === ord.id ? '...' : 'Delete'}</span>
+                                              </button>
+                                            </div>
+                                          </td>
+                                        </tr>
                                     );
                                   })
                               )}
@@ -6089,6 +6267,52 @@ export default function App() {
             showToast('Product details updated');
           }}
         />
+      )}
+
+      {/* Custom In-App Confirmation Modal for Delete Order & Reset Stats */}
+      {confirmDialog && (
+        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-md bg-slate-900 border border-rose-500/40 rounded-2xl p-6 space-y-4 shadow-2xl">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-rose-500/15 border border-rose-500/40 flex items-center justify-center shrink-0">
+                <AlertTriangle className="w-5 h-5 text-rose-400" />
+              </div>
+              <div className="space-y-1">
+                <h3 className="text-sm font-bold text-white">{confirmDialog.title}</h3>
+                <p className="text-xs text-slate-300 leading-relaxed">
+                  {confirmDialog.description}
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-800">
+              <button
+                type="button"
+                disabled={resettingStats || deletingOrderId !== null}
+                onClick={() => setConfirmDialog(null)}
+                className="px-3.5 py-2 text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 rounded-lg"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={resettingStats || deletingOrderId !== null}
+                onClick={handleConfirmAction}
+                className="px-4 py-2 text-xs font-semibold bg-rose-600 hover:bg-rose-500 disabled:opacity-50 text-white rounded-lg inline-flex items-center gap-1.5"
+              >
+                {confirmDialog.kind === 'RESET_STATS' ? (
+                  <RotateCcw className="w-3.5 h-3.5" />
+                ) : (
+                  <Trash2 className="w-3.5 h-3.5" />
+                )}
+                <span>
+                  {resettingStats || deletingOrderId !== null
+                    ? 'Processing...'
+                    : confirmDialog.confirmLabel}
+                </span>
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );
