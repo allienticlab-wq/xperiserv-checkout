@@ -33,7 +33,10 @@ export interface ZohoCreatePaymentLinkResult {
 }
 
 export const ZOHO_PAYMENTS_SCOPES =
-  'ZohoPay.payments.CREATE,ZohoPay.payments.READ,ZohoPay.payments.UPDATE,ZohoPay.refunds.CREATE,ZohoPay.refunds.READ';
+  'ZohoPay.payments.CREATE,ZohoPay.payments.READ,ZohoPay.refunds.CREATE,ZohoPay.refunds.READ';
+
+export const ZOHO_PAYMENTS_SANDBOX_SCOPES =
+  'ZohoPaySandbox.payments.CREATE,ZohoPaySandbox.payments.READ,ZohoPaySandbox.refunds.CREATE,ZohoPaySandbox.refunds.READ';
 
 export const ALL_ZOHO_DCS: ZohoDataCenter[] = ['IN', 'COM', 'EU', 'AU', 'AE', 'SG'];
 
@@ -130,6 +133,10 @@ export class ZohoPaymentsAdapter {
     return environment === 'SANDBOX' ? `zohopaysandbox.${cleanAcc}` : `zohopay.${cleanAcc}`;
   }
 
+  static getScopes(environment: 'SANDBOX' | 'PRODUCTION' = 'PRODUCTION'): string {
+    return environment === 'SANDBOX' ? ZOHO_PAYMENTS_SANDBOX_SCOPES : ZOHO_PAYMENTS_SCOPES;
+  }
+
   private static validateOAuthInputs(
     clientId: string,
     clientSecret: string,
@@ -198,6 +205,7 @@ export class ZohoPaymentsAdapter {
     redirectUri: string
   ): {
     authorizeUrl: string;
+    standardAuthorizeUrl: string;
     redirectUri: string;
     apiConsoleUrl: string;
     soid: string;
@@ -207,41 +215,45 @@ export class ZohoPaymentsAdapter {
     const dc = normalizeZohoRegion(config.region);
     const accountId = cleanZohoValue(config.accountId);
     const clientId = cleanZohoValue(config.clientId);
+    const env: 'SANDBOX' | 'PRODUCTION' =
+      config.environment === 'SANDBOX' ? 'SANDBOX' : 'PRODUCTION';
 
     if (!accountId) {
-      throw new Error('Enter your Zoho Payments Account ID before starting Zoho ORG OAuth.');
+      throw new Error('Enter your Zoho Payments Account ID before starting Zoho OAuth.');
     }
     if (!clientId) {
       throw new Error(
-        `Enter your Zoho OAuth Client ID (1000.xxxx) from ${this.getApiConsoleUrl(dc)} before starting Zoho ORG OAuth.`
+        `Enter your Zoho OAuth Client ID (1000.xxxx) from ${this.getApiConsoleUrl(dc)} before starting Zoho OAuth.`
       );
     }
     if (clientId.startsWith('1003.')) {
       throw new Error(
-        `Keys starting with "1003." are Zoho Payments Frontend Widget API Keys. Create an ORG OAuth Client (1000.xxxx) at ${this.getApiConsoleUrl(dc)}.`
+        `Keys starting with "1003." are Zoho Payments Frontend Widget API Keys. Create an OAuth Client (1000.xxxx) at ${this.getApiConsoleUrl(dc)}.`
       );
     }
 
-    const soid = this.getSoid(accountId, config.environment || 'PRODUCTION');
+    const soid = this.getSoid(accountId, env);
+    const scopes = this.getScopes(env);
     const oauthBase = this.getOAuthBaseUrl(dc);
     const qs = new URLSearchParams({
-      scope: ZOHO_PAYMENTS_SCOPES,
+      scope: scopes,
       client_id: clientId,
       soid,
       response_type: 'code',
       redirect_uri: redirectUri,
       access_type: 'offline',
       prompt: 'consent',
-      state: `zpay_${dc}_${config.environment || 'PRODUCTION'}`,
+      state: `zpay_${dc}_${env}`,
     });
 
     return {
       authorizeUrl: `${oauthBase}/oauth/v2/org/auth?${qs.toString()}`,
+      standardAuthorizeUrl: `${oauthBase}/oauth/v2/auth?${qs.toString()}`,
       redirectUri,
       apiConsoleUrl: this.getApiConsoleUrl(dc),
       soid,
       region: dc,
-      scopes: ZOHO_PAYMENTS_SCOPES,
+      scopes,
     };
   }
 
@@ -276,24 +288,23 @@ export class ZohoPaymentsAdapter {
     }
     this.validateOAuthInputs(clientId, clientSecret, dc);
 
-    const buildParams = (envDc: ZohoDataCenter): Record<string, string> => {
+    const buildParams = (includeRedirect: boolean): Record<string, string> => {
       const p: Record<string, string> = {
         grant_type: 'authorization_code',
         client_id: clientId,
         client_secret: clientSecret,
         code,
       };
-      if (redirectUri) {
+      if (includeRedirect && redirectUri) {
         p.redirect_uri = redirectUri;
       }
       if (accountId) {
         p.soid = this.getSoid(accountId, config.environment || 'PRODUCTION');
       }
-      void envDc;
       return p;
     };
 
-    const primary = await this.postOAuthToken(dc, buildParams(dc));
+    const primary = await this.postOAuthToken(dc, buildParams(true));
     if (primary.ok) {
       return {
         accessToken: String(primary.parsed.access_token),
@@ -304,10 +315,25 @@ export class ZohoPaymentsAdapter {
       };
     }
 
+    // If user generated a Self-Client grant token in Zoho API Console, Zoho rejects redirect_uri.
+    // Retry once without redirect_uri when redirect_uri was sent and error isn't invalid_client.
+    if (redirectUri && primary.errCode && primary.errCode !== 'invalid_client') {
+      const selfClientTry = await this.postOAuthToken(dc, buildParams(false));
+      if (selfClientTry.ok) {
+        return {
+          accessToken: String(selfClientTry.parsed.access_token),
+          refreshToken: String(selfClientTry.parsed.refresh_token || ''),
+          apiDomain: String(selfClientTry.parsed.api_domain || ''),
+          oauthRegion: dc,
+          expiresIn: Number(selfClientTry.parsed.expires_in || 3600),
+        };
+      }
+    }
+
     if (primary.errCode === 'invalid_client') {
       const otherDcs = ALL_ZOHO_DCS.filter((candidate) => candidate !== dc);
       for (const altDc of otherDcs) {
-        const alt = await this.postOAuthToken(altDc, buildParams(altDc));
+        const alt = await this.postOAuthToken(altDc, buildParams(true));
         if (alt.ok) {
           return {
             accessToken: String(alt.parsed.access_token),
@@ -319,7 +345,7 @@ export class ZohoPaymentsAdapter {
         }
         if (alt.errCode && alt.errCode !== 'invalid_client') {
           throw new Error(
-            `Data Center mismatch: Your Client ID & Client Secret belong to Zoho "${altDc}" (${this.getOAuthBaseUrl(altDc)}), NOT "${dc}". Zoho ${altDc} returned: ${alt.errReason}. Switch Zoho Data Center Region to "${altDc}" and retry.`
+            `Data Center mismatch: Your Client ID & Client Secret belong to Zoho "${altDc}" (${this.getOAuthBaseUrl(altDc)}), NOT "${dc}". Zoho ${altDc} returned: ${alt.errReason}. Create your India app at https://api-console.zoho.in.`
           );
         }
       }
@@ -429,12 +455,14 @@ export class ZohoPaymentsAdapter {
 
     // 2. No Refresh Token yet — try Zoho ORG client_credentials flow if Account ID is present
     if (accountId) {
+      const env: 'SANDBOX' | 'PRODUCTION' =
+        config.environment === 'SANDBOX' ? 'SANDBOX' : 'PRODUCTION';
       const ccParams = {
         grant_type: 'client_credentials',
         client_id: clientId,
         client_secret: clientSecret,
-        soid: this.getSoid(accountId, config.environment || 'PRODUCTION'),
-        scope: ZOHO_PAYMENTS_SCOPES,
+        soid: this.getSoid(accountId, env),
+        scope: this.getScopes(env),
       };
       const ccPrimary = await this.postOAuthToken(dc, ccParams);
       if (ccPrimary.ok) {

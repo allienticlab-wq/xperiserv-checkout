@@ -2490,6 +2490,31 @@ app.post('/api/v1/gateways/ZOHO_PAYMENTS/oauth-url', optionalAuth, async (req: A
       : `${getRequestBaseUrl(req)}/api/v1/oauth/zoho/callback`;
 
     const result = ZohoPaymentsAdapter.buildOrgOAuthAuthorizeUrl(mergedConfig, redirectUri);
+
+    // Remember the exact redirect_uri used to initiate OAuth so the callback exchanges with a 100% matching URI
+    let ruleObj: Record<string, any> = {};
+    try {
+      ruleObj = JSON.parse(gw.routingRuleJson || '{}') || {};
+    } catch {
+      ruleObj = {};
+    }
+    ruleObj.zohoRegion = 'IN';
+    ruleObj.domesticOnly = true;
+    ruleObj.lastOAuthRedirectUri = redirectUri;
+
+    await db
+      .update(paymentGateways)
+      .set({
+        environment: mergedConfig.environment,
+        merchantId: mergedConfig.accountId,
+        publicKeyOrClientId: mergedConfig.clientId,
+        encryptedSecretOrSalt: mergedConfig.clientSecret || gw.encryptedSecretOrSalt,
+        supportedCurrencies: 'INR',
+        routingRuleJson: JSON.stringify(ruleObj),
+        updatedAt: new Date(),
+      })
+      .where(eq(paymentGateways.code, 'ZOHO_PAYMENTS'));
+
     res.json(result);
   } catch (error: any) {
     res.status(400).json({ error: error.message || 'Failed to generate Zoho ORG OAuth URL' });
@@ -2589,25 +2614,27 @@ app.get('/api/v1/oauth/zoho/callback', async (req, res) => {
       );
     }
 
-    const baseConfig = resolveZohoCredentials(gw);
-    const effectiveConfig = {
-      ...baseConfig,
-      region: locationParam ? normalizeZohoRegion(locationParam) : baseConfig.region,
-    };
-    const redirectUri = `${getRequestBaseUrl(req)}/api/v1/oauth/zoho/callback`;
-
-    const exchange = await ZohoPaymentsAdapter.exchangeAuthorizationCode(
-      effectiveConfig,
-      code,
-      redirectUri
-    );
-
     let ruleObj: Record<string, any> = {};
     try {
       ruleObj = JSON.parse(gw.routingRuleJson || '{}') || {};
     } catch {
       ruleObj = {};
     }
+
+    const baseConfig = resolveZohoCredentials(gw);
+    const effectiveConfig = {
+      ...baseConfig,
+      region: locationParam ? normalizeZohoRegion(locationParam) : 'IN',
+    };
+    const redirectUri =
+      (typeof ruleObj.lastOAuthRedirectUri === 'string' && ruleObj.lastOAuthRedirectUri.trim()) ||
+      `${getRequestBaseUrl(req)}/api/v1/oauth/zoho/callback`;
+
+    const exchange = await ZohoPaymentsAdapter.exchangeAuthorizationCode(
+      effectiveConfig,
+      code,
+      redirectUri
+    );
 
     const finalRefreshToken = exchange.refreshToken || effectiveConfig.refreshToken || '';
     if (!finalRefreshToken) {
@@ -2753,8 +2780,18 @@ app.post('/api/v1/gateways/ZOHO_PAYMENTS/exchange-code', optionalAuth, async (re
           : baseConfig.clientSecret,
     };
 
+    let savedRuleObj: Record<string, any> = {};
+    try {
+      savedRuleObj = JSON.parse(gw.routingRuleJson || '{}') || {};
+    } catch {
+      savedRuleObj = {};
+    }
+
     const callbackUri =
-      extractedRedirectUri || `${getRequestBaseUrl(req)}/api/v1/oauth/zoho/callback`;
+      extractedRedirectUri ||
+      (typeof savedRuleObj.lastOAuthRedirectUri === 'string' &&
+        savedRuleObj.lastOAuthRedirectUri.trim()) ||
+      `${getRequestBaseUrl(req)}/api/v1/oauth/zoho/callback`;
 
     const exchange = await ZohoPaymentsAdapter.exchangeAuthorizationCode(
       mergedConfig,

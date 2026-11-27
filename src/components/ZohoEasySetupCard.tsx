@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   CheckCircle2,
   Copy,
@@ -10,6 +10,7 @@ import {
   RefreshCw,
   ShieldCheck,
   Sparkles,
+  Upload,
 } from 'lucide-react';
 
 export interface ZohoGatewayDraft {
@@ -72,14 +73,18 @@ export const ZohoEasySetupCard: React.FC<ZohoEasySetupCardProps> = ({
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [preparingConnect, setPreparingConnect] = useState(false);
   const [authorizeUrl, setAuthorizeUrl] = useState<string | null>(null);
+  const [standardAuthorizeUrl, setStandardAuthorizeUrl] = useState<string | null>(null);
   const [awaitingApproval, setAwaitingApproval] = useState(false);
   const [manualInput, setManualInput] = useState('');
   const [exchangingCode, setExchangingCode] = useState(false);
   const [editingConnected, setEditingConnected] = useState(false);
+  const [inlineError, setInlineError] = useState<string | null>(null);
+  const jsonFileInputRef = useRef<HTMLInputElement | null>(null);
 
   // Strictly Domestic India Only (zoho.in · INR)
   const regionCode = 'IN';
   const apiConsoleUrl = 'https://api-console.zoho.in/add?client_type=ORG';
+  const clientAppName = 'Allientic Checkout';
   const origin =
     typeof window !== 'undefined' ? window.location.origin : 'https://checkout.xperiserv.in';
   const redirectUri = `${origin}/api/v1/oauth/zoho/callback`;
@@ -89,16 +94,35 @@ export const ZohoEasySetupCard: React.FC<ZohoEasySetupCardProps> = ({
   const accountId = (draft.merchantId || '').trim();
   const clientId = (draft.publicKeyOrClientId || '').trim();
   const clientSecret = (draft.secretOrSalt || '').trim();
+  const environment = draft.environment === 'SANDBOX' ? 'SANDBOX' : 'PRODUCTION';
 
   const isWidgetKeyMistake = clientId.startsWith('1003.');
+  const isSwappedMistake = clientSecret.startsWith('1000.') && !clientId.startsWith('1000.');
   const step1Done = accountId.length >= 5;
   const step2Done =
     clientId.length >= 8 &&
     !isWidgetKeyMistake &&
+    !isSwappedMistake &&
     (clientSecret.length >= 8 || Boolean(gw.hasSecretConfigured));
   const isConnected = Boolean(
     gw.hasRefreshTokenConfigured && (gw.healthStatus === 'Healthy' || verifyResult?.verified)
   );
+
+  // Clear stale authorize URLs whenever key inputs or environment change
+  const updateZohoDraft = (patch: Partial<ZohoGatewayDraft>) => {
+    setInlineError(null);
+    if (
+      patch.merchantId !== undefined ||
+      patch.publicKeyOrClientId !== undefined ||
+      patch.secretOrSalt !== undefined ||
+      patch.environment !== undefined
+    ) {
+      setAuthorizeUrl(null);
+      setStandardAuthorizeUrl(null);
+      setAwaitingApproval(false);
+    }
+    onChangeDraft(patch);
+  };
 
   // Auto-refresh when returning from the Zoho approval tab
   useEffect(() => {
@@ -120,6 +144,7 @@ export const ZohoEasySetupCard: React.FC<ZohoEasySetupCardProps> = ({
     if (isConnected && awaitingApproval) {
       setAwaitingApproval(false);
       setAuthorizeUrl(null);
+      setStandardAuthorizeUrl(null);
       setEditingConnected(false);
       showToast('Zoho Payments India connected and ready!');
     }
@@ -132,17 +157,65 @@ export const ZohoEasySetupCard: React.FC<ZohoEasySetupCardProps> = ({
     setTimeout(() => setCopiedKey((prev) => (prev === key ? null : prev)), 2000);
   };
 
+  const handleUploadClientJson = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text);
+      const container = parsed.web || parsed.installed || parsed.client || parsed;
+      const extractedId = String(container?.client_id || parsed?.client_id || '').trim();
+      const extractedSecret = String(container?.client_secret || parsed?.client_secret || '').trim();
+      if (!extractedId || !extractedSecret) {
+        const msg =
+          'Could not find client_id and client_secret in that JSON file. Download the Client JSON from Zoho API Console → Client Secret tab.';
+        setInlineError(msg);
+        showToast(msg);
+        return;
+      }
+      updateZohoDraft({
+        publicKeyOrClientId: extractedId,
+        secretOrSalt: extractedSecret,
+        zohoRegion: 'IN',
+        supportedCurrencies: 'INR',
+      });
+      showToast('Auto-filled Client ID and Client Secret from Zoho JSON!');
+    } catch {
+      const msg = 'Invalid JSON file. Please upload the .json file downloaded from Zoho API Console.';
+      setInlineError(msg);
+      showToast(msg);
+    }
+  };
+
   const handlePrepareConnect = async () => {
+    setInlineError(null);
     if (!step1Done) {
-      showToast('Step 1: Please enter your Zoho Account ID first.');
+      const msg =
+        'Step 1 required: Enter your Zoho Payments Account ID (from Zoho Payments India → Settings → Account Details).';
+      setInlineError(msg);
+      showToast(msg);
       return;
     }
     if (isWidgetKeyMistake) {
-      showToast('Client ID starting with 1003. is a Widget key. Use a 1000. Client ID from Zoho API Console India.');
+      const msg =
+        'Client ID starting with "1003." is a Widget Key. Use a "1000." OAuth Client ID from api-console.zoho.in instead.';
+      setInlineError(msg);
+      showToast(msg);
+      return;
+    }
+    if (isSwappedMistake) {
+      const msg =
+        'Your Client ID and Client Secret look swapped (Client Secret starts with "1000."). Swap them and try again.';
+      setInlineError(msg);
+      showToast(msg);
       return;
     }
     if (!step2Done) {
-      showToast('Step 2: Please paste both Client ID and Client Secret first.');
+      const msg =
+        'Step 2 required: Paste your Client ID (1000.xxxx) and Client Secret, or upload your Zoho Client JSON file.';
+      setInlineError(msg);
+      showToast(msg);
       return;
     }
 
@@ -188,8 +261,9 @@ export const ZohoEasySetupCard: React.FC<ZohoEasySetupCardProps> = ({
       }
 
       setAuthorizeUrl(data.authorizeUrl);
+      setStandardAuthorizeUrl(data.standardAuthorizeUrl || null);
       setAwaitingApproval(true);
-      showToast('Ready! Click "Approve in Zoho" below to finish connecting.');
+      showToast('Ready! Click "Approve in Zoho India" below to finish connecting.');
     } catch {
       showToast('Could not connect to server. Please try again.');
     } finally {
@@ -224,6 +298,7 @@ export const ZohoEasySetupCard: React.FC<ZohoEasySetupCardProps> = ({
         setManualInput('');
         setShowManualCode(false);
         setAuthorizeUrl(null);
+        setStandardAuthorizeUrl(null);
         setAwaitingApproval(false);
         setEditingConnected(false);
         if (data.gateway) {
@@ -378,7 +453,7 @@ export const ZohoEasySetupCard: React.FC<ZohoEasySetupCardProps> = ({
                   : 'bg-slate-950 border-slate-800'
               }`}
             >
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
                 <div className="flex items-center gap-2">
                   <span
                     className={`w-5 h-5 rounded-full flex items-center justify-center text-[11px] font-bold ${
@@ -391,30 +466,52 @@ export const ZohoEasySetupCard: React.FC<ZohoEasySetupCardProps> = ({
                   </span>
                   <span className="font-semibold text-white">Enter Zoho India Account ID</span>
                 </div>
-                {editingConnected ? (
-                  <button
-                    type="button"
-                    onClick={() => setEditingConnected(false)}
-                    className="text-[11px] text-slate-400 hover:text-white"
-                  >
-                    Cancel Edit
-                  </button>
-                ) : (
-                  <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/30 text-emerald-300">
-                    zoho.in · INR Only
-                  </span>
-                )}
+                <div className="flex items-center gap-1.5">
+                  <div className="inline-flex rounded-lg bg-slate-900 border border-slate-800 p-0.5 text-[10px] font-semibold">
+                    <button
+                      type="button"
+                      onClick={() => updateZohoDraft({ environment: 'PRODUCTION' })}
+                      className={`px-2 py-0.5 rounded-md transition-colors ${
+                        environment === 'PRODUCTION'
+                          ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+                          : 'text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      Live
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => updateZohoDraft({ environment: 'SANDBOX' })}
+                      className={`px-2 py-0.5 rounded-md transition-colors ${
+                        environment === 'SANDBOX'
+                          ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
+                          : 'text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      Sandbox
+                    </button>
+                  </div>
+                  {editingConnected && (
+                    <button
+                      type="button"
+                      onClick={() => setEditingConnected(false)}
+                      className="text-[11px] text-slate-400 hover:text-white ml-1"
+                    >
+                      Cancel
+                    </button>
+                  )}
+                </div>
               </div>
 
               <div>
                 <label className="text-[11px] text-slate-400 block mb-1">
-                  Zoho Payments Account ID *
+                  Zoho Payments Account ID ({environment === 'SANDBOX' ? 'Sandbox' : 'Live'}) *
                 </label>
                 <input
                   type="text"
                   value={draft.merchantId}
                   onChange={(e) =>
-                    onChangeDraft({
+                    updateZohoDraft({
                       merchantId: e.target.value,
                       zohoRegion: regionCode,
                       supportedCurrencies: 'INR',
@@ -426,7 +523,7 @@ export const ZohoEasySetupCard: React.FC<ZohoEasySetupCardProps> = ({
               </div>
 
               <p className="text-[11px] text-slate-400">
-                Find this in <strong className="text-slate-200">Zoho Payments India → Settings → Account Details</strong>. Only shown for domestic Indian (INR) payments.
+                Open <strong className="text-slate-200">Zoho Payments India → Settings → Account Details</strong> and copy your numeric <strong className="text-slate-200">Account ID</strong>.
               </p>
             </div>
 
@@ -438,55 +535,95 @@ export const ZohoEasySetupCard: React.FC<ZohoEasySetupCardProps> = ({
                   : 'bg-slate-950 border-slate-800'
               }`}
             >
-              <div className="flex items-center gap-2">
-                <span
-                  className={`w-5 h-5 rounded-full flex items-center justify-center text-[11px] font-bold ${
-                    step2Done
-                      ? 'bg-emerald-500 text-slate-950'
-                      : 'bg-slate-800 text-slate-200 border border-slate-700'
-                  }`}
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div className="flex items-center gap-2">
+                  <span
+                    className={`w-5 h-5 rounded-full flex items-center justify-center text-[11px] font-bold ${
+                      step2Done
+                        ? 'bg-emerald-500 text-slate-950'
+                        : 'bg-slate-800 text-slate-200 border border-slate-700'
+                    }`}
+                  >
+                    {step2Done ? '✓' : '2'}
+                  </span>
+                  <span className="font-semibold text-white">Create Zoho India App &amp; Paste Keys</span>
+                </div>
+
+                <input
+                  ref={jsonFileInputRef}
+                  type="file"
+                  accept=".json,application/json"
+                  onChange={handleUploadClientJson}
+                  className="hidden"
+                />
+                <button
+                  type="button"
+                  onClick={() => jsonFileInputRef.current?.click()}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-emerald-300 font-medium text-[11px] transition-colors"
                 >
-                  {step2Done ? '✓' : '2'}
-                </span>
-                <span className="font-semibold text-white">Create Zoho India App &amp; Paste 2 Keys</span>
+                  <Upload className="w-3 h-3" />
+                  <span>Upload Zoho JSON</span>
+                </button>
               </div>
 
               <div className="bg-slate-900/90 border border-slate-800 rounded-lg p-3 space-y-2.5">
-                <p className="text-[11px] text-slate-300 leading-relaxed">
-                  Click <strong className="text-white">Open Zoho India Console</strong> → choose{' '}
-                  <strong className="text-emerald-300">Server-based Applications</strong> → paste the Redirect URL below → click Create:
-                </p>
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <p className="text-[11px] text-slate-300 leading-relaxed">
+                    Open Zoho Console → choose{' '}
+                    <strong className="text-emerald-300">Server-based Applications</strong> → paste these 3 exact values:
+                  </p>
                   <a
                     href={apiConsoleUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-emerald-300 font-semibold text-[11px] transition-colors"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-emerald-300 font-semibold text-[11px] transition-colors shrink-0"
                   >
                     <span>Open Zoho India Console</span>
                     <ExternalLink className="w-3 h-3" />
                   </a>
-                  <button
-                    type="button"
-                    onClick={() => copyText('redirect', redirectUri, 'Redirect URL')}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-medium text-[11px] transition-colors"
-                  >
-                    {copiedKey === 'redirect' ? (
-                      <>
-                        <Check className="w-3 h-3 text-emerald-400" />
-                        <span className="text-emerald-300">Redirect URL Copied!</span>
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="w-3 h-3 text-slate-400" />
-                        <span>Copy Redirect URL</span>
-                      </>
-                    )}
-                  </button>
                 </div>
-                <div className="text-[10px] font-mono text-slate-400 truncate bg-slate-950 px-2.5 py-1.5 rounded border border-slate-800">
-                  {redirectUri}
+
+                {/* Exact 3 Fields Zoho Server-based Applications Form Asks For */}
+                <div className="space-y-1.5 pt-0.5">
+                  {[
+                    { key: 'name', label: 'Client Name', value: clientAppName },
+                    { key: 'homepage', label: 'Homepage URL', value: origin },
+                    { key: 'redirect', label: 'Authorized Redirect URI', value: redirectUri },
+                  ].map((item) => (
+                    <div
+                      key={item.key}
+                      className="flex items-center justify-between gap-2 bg-slate-950 px-2.5 py-1.5 rounded border border-slate-800"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="text-[10px] text-slate-400">{item.label}</div>
+                        <div className="text-[11px] font-mono text-slate-200 truncate">
+                          {item.value}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => copyText(item.key, item.value, item.label)}
+                        className="shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[10px] font-medium text-slate-200"
+                      >
+                        {copiedKey === item.key ? (
+                          <>
+                            <Check className="w-3 h-3 text-emerald-400" />
+                            <span className="text-emerald-300">Copied</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="w-3 h-3 text-slate-400" />
+                            <span>Copy</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  ))}
                 </div>
+
+                <p className="text-[10px] text-slate-400">
+                  After clicking <strong>Create</strong> in Zoho, copy <strong>Client ID</strong> &amp; <strong>Client Secret</strong> below (or click <em>Download Client JSON</em> in Zoho and upload it above).
+                </p>
               </div>
 
               <div className="space-y-2.5">
@@ -497,7 +634,7 @@ export const ZohoEasySetupCard: React.FC<ZohoEasySetupCardProps> = ({
                   <input
                     type="text"
                     value={draft.publicKeyOrClientId}
-                    onChange={(e) => onChangeDraft({ publicKeyOrClientId: e.target.value })}
+                    onChange={(e) => updateZohoDraft({ publicKeyOrClientId: e.target.value })}
                     placeholder="1000.XXXXXXXXXXXXXXXXXXXXXXXXXXXXXX"
                     className={`w-full bg-slate-900 border rounded-lg px-3 py-2 font-mono text-slate-100 focus:outline-none ${
                       isWidgetKeyMistake
@@ -531,14 +668,26 @@ export const ZohoEasySetupCard: React.FC<ZohoEasySetupCardProps> = ({
                   <input
                     type={showSecret ? 'text' : 'password'}
                     value={draft.secretOrSalt}
-                    onChange={(e) => onChangeDraft({ secretOrSalt: e.target.value })}
+                    onChange={(e) => updateZohoDraft({ secretOrSalt: e.target.value })}
                     placeholder={
                       gw.hasSecretConfigured
                         ? '•••••••••••••••• (Saved — paste to replace)'
                         : 'Paste Client Secret from Zoho API Console'
                     }
-                    className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 font-mono text-slate-100 focus:outline-none focus:border-emerald-500"
+                    className={`w-full bg-slate-900 border rounded-lg px-3 py-2 font-mono text-slate-100 focus:outline-none ${
+                      isSwappedMistake
+                        ? 'border-rose-500 focus:border-rose-400'
+                        : 'border-slate-700 focus:border-emerald-500'
+                    }`}
                   />
+                  {isSwappedMistake && (
+                    <div className="mt-1.5 flex items-start gap-1.5 text-[11px] text-rose-300 bg-rose-950/40 border border-rose-500/30 rounded p-2">
+                      <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                      <span>
+                        Your Client Secret starts with <span className="font-mono font-bold">1000.</span> — your Client ID and Client Secret appear swapped!
+                      </span>
+                    </div>
+                  )}
                 </div>
               </div>
             </div>
@@ -553,24 +702,35 @@ export const ZohoEasySetupCard: React.FC<ZohoEasySetupCardProps> = ({
               </div>
 
               <p className="text-[11px] text-slate-300 leading-relaxed">
-                No manual tokens needed. Click below to save your keys and approve Zoho Payments India in one click:
+                Click below to save your keys and open Zoho India&apos;s approval screen ({environment === 'SANDBOX' ? 'Sandbox' : 'Live'}):
               </p>
+
+              {inlineError && (
+                <div className="flex items-start gap-2 text-[11px] text-amber-200 bg-amber-950/50 border border-amber-500/40 rounded-lg p-2.5">
+                  <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-amber-400" />
+                  <span>{inlineError}</span>
+                </div>
+              )}
 
               {!authorizeUrl ? (
                 <button
                   type="button"
-                  disabled={preparingConnect || !step1Done || !step2Done}
+                  disabled={preparingConnect}
                   onClick={handlePrepareConnect}
-                  className="w-full py-2.5 px-4 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-800 disabled:text-slate-500 text-white font-semibold text-xs transition-colors flex items-center justify-center gap-2"
+                  className={`w-full py-2.5 px-4 rounded-lg font-semibold text-xs transition-colors flex items-center justify-center gap-2 ${
+                    step1Done && step2Done
+                      ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                      : 'bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700'
+                  }`}
                 >
                   <Sparkles className="w-4 h-4" />
                   <span>
                     {preparingConnect
-                      ? 'Preparing Zoho Sign-In...'
+                      ? 'Preparing Zoho India Sign-In...'
                       : !step1Done
-                      ? 'Complete Step 1 (Account ID) First'
+                      ? 'Enter Step 1 (Account ID) to Connect'
                       : !step2Done
-                      ? 'Complete Step 2 (Client ID & Secret) First'
+                      ? 'Enter Step 2 (Client ID & Secret) to Connect'
                       : 'Save Keys & Connect Zoho India →'}
                   </span>
                 </button>
@@ -578,7 +738,7 @@ export const ZohoEasySetupCard: React.FC<ZohoEasySetupCardProps> = ({
                 <div className="space-y-2.5 bg-slate-950 border border-emerald-500/40 rounded-lg p-3">
                   <div className="text-[11px] text-emerald-300 font-medium flex items-center gap-1.5">
                     <CheckCircle2 className="w-3.5 h-3.5" />
-                    <span>Keys saved! Now click below and press "Accept" in Zoho India:</span>
+                    <span>Keys saved! Click below and press &quot;Accept&quot; in Zoho India:</span>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
                     <a
@@ -588,7 +748,7 @@ export const ZohoEasySetupCard: React.FC<ZohoEasySetupCardProps> = ({
                       onClick={() => setAwaitingApproval(true)}
                       className="flex-1 py-2.5 px-4 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs text-center inline-flex items-center justify-center gap-1.5 transition-colors"
                     >
-                      <span>Approve in Zoho (Opens New Tab)</span>
+                      <span>Approve in Zoho India (Opens New Tab)</span>
                       <ExternalLink className="w-3.5 h-3.5" />
                     </a>
                     <button
@@ -600,6 +760,20 @@ export const ZohoEasySetupCard: React.FC<ZohoEasySetupCardProps> = ({
                       {verifying ? 'Checking...' : 'I Approved — Check Now'}
                     </button>
                   </div>
+                  {standardAuthorizeUrl && (
+                    <div className="text-[10px] text-slate-400 flex items-center justify-between gap-2 pt-0.5">
+                      <span>Did Zoho show an error on the ORG page?</span>
+                      <a
+                        href={standardAuthorizeUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={() => setAwaitingApproval(true)}
+                        className="text-emerald-400 hover:underline font-medium shrink-0"
+                      >
+                        Try Standard Zoho Auth Link →
+                      </a>
+                    </div>
+                  )}
                   {awaitingApproval && (
                     <div className="text-[10px] text-slate-400">
                       Waiting for Zoho approval… Once you click Accept in the Zoho tab, this card will automatically turn green.
@@ -608,7 +782,7 @@ export const ZohoEasySetupCard: React.FC<ZohoEasySetupCardProps> = ({
                 </div>
               )}
 
-              {/* Optional Paste Redirect URL / Code */}
+              {/* Optional Paste Redirect URL / Self-Client Code */}
               <div className="pt-1">
                 <button
                   type="button"
@@ -617,25 +791,36 @@ export const ZohoEasySetupCard: React.FC<ZohoEasySetupCardProps> = ({
                 >
                   {showManualCode
                     ? 'Hide manual code paste'
-                    : 'Having trouble with redirect? Paste the Zoho redirect URL or code instead'}
+                    : 'Using Self Client or having redirect trouble? Paste Zoho URL or Grant Code'}
                 </button>
                 {showManualCode && (
-                  <div className="mt-2 flex items-center gap-2">
-                    <input
-                      type="text"
-                      value={manualInput}
-                      onChange={(e) => setManualInput(e.target.value)}
-                      placeholder="Paste full redirect URL or 1000.xxxx code"
-                      className="flex-1 bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 font-mono text-[11px] text-slate-100 focus:outline-none focus:border-emerald-500"
-                    />
-                    <button
-                      type="button"
-                      disabled={exchangingCode}
-                      onClick={handleExchangeCode}
-                      className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-[11px] font-semibold"
-                    >
-                      {exchangingCode ? 'Connecting...' : 'Connect'}
-                    </button>
+                  <div className="mt-2 space-y-1.5">
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="text"
+                        value={manualInput}
+                        onChange={(e) => setManualInput(e.target.value)}
+                        placeholder="Paste redirected URL (?code=1000...) or Self-Client Grant Code"
+                        className="flex-1 bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 font-mono text-[11px] text-slate-100 focus:outline-none focus:border-emerald-500"
+                      />
+                      <button
+                        type="button"
+                        disabled={exchangingCode}
+                        onClick={handleExchangeCode}
+                        className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-[11px] font-semibold"
+                      >
+                        {exchangingCode ? 'Connecting...' : 'Connect'}
+                      </button>
+                    </div>
+                    <p className="text-[10px] text-slate-400">
+                      Works with both Server-based redirect URLs and Zoho Self-Client generated codes (scopes:{' '}
+                      <span className="font-mono text-slate-300">
+                        {environment === 'SANDBOX'
+                          ? 'ZohoPaySandbox.payments.CREATE,ZohoPaySandbox.payments.READ,ZohoPaySandbox.refunds.CREATE,ZohoPaySandbox.refunds.READ'
+                          : 'ZohoPay.payments.CREATE,ZohoPay.payments.READ,ZohoPay.refunds.CREATE,ZohoPay.refunds.READ'}
+                      </span>
+                      ).
+                    </p>
                   </div>
                 )}
               </div>
@@ -685,7 +870,7 @@ export const ZohoEasySetupCard: React.FC<ZohoEasySetupCardProps> = ({
                 <label className="text-slate-400 block mb-1">Environment Mode</label>
                 <select
                   value={draft.environment || 'PRODUCTION'}
-                  onChange={(e) => onChangeDraft({ environment: e.target.value })}
+                  onChange={(e) => updateZohoDraft({ environment: e.target.value })}
                   className="w-full bg-slate-900 border border-slate-800 rounded-lg px-3 py-2 font-mono text-slate-100"
                 >
                   <option value="PRODUCTION">PRODUCTION (Live India Payments)</option>
