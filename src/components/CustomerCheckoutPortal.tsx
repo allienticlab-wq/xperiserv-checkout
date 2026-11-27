@@ -82,26 +82,7 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
   const [acceptedTermsAndPrivacy, setAcceptedTermsAndPrivacy] = useState<boolean>(true);
 
   const enabledGateways = gateways.filter((g) => g.enabled);
-  const defaultGw =
-    enabledGateways.find((g) => g.code === session?.selectedGateway) ||
-    enabledGateways.find((g) => g.isDefault) ||
-    enabledGateways[0];
-
-  // Customer Gateway Choice: PayU India, Zoho Payments, PayPal, or PayGlocal
-  const [selectedGatewayCode, setSelectedGatewayCode] = useState<
-    'PAYU' | 'ZOHO_PAYMENTS' | 'PAYPAL' | 'PAYGLOCAL'
-  >((defaultGw?.code as 'PAYU' | 'ZOHO_PAYMENTS' | 'PAYPAL' | 'PAYGLOCAL') || 'PAYU');
-
-  useEffect(() => {
-    if (
-      enabledGateways.length > 0 &&
-      !enabledGateways.some((g) => g.code === selectedGatewayCode)
-    ) {
-      setSelectedGatewayCode(
-        enabledGateways[0].code as 'PAYU' | 'ZOHO_PAYMENTS' | 'PAYPAL' | 'PAYGLOCAL'
-      );
-    }
-  }, [enabledGateways, selectedGatewayCode]);
+  const [selectedCurrency, setSelectedCurrency] = useState<string>('INR');
 
   // Guest Customer Details (Production clean defaults)
   const [customerName, setCustomerName] = useState<string>(order?.customerName || '');
@@ -186,7 +167,37 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
       panNumber: '',
     },
   });
-  const [selectedCurrency, setSelectedCurrency] = useState<string>('INR');
+
+  // Zoho Payments is strictly Domestic India (IN + INR) only
+  const isIndiaDomesticForZoho =
+    selectedCurrency === 'INR' && (!geoInfo.countryCode || geoInfo.countryCode.toUpperCase() === 'IN');
+  const checkoutGateways = enabledGateways.filter(
+    (g) => g.code !== 'ZOHO_PAYMENTS' || isIndiaDomesticForZoho
+  );
+  const zohoHiddenByRegionOrCurrency =
+    !isIndiaDomesticForZoho && enabledGateways.some((g) => g.code === 'ZOHO_PAYMENTS');
+
+  const defaultGw =
+    checkoutGateways.find((g) => g.code === session?.selectedGateway) ||
+    checkoutGateways.find((g) => g.isDefault) ||
+    checkoutGateways[0] ||
+    enabledGateways[0];
+
+  // Customer Gateway Choice: PayU India, Zoho Payments (India Only), PayPal, or PayGlocal
+  const [selectedGatewayCode, setSelectedGatewayCode] = useState<
+    'PAYU' | 'ZOHO_PAYMENTS' | 'PAYPAL' | 'PAYGLOCAL'
+  >((defaultGw?.code as 'PAYU' | 'ZOHO_PAYMENTS' | 'PAYPAL' | 'PAYGLOCAL') || 'PAYU');
+
+  useEffect(() => {
+    if (
+      checkoutGateways.length > 0 &&
+      !checkoutGateways.some((g) => g.code === selectedGatewayCode)
+    ) {
+      setSelectedGatewayCode(
+        checkoutGateways[0].code as 'PAYU' | 'ZOHO_PAYMENTS' | 'PAYPAL' | 'PAYGLOCAL'
+      );
+    }
+  }, [checkoutGateways, selectedGatewayCode]);
 
   const detectLocationAndCurrency = async (countryOverride?: string) => {
     try {
@@ -1101,13 +1112,13 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                           )}
                         </div>
 
-                        {/* Payment Gateway Selection: PayU India, Zoho Payments, PayPal, or PayGlocal */}
+                        {/* Payment Gateway Selection: PayU India, Zoho Payments (India Only), PayPal, or PayGlocal */}
                         <div className="space-y-2">
                           <label className="block text-xs font-semibold text-slate-300">
                             Select Payment Gateway
                           </label>
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                            {enabledGateways.map((gw) => {
+                            {checkoutGateways.map((gw) => {
                               const isSelected = selectedGatewayCode === gw.code;
                               const label =
                                 gw.code === 'PAYU'
@@ -1116,7 +1127,7 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                                   ? 'PayPal'
                                   : gw.code === 'PAYGLOCAL'
                                   ? 'PayGlocal'
-                                  : 'Zoho Payments';
+                                  : 'Zoho Payments (India Only)';
                               const desc =
                                 gw.code === 'PAYU'
                                   ? 'PayU India Hosted Checkout (UPI, Cards, NetBanking)'
@@ -1124,7 +1135,7 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                                   ? 'PayPal Checkout (PayPal Wallet, Global Cards & PayLater)'
                                   : gw.code === 'PAYGLOCAL'
                                   ? 'PayGlocal Cross-Border & Domestic (130+ Currencies, Cards & UPI)'
-                                  : 'Zoho Payments Checkout (UPI, Cards, NetBanking)';
+                                  : 'India Domestic INR Only (UPI, Cards, NetBanking)';
                               return (
                                 <button
                                   key={gw.code}
@@ -1153,6 +1164,11 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                               );
                             })}
                           </div>
+                          {zohoHiddenByRegionOrCurrency && (
+                            <p className="text-[11px] text-slate-400">
+                              Zoho Payments supports Domestic India (INR) orders only — international currencies route via PayGlocal / PayPal.
+                            </p>
+                          )}
                         </div>
 
                         {/* Mandatory Xperiserv.in Terms & Privacy Policy Acceptance Checkbox */}
@@ -1915,13 +1931,13 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                       </div>
                     </div>
 
-                    {/* Step 2: Customer Choice — PayU India, Zoho Payments, PayPal, or PayGlocal */}
+                    {/* Step 2: Customer Choice — PayU India, Zoho Payments (India Only), PayPal, or PayGlocal */}
                     <div className="space-y-3">
                       <h2 className="text-xs font-semibold text-slate-300">
-                        2. Select Payment Gateway (PayU India, Zoho Payments, PayPal, or PayGlocal)
+                        2. Select Payment Gateway (PayU India, Zoho Payments India Only, PayPal, or PayGlocal)
                       </h2>
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                        {enabledGateways.map((gw) => {
+                        {checkoutGateways.map((gw) => {
                           const isSelected = selectedGatewayCode === gw.code;
                           const label =
                             gw.code === 'PAYU'
@@ -1930,7 +1946,7 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                               ? 'PayPal'
                               : gw.code === 'PAYGLOCAL'
                               ? 'PayGlocal'
-                              : 'Zoho Payments';
+                              : 'Zoho Payments (India Only)';
                           const desc =
                             gw.code === 'PAYU'
                               ? 'Official PayU India Hosted Checkout (SHA-512 Verified)'
@@ -1938,7 +1954,7 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                               ? 'Official PayPal Checkout (Orders v2 · Global & India)'
                               : gw.code === 'PAYGLOCAL'
                               ? 'Official PayGlocal Checkout (Cross-Border 130+ Currencies & Domestic UPI/Cards)'
-                              : 'Official Zoho Payments Hosted Checkout (HMAC-SHA256 Verified)';
+                              : 'India Domestic INR Only (UPI, RuPay/Domestic Cards, NetBanking)';
                           return (
                             <button
                               key={gw.code}
@@ -1967,6 +1983,11 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                           );
                         })}
                       </div>
+                      {zohoHiddenByRegionOrCurrency && (
+                        <p className="text-xs text-slate-400">
+                          Zoho Payments supports Domestic India (INR) orders only — international currencies route via PayGlocal / PayPal.
+                        </p>
+                      )}
                     </div>
 
                     {/* Step 3: Mandatory Xperiserv.in Terms & Policies Acceptance */}

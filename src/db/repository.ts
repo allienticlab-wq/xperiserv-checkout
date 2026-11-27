@@ -323,7 +323,7 @@ export async function ensureSeeded() {
         },
         {
           code: 'ZOHO_PAYMENTS',
-          displayName: 'Zoho Payments (OAuth 2.0 + Payment Links)',
+          displayName: 'Zoho Payments India (Domestic INR Only)',
           enabled: true,
           isDefault: false,
           environment: process.env.ZOHO_PAYMENTS_ENVIRONMENT || 'PRODUCTION',
@@ -331,7 +331,7 @@ export async function ensureSeeded() {
           publicKeyOrClientId: process.env.ZOHO_OAUTH_CLIENT_ID || '',
           encryptedSecretOrSalt: process.env.ZOHO_OAUTH_CLIENT_SECRET || '',
           webhookSecret: process.env.ZOHO_WEBHOOK_SECRET || '',
-          supportedCurrencies: 'INR,USD,EUR,GBP,AED,SGD,AUD,CAD',
+          supportedCurrencies: 'INR',
           supportedMethods: 'UPI,CARD,NETBANKING',
           minTransactionPaise: 100,
           maxTransactionPaise: 25000000,
@@ -340,9 +340,11 @@ export async function ensureSeeded() {
             manualSelectionAllowed: true,
             b2bInvoicePreferred: true,
             walletsSupported: false,
-            zohoRegion: process.env.ZOHO_PAYMENTS_REGION || 'IN',
+            domesticOnly: true,
+            countryRestriction: 'IN',
+            zohoRegion: 'IN',
             refreshToken: process.env.ZOHO_OAUTH_REFRESH_TOKEN || '',
-            notes: 'Official Zoho Payments OAuth 2.0 & Payment Links Gateway',
+            notes: 'Official Zoho Payments Domestic India Only (INR · UPI, Cards, NetBanking)',
           }),
           healthStatus: 'Operational',
           successRatePercent: 100,
@@ -440,6 +442,10 @@ export async function ensureSeeded() {
       if (LEGACY_DUMMY_MIDS.has(cleanMid)) updates.merchantId = '';
       if (LEGACY_DUMMY_KEYS.has(cleanKey)) updates.publicKeyOrClientId = '';
       if (LEGACY_DUMMY_SECRETS.has(cleanSec)) updates.encryptedSecretOrSalt = '';
+      if (gw.code === 'ZOHO_PAYMENTS' && gw.supportedCurrencies !== 'INR') {
+        updates.supportedCurrencies = 'INR';
+        updates.displayName = 'Zoho Payments India (Domestic INR Only)';
+      }
       if (Object.keys(updates).length > 0) {
         await db
           .update(paymentGateways)
@@ -607,9 +613,10 @@ export async function getPlatformSnapshot() {
       const privateKeyId = String(ruleObj.privateKeyId || gw.publicKeyOrClientId || '').trim();
       const publicKeyId = String(ruleObj.publicKeyId || gw.publicKeyOrClientId || '').trim();
       const refreshToken = String(ruleObj.refreshToken || '').trim();
-      const zohoRegion = normalizeZohoRegion(ruleObj.zohoRegion || 'IN');
+      const zohoRegion = gw.code === 'ZOHO_PAYMENTS' ? 'IN' : normalizeZohoRegion(ruleObj.zohoRegion || 'IN');
       return {
         ...gw,
+        supportedCurrencies: gw.code === 'ZOHO_PAYMENTS' ? 'INR' : gw.supportedCurrencies,
         secretOrSalt: rawSecret,
         webhookSecret: rawWebhook,
         privateKeyId,
@@ -1583,26 +1590,28 @@ export async function processCheckoutPayment(input: {
           billingParsed = {};
         }
 
-        const orderBaseCurr = String(order.currency || 'INR').toUpperCase();
-        const displayCurr = String(billingParsed.displayCurrency || orderBaseCurr).toUpperCase();
-        const fxRate = Number(billingParsed.exchangeRate || 1);
-        const effectiveAmountMajor =
-          displayCurr !== orderBaseCurr && Number.isFinite(fxRate) && fxRate > 0 && fxRate !== 1
-            ? Number(((order.totalAmountPaise / 100) * fxRate).toFixed(2))
-            : Number((order.totalAmountPaise / 100).toFixed(2));
+        const detectedCountry = String(billingParsed.detectedCountry || '').trim().toUpperCase();
+        const displayCurr = String(billingParsed.displayCurrency || order.currency || 'INR').toUpperCase();
+        if (displayCurr !== 'INR' || (detectedCountry && detectedCountry !== 'IN')) {
+          throw new Error(
+            'Zoho Payments is restricted to Domestic India (INR) orders only. Please switch currency to INR (India) or choose PayGlocal / PayPal for international payments.'
+          );
+        }
+
+        const effectiveAmountMajor = Number((order.totalAmountPaise / 100).toFixed(2));
 
         const zohoLink = await ZohoPaymentsAdapter.createPaymentLink(
           {
             referenceNumber: txnid,
             amountMajor: effectiveAmountMajor,
-            currency: displayCurr,
+            currency: 'INR',
             description: `Allientic Order ${order.orderNumber}`,
             customerName: finalCustomerName,
             customerEmail: finalCustomerEmail,
             customerPhone: finalCustomerMobile,
             returnUrl: callbackUrl,
           },
-          zohoConfig
+          { ...zohoConfig, region: 'IN' }
         );
 
         const insertedPendingPayment = await db
@@ -1624,7 +1633,7 @@ export async function processCheckoutPayment(input: {
             signatureVerified: false,
             requestHash: crypto
               .createHash('sha256')
-              .update(`${zohoConfig.accountId}|${txnid}|${effectiveAmountMajor}|${displayCurr}`)
+              .update(`${zohoConfig.accountId}|${txnid}|${effectiveAmountMajor}|INR`)
               .digest('hex'),
             responseHash: null,
             errorCode: null,

@@ -2365,9 +2365,9 @@ app.patch('/api/v1/gateways/:code', optionalAuth, async (req: AuthRequest, res) 
     }
 
     if (code === 'ZOHO_PAYMENTS') {
-      if (zohoRegion !== undefined) {
-        existingRuleObj.zohoRegion = normalizeZohoRegion(String(zohoRegion));
-      }
+      existingRuleObj.zohoRegion = 'IN';
+      existingRuleObj.domesticOnly = true;
+      existingRuleObj.countryRestriction = 'IN';
       if (refreshToken !== undefined && !String(refreshToken).includes('••')) {
         existingRuleObj.refreshToken = cleanZohoScalar(refreshToken);
       }
@@ -2393,7 +2393,9 @@ app.patch('/api/v1/gateways/:code', optionalAuth, async (req: AuthRequest, res) 
             ? Number(maxTransactionPaise)
             : existing[0].maxTransactionPaise,
         supportedCurrencies:
-          supportedCurrencies !== undefined
+          code === 'ZOHO_PAYMENTS'
+            ? 'INR'
+            : supportedCurrencies !== undefined
             ? String(supportedCurrencies).trim()
             : existing[0].supportedCurrencies,
         supportedMethods:
@@ -2439,7 +2441,7 @@ app.patch('/api/v1/gateways/:code', optionalAuth, async (req: AuthRequest, res) 
         secretOrSalt: rawUpdatedSecret,
         webhookSecret: updated[0].webhookSecret || '',
         refreshToken: String(existingRuleObj.refreshToken || '').trim(),
-        zohoRegion: normalizeZohoRegion(existingRuleObj.zohoRegion || 'IN'),
+        zohoRegion: code === 'ZOHO_PAYMENTS' ? 'IN' : normalizeZohoRegion(existingRuleObj.zohoRegion || 'IN'),
         hasRefreshTokenConfigured: Boolean(String(existingRuleObj.refreshToken || '').trim().length > 0),
         privateKeyId: String(existingRuleObj.privateKeyId || updated[0].publicKeyOrClientId || '').trim(),
         publicKeyId: String(existingRuleObj.publicKeyId || updated[0].publicKeyOrClientId || '').trim(),
@@ -2457,7 +2459,7 @@ app.patch('/api/v1/gateways/:code', optionalAuth, async (req: AuthRequest, res) 
   }
 });
 
-// Zoho Payments 1-Click ORG OAuth URL Builder
+// Zoho Payments 1-Click ORG OAuth URL Builder (India Domestic Only)
 app.post('/api/v1/gateways/ZOHO_PAYMENTS/oauth-url', optionalAuth, async (req: AuthRequest, res) => {
   try {
     await ensureSeeded();
@@ -2474,9 +2476,7 @@ app.post('/api/v1/gateways/ZOHO_PAYMENTS/oauth-url', optionalAuth, async (req: A
     const mergedConfig = {
       ...baseConfig,
       environment: ((req.body?.environment as 'SANDBOX' | 'PRODUCTION') || baseConfig.environment),
-      region: req.body?.zohoRegion
-        ? normalizeZohoRegion(String(req.body.zohoRegion))
-        : baseConfig.region,
+      region: 'IN' as const,
       accountId: req.body?.accountId ? String(req.body.accountId).trim() : baseConfig.accountId,
       clientId: req.body?.clientId ? String(req.body.clientId).trim() : baseConfig.clientId,
       clientSecret:
@@ -2496,6 +2496,56 @@ app.post('/api/v1/gateways/ZOHO_PAYMENTS/oauth-url', optionalAuth, async (req: A
   }
 });
 
+function escapeHtmlText(str: string): string {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function renderZohoOAuthResultPage(opts: {
+  success: boolean;
+  title: string;
+  detail: string;
+  adminUrl: string;
+}): string {
+  const accent = opts.success ? '#10b981' : '#f43f5e';
+  const badgeBg = opts.success ? 'rgba(16,185,129,0.15)' : 'rgba(244,63,94,0.15)';
+  const icon = opts.success ? '✓' : '!';
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>${escapeHtmlText(opts.title)} — Allientic Checkout</title>
+  <style>
+    body { margin:0; font-family: system-ui, -apple-system, sans-serif; background:#020617; color:#f8fafc; min-height:100vh; display:flex; align-items:center; justify-content:center; padding:24px; }
+    .card { max-width:480px; width:100%; background:#0f172a; border:1px solid #1e293b; border-radius:16px; padding:28px; box-shadow:0 20px 50px rgba(0,0,0,0.5); text-align:center; }
+    .icon { width:52px; height:52px; border-radius:50%; background:${badgeBg}; color:${accent}; font-size:26px; font-weight:700; display:inline-flex; align-items:center; justify-content:center; margin-bottom:14px; border:1px solid ${accent}; }
+    h1 { margin:0 0 10px; font-size:20px; color:#fff; }
+    p { margin:0 0 20px; font-size:13px; line-height:1.6; color:#cbd5e1; word-break:break-word; }
+    .btn { display:inline-block; padding:11px 20px; border-radius:10px; background:#10b981; color:#020617; text-decoration:none; font-weight:700; font-size:13px; }
+    .note { margin-top:14px; font-size:11px; color:#94a3b8; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="icon">${icon}</div>
+    <h1>${escapeHtmlText(opts.title)}</h1>
+    <p>${escapeHtmlText(opts.detail)}</p>
+    <a class="btn" href="${escapeHtmlText(opts.adminUrl)}">Open Admin Portal →</a>
+    <div class="note">${
+      opts.success
+        ? 'You can safely close this tab — your Admin Portal tab will update automatically.'
+        : 'Close this tab and adjust your Zoho settings in Admin Portal → 8. Payment Gateways.'
+    }</div>
+  </div>
+</body>
+</html>`;
+}
+
 // Zoho Payments ORG OAuth Redirect Callback (exchanges ?code= for permanent refresh_token)
 app.get('/api/v1/oauth/zoho/callback', async (req, res) => {
   const code = String(req.query.code || '').trim();
@@ -2506,10 +2556,18 @@ app.get('/api/v1/oauth/zoho/callback', async (req, res) => {
 
   if (errorParam || !code) {
     const reason = errorParam || 'Zoho did not return an authorization code.';
-    return res.redirect(
-      303,
-      `/admin?section=gateways&zoho_oauth_error=${encodeURIComponent(reason)}`
-    );
+    const adminUrl = `/admin?section=gateways&zoho_oauth_error=${encodeURIComponent(reason)}`;
+    if (String(req.headers.accept || '').includes('text/html')) {
+      return res.status(200).type('html').send(
+        renderZohoOAuthResultPage({
+          success: false,
+          title: 'Zoho Connection Not Completed',
+          detail: reason,
+          adminUrl,
+        })
+      );
+    }
+    return res.redirect(303, adminUrl);
   }
 
   try {
@@ -2520,9 +2578,14 @@ app.get('/api/v1/oauth/zoho/callback', async (req, res) => {
       .where(eq(paymentGateways.code, 'ZOHO_PAYMENTS'));
     const gw = rows[0];
     if (!gw) {
-      return res.redirect(
-        303,
-        `/admin?section=gateways&zoho_oauth_error=${encodeURIComponent('Zoho Payments gateway row not found')}`
+      const adminUrl = `/admin?section=gateways&zoho_oauth_error=${encodeURIComponent('Zoho Payments gateway row not found')}`;
+      return res.status(404).type('html').send(
+        renderZohoOAuthResultPage({
+          success: false,
+          title: 'Zoho Gateway Not Found',
+          detail: 'Zoho Payments gateway record was not found in database.',
+          adminUrl,
+        })
       );
     }
 
@@ -2548,9 +2611,16 @@ app.get('/api/v1/oauth/zoho/callback', async (req, res) => {
 
     const finalRefreshToken = exchange.refreshToken || effectiveConfig.refreshToken || '';
     if (!finalRefreshToken) {
-      return res.redirect(
-        303,
-        `/admin?section=gateways&zoho_oauth_error=${encodeURIComponent('Zoho exchanged the code for an access token, but did not issue a refresh_token. Revoke the previous authorization in Zoho Accounts → Security → Authorized Websites and reconnect with prompt=consent.')}`
+      const msg =
+        'Zoho exchanged the code for an access token, but did not issue a refresh_token. Revoke the previous authorization in Zoho Accounts → Security → Authorized Websites and reconnect.';
+      const adminUrl = `/admin?section=gateways&zoho_oauth_error=${encodeURIComponent(msg)}`;
+      return res.status(200).type('html').send(
+        renderZohoOAuthResultPage({
+          success: false,
+          title: 'Refresh Token Not Returned',
+          detail: msg,
+          adminUrl,
+        })
       );
     }
 
@@ -2590,22 +2660,35 @@ app.get('/api/v1/oauth/zoho/callback', async (req, res) => {
       }),
     });
 
-    const msgParam = encodeURIComponent(
-      verifyRes.message || `Zoho Payments OAuth connected on ${exchange.oauthRegion}!`
-    );
-    return res.redirect(
-      303,
-      `/admin?section=gateways&zoho_oauth=success&zoho_oauth_msg=${msgParam}`
+    const msgText =
+      verifyRes.message || `Zoho Payments connected on ${exchange.oauthRegion}!`;
+    const adminUrl = `/admin?section=gateways&zoho_oauth=success&zoho_oauth_msg=${encodeURIComponent(msgText)}`;
+
+    return res.status(200).type('html').send(
+      renderZohoOAuthResultPage({
+        success: verifyRes.verified,
+        title: verifyRes.verified
+          ? 'Zoho Payments Connected!'
+          : 'Zoho Token Saved (Check Account ID)',
+        detail: msgText,
+        adminUrl,
+      })
     );
   } catch (err: any) {
-    return res.redirect(
-      303,
-      `/admin?section=gateways&zoho_oauth_error=${encodeURIComponent(err.message || 'Zoho OAuth token exchange failed')}`
+    const errText = err.message || 'Zoho OAuth token exchange failed';
+    const adminUrl = `/admin?section=gateways&zoho_oauth_error=${encodeURIComponent(errText)}`;
+    return res.status(200).type('html').send(
+      renderZohoOAuthResultPage({
+        success: false,
+        title: 'Zoho Connection Failed',
+        detail: errText,
+        adminUrl,
+      })
     );
   }
 });
 
-// Exchange a 1-time Zoho Grant Code (from API Console Self Client / OAuth) for a permanent Refresh Token
+// Exchange a 1-time Zoho Grant Code (or full redirect URL containing ?code=...) for a permanent Refresh Token
 app.post('/api/v1/gateways/ZOHO_PAYMENTS/exchange-code', optionalAuth, async (req: AuthRequest, res) => {
   try {
     await ensureSeeded();
@@ -2619,8 +2702,33 @@ app.post('/api/v1/gateways/ZOHO_PAYMENTS/exchange-code', optionalAuth, async (re
       environment,
     } = req.body || {};
 
-    if (!grantCode || !String(grantCode).trim()) {
-      return res.status(400).json({ error: 'Grant Code is required.' });
+    let rawInput = String(grantCode || '').trim();
+    if (!rawInput) {
+      return res.status(400).json({ error: 'Paste your Zoho code or redirected URL first.' });
+    }
+
+    // Smart extraction: allow users to paste the entire redirected browser URL (e.g. https://...?code=1000.xxx&location=in)
+    let extractedCode = rawInput;
+    let extractedRegion = zohoRegion ? String(zohoRegion) : '';
+    let extractedRedirectUri = redirectUri ? String(redirectUri).trim() : '';
+
+    if (rawInput.includes('code=') || rawInput.startsWith('http://') || rawInput.startsWith('https://')) {
+      try {
+        const parsedUrl = new URL(
+          rawInput.startsWith('http') ? rawInput : `https://placeholder.local/?${rawInput.replace(/^\?/, '')}`
+        );
+        const urlCode = parsedUrl.searchParams.get('code');
+        const urlLoc =
+          parsedUrl.searchParams.get('location') || parsedUrl.searchParams.get('accounts-server');
+        if (urlCode) extractedCode = urlCode.trim();
+        if (urlLoc) extractedRegion = urlLoc.trim();
+        if (rawInput.startsWith('http') && parsedUrl.origin !== 'https://placeholder.local') {
+          extractedRedirectUri = `${parsedUrl.origin}${parsedUrl.pathname}`;
+        }
+      } catch {
+        const m = rawInput.match(/[?&]code=([^&\s]+)/i);
+        if (m?.[1]) extractedCode = decodeURIComponent(m[1]).trim();
+      }
     }
 
     const rows = await db
@@ -2636,7 +2744,7 @@ app.post('/api/v1/gateways/ZOHO_PAYMENTS/exchange-code', optionalAuth, async (re
     const mergedConfig = {
       ...baseConfig,
       environment: ((environment as 'SANDBOX' | 'PRODUCTION') || baseConfig.environment),
-      region: zohoRegion ? normalizeZohoRegion(String(zohoRegion)) : baseConfig.region,
+      region: extractedRegion ? normalizeZohoRegion(extractedRegion) : baseConfig.region,
       accountId: accountId ? String(accountId).trim() : baseConfig.accountId,
       clientId: clientId ? String(clientId).trim() : baseConfig.clientId,
       clientSecret:
@@ -2645,13 +2753,12 @@ app.post('/api/v1/gateways/ZOHO_PAYMENTS/exchange-code', optionalAuth, async (re
           : baseConfig.clientSecret,
     };
 
-    const callbackUri = redirectUri
-      ? String(redirectUri).trim()
-      : `${getRequestBaseUrl(req)}/api/v1/oauth/zoho/callback`;
+    const callbackUri =
+      extractedRedirectUri || `${getRequestBaseUrl(req)}/api/v1/oauth/zoho/callback`;
 
     const exchange = await ZohoPaymentsAdapter.exchangeAuthorizationCode(
       mergedConfig,
-      String(grantCode).trim(),
+      extractedCode,
       callbackUri
     );
 
@@ -2659,7 +2766,7 @@ app.post('/api/v1/gateways/ZOHO_PAYMENTS/exchange-code', optionalAuth, async (re
     if (!finalRefreshToken) {
       return res.status(400).json({
         error:
-          'Zoho accepted the code and issued an access token, but did not include a refresh_token. Generate the code with offline access or use the "Authorize with Zoho ORG OAuth" button.',
+          'Zoho accepted the code and issued an access token, but did not include a refresh_token. Revoke the app in Zoho Accounts → Security → Authorized Websites and connect again.',
       });
     }
 

@@ -208,7 +208,7 @@ export const CreateOrderModal: React.FC<{
                 <option value="PAYU">PayU India (UPI, Cards, NetBanking, Wallets)</option>
                 <option value="PAYGLOCAL">PayGlocal (Cross-Border &amp; Domestic)</option>
                 <option value="PAYPAL">PayPal Checkout</option>
-                <option value="ZOHO_PAYMENTS">Zoho Payments (UPI, Cards, NetBanking)</option>
+                <option value="ZOHO_PAYMENTS">Zoho Payments India (Domestic INR Only · UPI, Cards, NetBanking)</option>
               </select>
             </div>
           </div>

@@ -502,15 +502,22 @@ export class ZohoPaymentsAdapter {
       );
     }
 
+    const reqCurrency = String(input.currency || 'INR').trim().toUpperCase();
+    if (reqCurrency !== 'INR') {
+      throw new Error(
+        `Zoho Payments is restricted to domestic India (INR) payments only. Received "${reqCurrency}". Switch checkout currency to INR or select PayPal / PayGlocal for international currencies.`
+      );
+    }
+
     const tokenMeta = await this.getAccessTokenWithMeta(config);
-    const effectiveDc = tokenMeta.oauthRegion || normalizeZohoRegion(config.region);
+    const effectiveDc = tokenMeta.oauthRegion || normalizeZohoRegion(config.region || 'IN');
     const baseUrl = this.getBaseUrl(config.environment, effectiveDc);
     const endpoint = `${baseUrl}/paymentlinks?account_id=${encodeURIComponent(accountId)}`;
 
     const cleanPhone = String(input.customerPhone || '').replace(/[^\d+]/g, '').slice(-15);
     const requestBody: Record<string, any> = {
       amount: Number(input.amountMajor.toFixed(2)),
-      currency: String(input.currency || 'INR').toUpperCase(),
+      currency: 'INR',
       description: String(input.description || input.referenceNumber).slice(0, 200),
       reference_id: String(input.referenceNumber).slice(0, 80),
       return_url: input.returnUrl,
@@ -790,14 +797,16 @@ export class ZohoPaymentsAdapter {
       zohoSessionId: sessionToken,
       requestSignature,
       supportedCapabilities: {
-        currencies: ['INR', 'USD', 'EUR', 'GBP', 'AED', 'SGD', 'AUD', 'CAD'],
+        currencies: ['INR'],
+        domesticOnly: true,
+        countryRestriction: 'IN',
         paymentMethods: ['UPI', 'CARD', 'NETBANKING'],
         walletsSupported: false,
         partialRefundsSupported: true,
       },
       requestBody: {
         amount: Number(input.amountRupees.toFixed(2)),
-        currency: input.currency,
+        currency: 'INR',
         reference_id: input.referenceNumber,
         description: input.description,
         return_url: input.returnUrl,
