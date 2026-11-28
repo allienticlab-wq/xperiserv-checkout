@@ -15,7 +15,7 @@ export const CreateOrderModal: React.FC<{
   const [customReference, setCustomReference] = useState('');
   const [couponCode, setCouponCode] = useState('');
   const [selectedGateway, setSelectedGateway] = useState<
-    'PAYU' | 'ZOHO_PAYMENTS' | 'PAYPAL' | 'PAYGLOCAL' | 'PHONEPE' | 'EASEBUZZ'
+    'PAYU' | 'ZOHO_PAYMENTS' | 'PAYPAL' | 'PAYGLOCAL' | 'EASEBUZZ'
   >('PAYU');
   const [selectedItems, setSelectedItems] = useState<
     Array<{
@@ -205,14 +205,12 @@ export const CreateOrderModal: React.FC<{
                       | 'ZOHO_PAYMENTS'
                       | 'PAYPAL'
                       | 'PAYGLOCAL'
-                      | 'PHONEPE'
                       | 'EASEBUZZ'
                   )
                 }
                 className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-slate-100"
               >
                 <option value="PAYU">PayU India (UPI, Cards, NetBanking, Wallets)</option>
-                <option value="PHONEPE">PhonePe India PG (Domestic INR Only · UPI, Cards, NetBanking)</option>
                 <option value="EASEBUZZ">Easebuzz India PG (Domestic INR Only · UPI, Cards, NetBanking, Wallets)</option>
                 <option value="ZOHO_PAYMENTS">Zoho Payments India (Domestic INR Only · UPI, Cards, NetBanking)</option>
                 <option value="PAYGLOCAL">PayGlocal (Cross-Border &amp; Domestic)</option>

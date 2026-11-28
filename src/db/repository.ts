@@ -32,10 +32,6 @@ import {
   normalizePemString,
 } from '../services/gateways/payglocal.adapter.ts';
 import {
-  PhonePeIndiaAdapter,
-  PhonePeConfig,
-} from '../services/gateways/phonepe.adapter.ts';
-import {
   EasebuzzIndiaAdapter,
   EasebuzzConfig,
 } from '../services/gateways/easebuzz.adapter.ts';
@@ -101,9 +97,14 @@ export function resolvePayGlocalCredentials(gateway: any): PayGlocalConfig {
   const privateKeyId = String(
     ruleObj.privateKeyId || gateway?.publicKeyOrClientId || process.env.PAYGLOCAL_PRIVATE_KEY_ID || ''
   ).trim();
+  const authMode: 'TOKEN' | 'API_KEY' =
+    ruleObj.payglocalAuthMode === 'API_KEY' ? 'API_KEY' : 'TOKEN';
+  const apiKey = String(ruleObj.payglocalApiKey || process.env.PAYGLOCAL_API_KEY || '').trim();
 
   return {
     environment: ((gateway?.environment as 'SANDBOX' | 'PRODUCTION') || 'PRODUCTION'),
+    authMode,
+    apiKey,
     merchantId: String(gateway?.merchantId || process.env.PAYGLOCAL_MERCHANT_ID || '').trim(),
     privateKeyId,
     publicKeyId,
@@ -191,51 +192,6 @@ export function resolvePayUCredentials(gateway: any): {
     environment: ((gateway?.environment as 'SANDBOX' | 'PRODUCTION') || 'PRODUCTION'),
     merchantKey,
     merchantSalt,
-  };
-}
-
-export function resolvePhonePeCredentials(gateway: any): PhonePeConfig {
-  let ruleObj: Record<string, any> = {};
-  try {
-    ruleObj = JSON.parse(gateway?.routingRuleJson || '{}') || {};
-  } catch {
-    ruleObj = {};
-  }
-
-  const merchantId = String(
-    gateway?.merchantId || process.env.PHONEPE_MERCHANT_ID || ''
-  )
-    .replace(/['"\r\n\t|]/g, '')
-    .trim();
-
-  const rawSaltKey = String(
-    gateway?.encryptedSecretOrSalt || process.env.PHONEPE_SALT_KEY || ''
-  )
-    .replace(/^enc_aes256_/, '')
-    .replace(/['"\r\n\t|]/g, '')
-    .trim();
-
-  const rawSaltIndex = String(
-    ruleObj.saltIndex ||
-      gateway?.publicKeyOrClientId ||
-      process.env.PHONEPE_SALT_INDEX ||
-      '1'
-  )
-    .replace(/['"\r\n\t|]/g, '')
-    .trim();
-
-  const saltIndex = /^\d+$/.test(rawSaltIndex) ? rawSaltIndex : '1';
-  const webhookSecret = String(
-    gateway?.webhookSecret || process.env.PHONEPE_WEBHOOK_SECRET || ''
-  ).trim();
-
-  return {
-    environment: ((gateway?.environment as 'SANDBOX' | 'PRODUCTION') || 'PRODUCTION'),
-    merchantId,
-    saltKey: rawSaltKey,
-    saltIndex,
-    clientId: String(gateway?.publicKeyOrClientId || '').trim(),
-    webhookSecret,
   };
 }
 
@@ -486,31 +442,6 @@ export async function ensureSeeded() {
           successRatePercent: 100,
         },
         {
-          code: 'PHONEPE',
-          displayName: 'PhonePe India PG (Domestic INR Only)',
-          enabled: true,
-          isDefault: false,
-          environment: process.env.PHONEPE_ENVIRONMENT || 'PRODUCTION',
-          merchantId: process.env.PHONEPE_MERCHANT_ID || '',
-          publicKeyOrClientId: process.env.PHONEPE_SALT_INDEX || '1',
-          encryptedSecretOrSalt: process.env.PHONEPE_SALT_KEY || '',
-          webhookSecret: process.env.PHONEPE_WEBHOOK_SECRET || '',
-          supportedCurrencies: 'INR',
-          supportedMethods: 'UPI,CARD,NETBANKING,WALLET',
-          minTransactionPaise: 100,
-          maxTransactionPaise: 50000000,
-          routingPriority: 5,
-          routingRuleJson: JSON.stringify({
-            manualSelectionAllowed: true,
-            domesticOnly: true,
-            countryRestriction: 'IN',
-            saltIndex: process.env.PHONEPE_SALT_INDEX || '1',
-            notes: 'Official PhonePe India PG Standard Checkout (Domestic INR · UPI, Cards, NetBanking)',
-          }),
-          healthStatus: 'Operational',
-          successRatePercent: 100,
-        },
-        {
           code: 'EASEBUZZ',
           displayName: 'Easebuzz India PG (Domestic INR Only)',
           enabled: true,
@@ -524,7 +455,7 @@ export async function ensureSeeded() {
           supportedMethods: 'UPI,CARD,NETBANKING,WALLET',
           minTransactionPaise: 100,
           maxTransactionPaise: 50000000,
-          routingPriority: 6,
+          routingPriority: 5,
           routingRuleJson: JSON.stringify({
             manualSelectionAllowed: true,
             domesticOnly: true,
@@ -536,6 +467,9 @@ export async function ensureSeeded() {
         },
       ])
       .onConflictDoNothing();
+
+    // Remove PhonePe gateway if previously seeded
+    await db.delete(paymentGateways).where(eq(paymentGateways.code, 'PHONEPE'));
 
     // Clean up any legacy seeded placeholder or E2E dummy credentials while preserving real merchant keys
     const LEGACY_DUMMY_MIDS = new Set([
@@ -583,10 +517,6 @@ export async function ensureSeeded() {
       if (gw.code === 'ZOHO_PAYMENTS' && gw.supportedCurrencies !== 'INR') {
         updates.supportedCurrencies = 'INR';
         updates.displayName = 'Zoho Payments India (Domestic INR Only)';
-      }
-      if (gw.code === 'PHONEPE' && gw.supportedCurrencies !== 'INR') {
-        updates.supportedCurrencies = 'INR';
-        updates.displayName = 'PhonePe India PG (Domestic INR Only)';
       }
       if (gw.code === 'EASEBUZZ' && gw.supportedCurrencies !== 'INR') {
         updates.supportedCurrencies = 'INR';
@@ -758,11 +688,12 @@ export async function getPlatformSnapshot() {
       const payglocalPublicKeyPem = String(ruleObj.payglocalPublicKeyPem || '').trim();
       const privateKeyId = String(ruleObj.privateKeyId || gw.publicKeyOrClientId || '').trim();
       const publicKeyId = String(ruleObj.publicKeyId || gw.publicKeyOrClientId || '').trim();
+      const payglocalAuthMode = ruleObj.payglocalAuthMode === 'API_KEY' ? 'API_KEY' : 'TOKEN';
+      const payglocalApiKey = String(ruleObj.payglocalApiKey || '').trim();
       const refreshToken = String(ruleObj.refreshToken || '').trim();
       const zohoRegion = gw.code === 'ZOHO_PAYMENTS' ? 'IN' : normalizeZohoRegion(ruleObj.zohoRegion || 'IN');
-      const saltIndex = String(ruleObj.saltIndex || gw.publicKeyOrClientId || '1').trim() || '1';
       const isDomesticInrOnly =
-        gw.code === 'ZOHO_PAYMENTS' || gw.code === 'PHONEPE' || gw.code === 'EASEBUZZ';
+        gw.code === 'ZOHO_PAYMENTS' || gw.code === 'EASEBUZZ';
       return {
         ...gw,
         supportedCurrencies: isDomesticInrOnly ? 'INR' : gw.supportedCurrencies,
@@ -771,13 +702,15 @@ export async function getPlatformSnapshot() {
         privateKeyId,
         publicKeyId,
         payglocalPublicKeyPem,
+        payglocalAuthMode,
+        payglocalApiKey,
+        hasPayGlocalApiKey: Boolean(payglocalApiKey.length > 0),
         refreshToken,
         zohoRegion,
-        saltIndex,
         domesticOnly: isDomesticInrOnly || Boolean(ruleObj.domesticOnly),
         hasRefreshTokenConfigured: Boolean(refreshToken.length > 0),
         hasPayGlocalPublicKeyPem: Boolean(payglocalPublicKeyPem.length > 0),
-        hasSecretConfigured: Boolean(rawSecret.length > 0),
+        hasSecretConfigured: Boolean(rawSecret.length > 0 || (gw.code === 'PAYGLOCAL' && payglocalAuthMode === 'API_KEY' && payglocalApiKey.length > 0)),
         hasWebhookSecretConfigured: Boolean(rawWebhook.length > 0),
         encryptedSecretOrSalt: rawSecret ? '••••••••••••••••••••••••' : '',
       };
@@ -939,8 +872,7 @@ export async function createOrderAndCheckoutSession(input: {
     const normalizedCurrency = String(input.currency || 'INR').trim().toUpperCase() || 'INR';
     const selectedGwUpper = String(input.selectedGateway || '').trim().toUpperCase();
     if (
-      (selectedGwUpper === 'PHONEPE' ||
-        selectedGwUpper === 'EASEBUZZ' ||
+      (selectedGwUpper === 'EASEBUZZ' ||
         selectedGwUpper === 'ZOHO_PAYMENTS') &&
       normalizedCurrency !== 'INR'
     ) {
@@ -1221,7 +1153,7 @@ export async function createOrderAndCheckoutSession(input: {
 
 export async function processCheckoutPayment(input: {
   sessionToken: string;
-  gatewayCode: 'PAYU' | 'ZOHO_PAYMENTS' | 'PAYPAL' | 'PAYGLOCAL' | 'PHONEPE' | 'EASEBUZZ';
+  gatewayCode: 'PAYU' | 'ZOHO_PAYMENTS' | 'PAYPAL' | 'PAYGLOCAL' | 'EASEBUZZ';
   paymentMethod?: string;
   instrumentDetail?: string;
   simulateOutcome?: 'SUCCESS' | 'FAILURE' | 'PENDING';
@@ -1309,11 +1241,9 @@ export async function processCheckoutPayment(input: {
           ? 'PayPal Orders v2 Checkout'
           : input.gatewayCode === 'PAYGLOCAL'
             ? 'PayGlocal Cross-Border & Domestic Checkout'
-            : input.gatewayCode === 'PHONEPE'
-              ? 'PhonePe India PG Standard Checkout'
-              : input.gatewayCode === 'EASEBUZZ'
-                ? 'Easebuzz India PG Hosted Checkout'
-                : 'Zoho Payments Hosted Checkout');
+            : input.gatewayCode === 'EASEBUZZ'
+              ? 'Easebuzz India PG Hosted Checkout'
+              : 'Zoho Payments Hosted Checkout');
 
     const amountRupeesStr = (order.totalAmountPaise / 100).toFixed(2);
     const txnid = `TXN2026${Date.now().toString().slice(-7)}${Math.floor(100 + Math.random() * 899)}`;
@@ -1577,9 +1507,17 @@ export async function processCheckoutPayment(input: {
       const pgConfig = resolvePayGlocalCredentials(gateway);
 
       if (!input.forceSimulate) {
-        if (!pgConfig.merchantId || !pgConfig.merchantPrivateKeyPem || (!pgConfig.privateKeyId && !pgConfig.publicKeyId)) {
+        const isApiKeyReady = pgConfig.authMode === 'API_KEY' && Boolean(pgConfig.apiKey);
+        const isTokenReady = Boolean(
+          pgConfig.merchantId &&
+            pgConfig.merchantPrivateKeyPem &&
+            (pgConfig.privateKeyId || pgConfig.publicKeyId)
+        );
+        if (!isApiKeyReady && !isTokenReady) {
           throw new Error(
-            'PayGlocal Merchant ID, Private Key ID (x-gl-kid), and Merchant Private Key (.pem) are required. Upload your .pem key file in Admin Portal → 8. Payment Gateways.'
+            pgConfig.authMode === 'API_KEY'
+              ? 'PayGlocal API Key is not configured. Open Admin Portal → 8. Payment Gateways → PayGlocal and paste your API Key.'
+              : 'PayGlocal setup is incomplete. Open Admin Portal → 8. Payment Gateways → PayGlocal and drop your .pem key files to auto-fill.'
           );
         }
 
@@ -1729,181 +1667,6 @@ export async function processCheckoutPayment(input: {
         merchantTxnId: txnid,
         referenceId: gatewayReferenceId,
         protocol: 'JWE/JWS (x-gl-token)',
-        signatureVerified,
-      };
-    } else if (input.gatewayCode === 'PHONEPE') {
-      const phonepeConfig = resolvePhonePeCredentials(gateway);
-      const callbackUrl = `${baseUrl}/api/v1/callbacks/phonepe?txnid=${encodeURIComponent(txnid)}`;
-      const webhookCallbackUrl = `${baseUrl}/api/v1/webhooks/phonepe?txnid=${encodeURIComponent(txnid)}`;
-
-      let billingParsed: Record<string, any> = {};
-      try {
-        billingParsed = JSON.parse(input.billingAddress || order.billingAddress || '{}') || {};
-      } catch {
-        billingParsed = {};
-      }
-      const detectedCountry = String(billingParsed.detectedCountry || '').trim().toUpperCase();
-      const displayCurr = String(billingParsed.displayCurrency || order.currency || 'INR').toUpperCase();
-      if (displayCurr !== 'INR' || (detectedCountry && detectedCountry !== 'IN')) {
-        throw new Error(
-          'PhonePe India PG is restricted to Domestic India (INR) orders only. Please switch currency to INR (India) or choose PayGlocal / PayPal for international payments.'
-        );
-      }
-
-      if (!input.forceSimulate) {
-        if (!phonepeConfig.merchantId || !phonepeConfig.saltKey) {
-          throw new Error(
-            'PhonePe Merchant ID and Salt Key are not configured. Please enter and save your PhonePe Merchant ID, Salt Key, and Salt Index in Admin Portal → 8. Payment Gateways.'
-          );
-        }
-
-        const initResult = await PhonePeIndiaAdapter.initiatePayment(
-          {
-            txnid,
-            amountMajor: amountRupeesStr,
-            amountPaise: order.totalAmountPaise,
-            currency: 'INR',
-            productinfo: order.orderNumber,
-            firstname: finalCustomerName,
-            email: finalCustomerEmail,
-            phone: finalCustomerMobile,
-            redirectUrl: callbackUrl,
-            callbackUrl: webhookCallbackUrl,
-            udf1: String(order.id),
-            udf2: session.sessionToken,
-          },
-          phonepeConfig
-        );
-
-        const insertedPendingPayment = await db
-          .insert(payments)
-          .values({
-            transactionId: txnid,
-            orderId: order.id,
-            checkoutSessionId: session.id,
-            customerId: order.customerId,
-            gatewayCode: 'PHONEPE',
-            gatewayTransactionId: initResult.merchantTransactionId,
-            gatewayReferenceId: null,
-            paymentMethod: resolvedMethod,
-            paymentInstrumentDetail: resolvedInstrument,
-            amountPaise: order.totalAmountPaise,
-            refundedAmountPaise: 0,
-            currency: 'INR',
-            status: 'Pending',
-            signatureVerified: false,
-            requestHash: initResult.xVerify,
-            responseHash: null,
-            errorCode: null,
-            errorMessage: null,
-            idempotencyKey: `idem_${txnid}`,
-            settlementStatus: 'Unsettled',
-            rawGatewayLogJson: JSON.stringify({
-              gateway: 'PHONEPE',
-              environment: phonepeConfig.environment,
-              endpoint: initResult.endpoint,
-              merchantId: phonepeConfig.merchantId,
-              saltIndex: phonepeConfig.saltIndex,
-              merchantTransactionId: initResult.merchantTransactionId,
-              redirectUrl: initResult.redirectUrl,
-              xVerify: initResult.xVerify,
-              status: 'initiated_redirect',
-            }),
-          })
-          .returning();
-
-        const currentTimeline = JSON.parse(order.timelineJson || '[]');
-        currentTimeline.push({
-          timestamp: new Date().toISOString(),
-          actor: 'PhonePe India Gateway Initiator',
-          action: 'Redirected to PhonePe Standard Checkout PayPage',
-          status: 'Payment Initiated',
-          note: `${txnid} initiated on ${initResult.endpoint} (${phonepeConfig.environment}) — awaiting customer payment & X-VERIFY SHA-256 verification`,
-        });
-
-        const updatedPendingOrder = await db
-          .update(orders)
-          .set({
-            customerName: finalCustomerName,
-            customerEmail: finalCustomerEmail,
-            customerMobile: finalCustomerMobile,
-            billingAddress: input.billingAddress || order.billingAddress,
-            shippingAddress: input.shippingAddress || order.shippingAddress,
-            orderStatus: 'Payment Initiated',
-            paymentStatus: 'Pending',
-            acceptedPolicyVersion: finalPolicyVersion,
-            acceptedPolicyTimestamp: new Date(),
-            timelineJson: JSON.stringify(currentTimeline),
-            updatedAt: new Date(),
-          })
-          .where(eq(orders.id, order.id))
-          .returning();
-
-        const updatedPendingSession = await db
-          .update(checkoutSessions)
-          .set({
-            status: 'Processing',
-            selectedGateway: 'PHONEPE',
-          })
-          .where(eq(checkoutSessions.id, session.id))
-          .returning();
-
-        return {
-          redirectRequired: true,
-          gateway: 'PHONEPE',
-          environment: phonepeConfig.environment,
-          redirectUrl: initResult.redirectUrl,
-          merchantTransactionId: initResult.merchantTransactionId,
-          payment: insertedPendingPayment[0],
-          order: updatedPendingOrder[0],
-          checkoutSession: updatedPendingSession[0],
-        };
-      }
-
-      // Admin diagnostic mode (forceSimulate: true)
-      const simSaltKey = phonepeConfig.saltKey || 'PHONEPE_DIAG_SALT_KEY';
-      const simSaltIndex = phonepeConfig.saltIndex || '1';
-      const simBase64 = Buffer.from(
-        JSON.stringify({
-          merchantId: phonepeConfig.merchantId || 'PGTESTPAYUAT86',
-          merchantTransactionId: txnid,
-          amount: order.totalAmountPaise,
-        }),
-        'utf8'
-      ).toString('base64');
-      requestHash = PhonePeIndiaAdapter.generatePostChecksum(simBase64, '/pg/v1/pay', simSaltKey, simSaltIndex);
-      gatewayTransactionId = `T${Date.now()}${Math.floor(1000 + Math.random() * 8999)}`;
-      gatewayReferenceId = `PPE-REF-${Date.now().toString(36).toUpperCase()}`;
-      const simCallbackBase64 = Buffer.from(
-        JSON.stringify({
-          success: outcome === 'SUCCESS',
-          code: outcome === 'SUCCESS' ? 'PAYMENT_SUCCESS' : outcome === 'PENDING' ? 'PAYMENT_PENDING' : 'PAYMENT_ERROR',
-          data: {
-            merchantId: phonepeConfig.merchantId || 'PGTESTPAYUAT86',
-            merchantTransactionId: txnid,
-            transactionId: gatewayTransactionId,
-            amount: order.totalAmountPaise,
-            state: outcome === 'SUCCESS' ? 'COMPLETED' : outcome === 'PENDING' ? 'PENDING' : 'FAILED',
-          },
-        }),
-        'utf8'
-      ).toString('base64');
-      const verifiedObj = PhonePeIndiaAdapter.verifyCallbackChecksum(
-        simCallbackBase64,
-        `${crypto.createHash('sha256').update(simCallbackBase64 + simSaltKey, 'utf8').digest('hex')}###${simSaltIndex}`,
-        simSaltKey,
-        simSaltIndex
-      );
-      responseHash = verifiedObj.computedXVerify;
-      signatureVerified = verifiedObj.isValid;
-      rawGatewayLog = {
-        gateway: 'PHONEPE',
-        environment: phonepeConfig.environment,
-        merchantId: phonepeConfig.merchantId || 'PGTESTPAYUAT86',
-        merchantTransactionId: txnid,
-        transactionId: gatewayTransactionId,
-        requestHash,
-        responseHash,
         signatureVerified,
       };
     } else if (input.gatewayCode === 'EASEBUZZ') {
@@ -2527,8 +2290,6 @@ export async function initiateRefund(input: {
       gatewayRefundId = cmd.gatewayRefundId;
     } else if (payment.gatewayCode === 'PAYGLOCAL') {
       gatewayRefundId = `PGL-RFD-${Date.now().toString(36).toUpperCase()}`;
-    } else if (payment.gatewayCode === 'PHONEPE') {
-      gatewayRefundId = `PPE-RFD-${Date.now().toString(36).toUpperCase()}`;
     } else if (payment.gatewayCode === 'EASEBUZZ') {
       gatewayRefundId = `EBZ-RFD-${Date.now().toString(36).toUpperCase()}`;
     } else {
@@ -3511,297 +3272,6 @@ export async function handleZohoCallback(
     extraNote: isSuccess
       ? `Zoho Payment ID: ${zohoPaymentId || paymentLinkId || txnid} · Verified`
       : `Zoho Status: ${zohoStatus || 'FAILED'}`,
-  });
-
-  return {
-    verified: signatureVerified,
-    status: isSuccess ? 'success' : isPending ? 'pending' : 'failure',
-    payment: updatedPayment[0],
-    order: updatedOrder[0],
-    checkoutSession: updatedSession,
-    redirectPath,
-  };
-}
-
-export async function handlePhonePeCallback(
-  rawPayload: Record<string, any>,
-  headers: Record<string, any> = {}
-) {
-  await ensureSeeded();
-
-  const gwRows = await db
-    .select()
-    .from(paymentGateways)
-    .where(eq(paymentGateways.code, 'PHONEPE'));
-  const gw = gwRows[0];
-  const phonepeConfig = resolvePhonePeCredentials(gw);
-
-  let decodedData: any = {};
-  let base64Response = '';
-  let receivedXVerify = String(
-    headers['x-verify'] || headers['X-VERIFY'] || rawPayload['x-verify'] || ''
-  ).trim();
-
-  if (rawPayload.response && typeof rawPayload.response === 'string') {
-    base64Response = rawPayload.response;
-    try {
-      const jsonStr = Buffer.from(base64Response, 'base64').toString('utf8');
-      decodedData = JSON.parse(jsonStr);
-    } catch {
-      decodedData = {};
-    }
-  } else {
-    decodedData = rawPayload;
-  }
-
-  let txnid = String(
-    rawPayload.txnid ||
-      rawPayload.merchantTransactionId ||
-      decodedData?.data?.merchantTransactionId ||
-      decodedData?.merchantTransactionId ||
-      ''
-  ).trim();
-
-  let foundPayments = txnid
-    ? await db.select().from(payments).where(eq(payments.transactionId, txnid))
-    : [];
-  let payment = foundPayments[0];
-
-  if (!payment && txnid) {
-    const byGwId = await db
-      .select()
-      .from(payments)
-      .where(eq(payments.gatewayTransactionId, txnid));
-    payment = byGwId[0];
-  }
-
-  if (!payment) {
-    throw new Error(`PhonePe payment transaction ${txnid || 'UNKNOWN'} not found.`);
-  }
-  txnid = payment.transactionId;
-
-  const foundOrders = await db.select().from(orders).where(eq(orders.id, payment.orderId));
-  const order = foundOrders[0];
-  if (!order) {
-    throw new Error(`Order for PhonePe payment ${txnid} not found.`);
-  }
-
-  const foundSessions = payment.checkoutSessionId
-    ? await db
-        .select()
-        .from(checkoutSessions)
-        .where(eq(checkoutSessions.id, payment.checkoutSessionId))
-    : [];
-  const session = foundSessions[0] || null;
-  const redirectPath =
-    order.isPrivateLinkOrder && order.paymentLinkToken
-      ? `/pay/${order.paymentLinkToken}`
-      : '/checkout';
-
-  if (payment.status === 'Captured') {
-    return {
-      verified: true,
-      alreadyProcessed: true,
-      status: 'success',
-      payment,
-      order,
-      checkoutSession: session,
-      redirectPath,
-    };
-  }
-
-  let signatureVerified = false;
-  let phonepeCode = String(
-    decodedData?.code || rawPayload.code || ''
-  )
-    .trim()
-    .toUpperCase();
-  let phonepeState = String(
-    decodedData?.data?.state || rawPayload.state || ''
-  )
-    .trim()
-    .toUpperCase();
-  let providerTxnId = String(
-    decodedData?.data?.transactionId ||
-      rawPayload.transactionId ||
-      rawPayload.providerReferenceId ||
-      payment.gatewayTransactionId ||
-      txnid
-  ).trim();
-
-  if (base64Response && receivedXVerify && phonepeConfig.saltKey) {
-    const verifyRes = PhonePeIndiaAdapter.verifyCallbackChecksum(
-      base64Response,
-      receivedXVerify,
-      phonepeConfig.saltKey,
-      phonepeConfig.saltIndex
-    );
-    signatureVerified = verifyRes.isValid;
-  }
-
-  // Always perform S2S status check against PhonePe /pg/v1/status if credentials exist and not yet verified via S2S base64
-  let liveStatusPayload: any = null;
-  if (phonepeConfig.merchantId && phonepeConfig.saltKey) {
-    try {
-      const liveCheck = await PhonePeIndiaAdapter.fetchPaymentStatus(txnid, phonepeConfig);
-      liveStatusPayload = liveCheck.rawResponse;
-      if (liveCheck.code) phonepeCode = liveCheck.code.toUpperCase();
-      if (liveCheck.state) phonepeState = liveCheck.state;
-      if (liveCheck.transactionId) providerTxnId = liveCheck.transactionId;
-      if (liveCheck.success || liveCheck.state === 'COMPLETED' || liveCheck.state === 'FAILED') {
-        signatureVerified = true;
-      }
-    } catch {
-      // fallback to callback payload parameters
-    }
-  }
-
-  const isSuccess =
-    signatureVerified &&
-    (phonepeState === 'COMPLETED' ||
-      phonepeCode === 'PAYMENT_SUCCESS' ||
-      String(rawPayload.code || '').toUpperCase() === 'PAYMENT_SUCCESS');
-  const isPending =
-    !isSuccess &&
-    (phonepeState === 'PENDING' || phonepeCode === 'PAYMENT_PENDING');
-
-  const nextPaymentStatus = isSuccess ? 'Captured' : isPending ? 'Pending' : 'Failed';
-  const nextOrderStatus = isSuccess
-    ? 'Paid'
-    : isPending
-      ? 'Payment Initiated'
-      : 'Payment Failed';
-  const nextSessionStatus = isSuccess
-    ? 'Completed'
-    : isPending
-      ? 'Processing'
-      : 'Open';
-
-  const errorMessage =
-    isSuccess || isPending
-      ? null
-      : `PhonePe payment failed (${phonepeCode || phonepeState || 'PAYMENT_DECLINED'})`;
-
-  const updatedPayment = await db
-    .update(payments)
-    .set({
-      gatewayTransactionId: providerTxnId || payment.gatewayTransactionId,
-      gatewayReferenceId: txnid,
-      status: nextPaymentStatus,
-      signatureVerified,
-      responseHash: receivedXVerify || payment.requestHash,
-      errorCode: isSuccess || isPending ? null : phonepeCode || 'PHONEPE_FAILED',
-      errorMessage,
-      rawGatewayLogJson: JSON.stringify({
-        gateway: 'PHONEPE',
-        rawPayload,
-        decodedData,
-        liveStatusPayload,
-      }),
-      updatedAt: new Date(),
-    })
-    .where(eq(payments.id, payment.id))
-    .returning();
-
-  const currentTimeline = JSON.parse(order.timelineJson || '[]');
-  currentTimeline.push({
-    timestamp: new Date().toISOString(),
-    actor: 'PhonePe India Callback Verifier',
-    action: isSuccess
-      ? 'Payment Verified & Captured (PhonePe India PG)'
-      : isPending
-        ? 'PhonePe Payment Pending'
-        : 'PhonePe Payment Failed / Cancelled',
-    status: nextOrderStatus,
-    note: `${txnid} (PhonePe ID: ${providerTxnId}) — Code: ${phonepeCode || phonepeState || 'N/A'} · X-VERIFY Verified: ${signatureVerified}`,
-  });
-
-  const updatedOrder = await db
-    .update(orders)
-    .set({
-      orderStatus: nextOrderStatus,
-      paymentStatus: nextPaymentStatus,
-      timelineJson: JSON.stringify(currentTimeline),
-      updatedAt: new Date(),
-    })
-    .where(eq(orders.id, order.id))
-    .returning();
-
-  let updatedSession = session;
-  if (session) {
-    const sessRows = await db
-      .update(checkoutSessions)
-      .set({
-        status: nextSessionStatus,
-        completedAt: isSuccess ? new Date() : null,
-      })
-      .where(eq(checkoutSessions.id, session.id))
-      .returning();
-    updatedSession = sessRows[0];
-  }
-
-  if (isSuccess && order.paymentLinkId) {
-    const linkRows = await db
-      .select()
-      .from(paymentLinks)
-      .where(eq(paymentLinks.id, order.paymentLinkId));
-    const pLink = linkRows[0];
-    if (pLink) {
-      const newCount = pLink.purchasesCount + 1;
-      const newStatus = newCount >= pLink.maxPurchases ? 'Exhausted' : pLink.status;
-      await db
-        .update(paymentLinks)
-        .set({
-          purchasesCount: newCount,
-          status: newStatus,
-          updatedAt: new Date(),
-        })
-        .where(eq(paymentLinks.id, pLink.id));
-    }
-  }
-
-  if (isSuccess && order.customerId) {
-    const custRows = await db
-      .select()
-      .from(customers)
-      .where(eq(customers.id, order.customerId));
-    if (custRows[0]) {
-      await db
-        .update(customers)
-        .set({
-          totalSpentPaise: custRows[0].totalSpentPaise + order.totalAmountPaise,
-          updatedAt: new Date(),
-        })
-        .where(eq(customers.id, order.customerId));
-    }
-  }
-
-  const webhookEvent = isSuccess
-    ? 'payment.success'
-    : isPending
-      ? 'payment.pending'
-      : 'payment.failed';
-  await WebhookService.dispatchEvent(webhookEvent, {
-    transactionId: txnid,
-    orderNumber: order.orderNumber,
-    gateway: 'PHONEPE',
-    gatewayTransactionId: providerTxnId,
-    amountPaise: order.totalAmountPaise,
-    currency: order.currency,
-    signatureVerified,
-  });
-
-  await NotificationService.sendAndLog({
-    eventType: webhookEvent,
-    recipientEmail: order.customerEmail,
-    customerName: order.customerName,
-    orderNumber: order.orderNumber,
-    amountFormatted: `₹${(order.totalAmountPaise / 100).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`,
-    transactionId: txnid,
-    gatewayName: 'PHONEPE',
-    extraNote: isSuccess
-      ? `PhonePe Ref: ${providerTxnId} · X-VERIFY SHA-256 Verified`
-      : `PhonePe Status: ${phonepeCode || 'FAILED'}`,
   });
 
   return {

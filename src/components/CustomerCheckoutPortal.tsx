@@ -168,11 +168,11 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
     },
   });
 
-  // Zoho Payments, PhonePe India, and Easebuzz India are strictly Domestic India (IN + INR) only
+  // Zoho Payments and Easebuzz India are strictly Domestic India (IN + INR) only
   const isIndiaDomestic =
     selectedCurrency === 'INR' && (!geoInfo.countryCode || geoInfo.countryCode.toUpperCase() === 'IN');
   const isDomesticOnlyCode = (code: string) =>
-    code === 'ZOHO_PAYMENTS' || code === 'PHONEPE' || code === 'EASEBUZZ';
+    code === 'ZOHO_PAYMENTS' || code === 'EASEBUZZ';
   const checkoutGateways = enabledGateways.filter(
     (g) => !isDomesticOnlyCode(g.code) || isIndiaDomestic
   );
@@ -185,16 +185,15 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
     checkoutGateways[0] ||
     enabledGateways[0];
 
-  // Customer Gateway Choice: PayU India, Zoho Payments (India), PhonePe (India), Easebuzz (India), PayPal, or PayGlocal
+  // Customer Gateway Choice: PayU India, Zoho Payments (India), Easebuzz (India), PayPal, or PayGlocal
   const [selectedGatewayCode, setSelectedGatewayCode] = useState<
-    'PAYU' | 'ZOHO_PAYMENTS' | 'PAYPAL' | 'PAYGLOCAL' | 'PHONEPE' | 'EASEBUZZ'
+    'PAYU' | 'ZOHO_PAYMENTS' | 'PAYPAL' | 'PAYGLOCAL' | 'EASEBUZZ'
   >(
     (defaultGw?.code as
       | 'PAYU'
       | 'ZOHO_PAYMENTS'
       | 'PAYPAL'
       | 'PAYGLOCAL'
-      | 'PHONEPE'
       | 'EASEBUZZ') || 'PAYU'
   );
 
@@ -209,7 +208,6 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
           | 'ZOHO_PAYMENTS'
           | 'PAYPAL'
           | 'PAYGLOCAL'
-          | 'PHONEPE'
           | 'EASEBUZZ'
       );
     }
@@ -489,7 +487,7 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
     form.submit();
   };
 
-  // Detect return from PayU, PayGlocal, Zoho Payments, PhonePe, or Easebuzz Hosted Checkout Callback
+  // Detect return from PayU, PayGlocal, Zoho Payments, or Easebuzz Hosted Checkout Callback
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const payuTxnid = (params.get('payu_txnid') || '').trim();
@@ -498,8 +496,6 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
     const payglocalError = (params.get('payglocal_error') || '').trim();
     const zohoTxnid = (params.get('zoho_txnid') || '').trim();
     const zohoError = (params.get('zoho_error') || '').trim();
-    const phonepeTxnid = (params.get('phonepe_txnid') || '').trim();
-    const phonepeError = (params.get('phonepe_error') || '').trim();
     const easebuzzTxnid = (params.get('easebuzz_txnid') || '').trim();
     const easebuzzError = (params.get('easebuzz_error') || '').trim();
 
@@ -509,14 +505,12 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
       setErrorMessage(payglocalError);
     } else if (zohoError) {
       setErrorMessage(zohoError);
-    } else if (phonepeError) {
-      setErrorMessage(phonepeError);
     } else if (easebuzzError) {
       setErrorMessage(easebuzzError);
     }
 
     const callbackTxnid =
-      payuTxnid || payglocalTxnid || zohoTxnid || phonepeTxnid || easebuzzTxnid;
+      payuTxnid || payglocalTxnid || zohoTxnid || easebuzzTxnid;
     if (!callbackTxnid) return;
 
     fetch(`/api/v1/payments/by-txnid/${encodeURIComponent(callbackTxnid)}`)
@@ -580,8 +574,6 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
               ? 'PayPal Orders v2 Checkout'
               : selectedGatewayCode === 'PAYGLOCAL'
               ? 'PayGlocal Cross-Border & Domestic Checkout'
-              : selectedGatewayCode === 'PHONEPE'
-              ? 'PhonePe India PG Standard Checkout'
               : selectedGatewayCode === 'EASEBUZZ'
               ? 'Easebuzz India PG Hosted Checkout'
               : 'Zoho Payments Hosted Checkout',
@@ -1141,7 +1133,7 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                           )}
                         </div>
 
-                        {/* Payment Gateway Selection: PayU India, PhonePe, Easebuzz, Zoho Payments (Domestic India), PayPal, or PayGlocal */}
+                        {/* Payment Gateway Selection: PayU India, Easebuzz, Zoho Payments (Domestic India), PayPal, or PayGlocal */}
                         <div className="space-y-2">
                           <label className="block text-xs font-semibold text-slate-300">
                             Select Payment Gateway
@@ -1156,8 +1148,6 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                                   ? 'PayPal'
                                   : gw.code === 'PAYGLOCAL'
                                   ? 'PayGlocal'
-                                  : gw.code === 'PHONEPE'
-                                  ? 'PhonePe India (Domestic INR)'
                                   : gw.code === 'EASEBUZZ'
                                   ? 'Easebuzz India (Domestic INR)'
                                   : 'Zoho Payments (Domestic INR)';
@@ -1168,8 +1158,6 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                                   ? 'PayPal Checkout (PayPal Wallet, Global Cards & PayLater)'
                                   : gw.code === 'PAYGLOCAL'
                                   ? 'PayGlocal Cross-Border & Domestic (130+ Currencies, Cards & UPI)'
-                                  : gw.code === 'PHONEPE'
-                                  ? 'PhonePe PG Standard Checkout (Domestic INR · UPI, Cards, NetBanking)'
                                   : gw.code === 'EASEBUZZ'
                                   ? 'Easebuzz Pay Hosted Checkout (Domestic INR · UPI, Cards, NetBanking, Wallets)'
                                   : 'Zoho Payments India Domestic INR Only (UPI, Cards, NetBanking)';
@@ -1186,7 +1174,6 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                                         | 'ZOHO_PAYMENTS'
                                         | 'PAYPAL'
                                         | 'PAYGLOCAL'
-                                        | 'PHONEPE'
                                         | 'EASEBUZZ'
                                     );
                                   }}
@@ -1209,7 +1196,7 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                           </div>
                           {domesticHiddenByRegionOrCurrency && (
                             <p className="text-[11px] text-slate-400">
-                              PhonePe, Easebuzz, and Zoho Payments support Domestic India (INR) orders only — international currencies route via PayGlocal / PayPal.
+                              Easebuzz and Zoho Payments support Domestic India (INR) orders only — international currencies route via PayGlocal / PayPal.
                             </p>
                           )}
                         </div>
@@ -1270,8 +1257,6 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                             <div className="font-semibold text-emerald-300">
                               {selectedGatewayCode === 'ZOHO_PAYMENTS'
                                 ? 'Zoho Payments'
-                                : selectedGatewayCode === 'PHONEPE'
-                                ? 'PhonePe India'
                                 : selectedGatewayCode === 'EASEBUZZ'
                                 ? 'Easebuzz India'
                                 : 'PayGlocal'}{' '}
@@ -1281,8 +1266,6 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                               Click below to open{' '}
                               {selectedGatewayCode === 'ZOHO_PAYMENTS'
                                 ? 'Zoho Payments'
-                                : selectedGatewayCode === 'PHONEPE'
-                                ? 'PhonePe India'
                                 : selectedGatewayCode === 'EASEBUZZ'
                                 ? 'Easebuzz India'
                                 : 'PayGlocal'}
@@ -1299,8 +1282,6 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                                 Proceed to{' '}
                                 {selectedGatewayCode === 'ZOHO_PAYMENTS'
                                   ? 'Zoho Payments'
-                                  : selectedGatewayCode === 'PHONEPE'
-                                  ? 'PhonePe India'
                                   : selectedGatewayCode === 'EASEBUZZ'
                                   ? 'Easebuzz India'
                                   : 'PayGlocal'}{' '}
@@ -1326,8 +1307,6 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                                     ? 'PayPal'
                                     : selectedGatewayCode === 'PAYGLOCAL'
                                     ? 'PayGlocal'
-                                    : selectedGatewayCode === 'PHONEPE'
-                                    ? 'PhonePe India'
                                     : selectedGatewayCode === 'EASEBUZZ'
                                     ? 'Easebuzz India'
                                     : 'Zoho Payments'
@@ -1990,10 +1969,10 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                       </div>
                     </div>
 
-                    {/* Step 2: Customer Choice — PayU India, PhonePe India, Easebuzz India, Zoho Payments (Domestic India), PayPal, or PayGlocal */}
+                    {/* Step 2: Customer Choice — PayU India, Easebuzz India, Zoho Payments (Domestic India), PayPal, or PayGlocal */}
                     <div className="space-y-3">
                       <h2 className="text-xs font-semibold text-slate-300">
-                        2. Select Payment Gateway (Domestic India INR: PayU, PhonePe, Easebuzz, Zoho · Global: PayGlocal, PayPal)
+                        2. Select Payment Gateway (Domestic India INR: PayU, Easebuzz, Zoho · Global: PayGlocal, PayPal)
                       </h2>
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                         {checkoutGateways.map((gw) => {
@@ -2005,8 +1984,6 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                               ? 'PayPal'
                               : gw.code === 'PAYGLOCAL'
                               ? 'PayGlocal'
-                              : gw.code === 'PHONEPE'
-                              ? 'PhonePe India (Domestic INR)'
                               : gw.code === 'EASEBUZZ'
                               ? 'Easebuzz India (Domestic INR)'
                               : 'Zoho Payments (Domestic INR)';
@@ -2017,8 +1994,6 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                               ? 'Official PayPal Checkout (Orders v2 · Global & India)'
                               : gw.code === 'PAYGLOCAL'
                               ? 'Official PayGlocal Checkout (Cross-Border 130+ Currencies & Domestic UPI/Cards)'
-                              : gw.code === 'PHONEPE'
-                              ? 'Official PhonePe India PG Standard Checkout (Domestic INR · UPI, Cards, NetBanking)'
                               : gw.code === 'EASEBUZZ'
                               ? 'Official Easebuzz India PG Hosted Checkout (Domestic INR · UPI, Cards, NetBanking, Wallets)'
                               : 'India Domestic INR Only (UPI, RuPay/Domestic Cards, NetBanking)';
@@ -2035,7 +2010,6 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                                     | 'ZOHO_PAYMENTS'
                                     | 'PAYPAL'
                                     | 'PAYGLOCAL'
-                                    | 'PHONEPE'
                                     | 'EASEBUZZ'
                                 );
                               }}
@@ -2058,7 +2032,7 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                       </div>
                       {domesticHiddenByRegionOrCurrency && (
                         <p className="text-xs text-slate-400">
-                          PhonePe, Easebuzz, and Zoho Payments support Domestic India (INR) orders only — international currencies route via PayGlocal / PayPal.
+                          Easebuzz and Zoho Payments support Domestic India (INR) orders only — international currencies route via PayGlocal / PayPal.
                         </p>
                       )}
                     </div>
@@ -2119,8 +2093,6 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                         <div className="font-semibold text-emerald-300">
                           {selectedGatewayCode === 'ZOHO_PAYMENTS'
                             ? 'Zoho Payments'
-                            : selectedGatewayCode === 'PHONEPE'
-                            ? 'PhonePe India'
                             : selectedGatewayCode === 'EASEBUZZ'
                             ? 'Easebuzz India'
                             : 'PayGlocal'}{' '}
@@ -2130,8 +2102,6 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                           Click below to open{' '}
                           {selectedGatewayCode === 'ZOHO_PAYMENTS'
                             ? 'Zoho Payments'
-                            : selectedGatewayCode === 'PHONEPE'
-                            ? 'PhonePe India'
                             : selectedGatewayCode === 'EASEBUZZ'
                             ? 'Easebuzz India'
                             : 'PayGlocal'}
@@ -2148,8 +2118,6 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                             Proceed to{' '}
                             {selectedGatewayCode === 'ZOHO_PAYMENTS'
                               ? 'Zoho Payments'
-                              : selectedGatewayCode === 'PHONEPE'
-                              ? 'PhonePe India'
                               : selectedGatewayCode === 'EASEBUZZ'
                               ? 'Easebuzz India'
                               : 'PayGlocal'}{' '}
@@ -2175,8 +2143,6 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                                 ? 'PayPal'
                                 : selectedGatewayCode === 'PAYGLOCAL'
                                 ? 'PayGlocal'
-                                : selectedGatewayCode === 'PHONEPE'
-                                ? 'PhonePe India'
                                 : selectedGatewayCode === 'EASEBUZZ'
                                 ? 'Easebuzz India'
                                 : 'Zoho Payments'

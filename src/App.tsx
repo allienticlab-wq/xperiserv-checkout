@@ -21,6 +21,7 @@ import {
 import { MerchantPolicyEditor } from './components/MerchantPolicyEditor.tsx';
 import { BusinessGstInvoiceEditor } from './components/BusinessGstInvoiceEditor.tsx';
 import { ZohoEasySetupCard } from './components/ZohoEasySetupCard.tsx';
+import { PayGlocalEasySetupCard } from './components/PayGlocalEasySetupCard.tsx';
 import {
   XPERISERV_POLICIES,
   XPERISERV_POLICY_VERSION,
@@ -326,6 +327,8 @@ export default function App() {
         privateKeyId: string;
         publicKeyId: string;
         payglocalPublicKeyPem: string;
+        payglocalAuthMode: string;
+        payglocalApiKey: string;
         supportedCurrencies: string;
         supportedMethods: string;
       }
@@ -508,6 +511,12 @@ export default function App() {
                 gw.payglocalPublicKeyPem !== undefined
                   ? gw.payglocalPublicKeyPem
                   : prev[gw.code]?.payglocalPublicKeyPem || '',
+              payglocalAuthMode:
+                gw.payglocalAuthMode || prev[gw.code]?.payglocalAuthMode || 'TOKEN',
+              payglocalApiKey:
+                gw.payglocalApiKey !== undefined
+                  ? gw.payglocalApiKey
+                  : prev[gw.code]?.payglocalApiKey || '',
               supportedCurrencies: gw.supportedCurrencies || 'INR',
               supportedMethods: gw.supportedMethods || 'UPI,CARD,NETBANKING',
             };
@@ -938,9 +947,6 @@ export default function App() {
   const payglocalVolumePaise = successfulPayments
     .filter((p: any) => p.gatewayCode === 'PAYGLOCAL')
     .reduce((s: number, p: any) => s + p.amountPaise, 0);
-  const phonepeVolumePaise = successfulPayments
-    .filter((p: any) => p.gatewayCode === 'PHONEPE')
-    .reduce((s: number, p: any) => s + p.amountPaise, 0);
   const easebuzzVolumePaise = successfulPayments
     .filter((p: any) => p.gatewayCode === 'EASEBUZZ')
     .reduce((s: number, p: any) => s + p.amountPaise, 0);
@@ -974,6 +980,8 @@ export default function App() {
       privateKeyId: gw.privateKeyId || '',
       publicKeyId: gw.publicKeyId || '',
       payglocalPublicKeyPem: gw.payglocalPublicKeyPem || '',
+      payglocalAuthMode: gw.payglocalAuthMode || 'TOKEN',
+      payglocalApiKey: gw.payglocalApiKey || '',
       supportedCurrencies: gw.supportedCurrencies || 'INR',
       supportedMethods: gw.supportedMethods || 'UPI,CARD',
     };
@@ -994,6 +1002,8 @@ export default function App() {
         privateKeyId: (draft.privateKeyId || '').trim(),
         publicKeyId: (draft.publicKeyId || effectivePublicKeyOrClientId || '').trim(),
         payglocalPublicKeyPem: (draft.payglocalPublicKeyPem || '').trim(),
+        payglocalAuthMode: draft.payglocalAuthMode || 'TOKEN',
+        payglocalApiKey: (draft.payglocalApiKey || '').trim(),
         supportedCurrencies: draft.supportedCurrencies,
         supportedMethods: draft.supportedMethods,
       };
@@ -1025,6 +1035,12 @@ export default function App() {
                 '',
               payglocalPublicKeyPem:
                 data.gateway.payglocalPublicKeyPem || draft.payglocalPublicKeyPem || '',
+              payglocalAuthMode:
+                data.gateway.payglocalAuthMode || draft.payglocalAuthMode || 'TOKEN',
+              payglocalApiKey:
+                data.gateway.payglocalApiKey !== undefined
+                  ? data.gateway.payglocalApiKey
+                  : draft.payglocalApiKey || '',
               supportedCurrencies: data.gateway.supportedCurrencies || draft.supportedCurrencies,
               supportedMethods: data.gateway.supportedMethods || draft.supportedMethods,
             },
@@ -1062,6 +1078,8 @@ export default function App() {
           privateKeyId: (draft.privateKeyId || '').trim(),
           publicKeyId: (draft.publicKeyId || effectivePublicKeyOrClientId || '').trim(),
           payglocalPublicKeyPem: (draft.payglocalPublicKeyPem || '').trim(),
+          payglocalAuthMode: draft.payglocalAuthMode || 'TOKEN',
+          payglocalApiKey: (draft.payglocalApiKey || '').trim(),
           supportedCurrencies: draft.supportedCurrencies,
           supportedMethods: draft.supportedMethods,
         };
@@ -2032,10 +2050,6 @@ export default function App() {
                                     PayGlocal ({formatINR(payglocalVolumePaise)})
                                   </span>
                                   <span className="flex items-center gap-2">
-                                    <span className="w-2.5 h-2.5 rounded-xs bg-purple-500 inline-block" />
-                                    PhonePe India ({formatINR(phonepeVolumePaise)})
-                                  </span>
-                                  <span className="flex items-center gap-2">
                                     <span className="w-2.5 h-2.5 rounded-xs bg-teal-500 inline-block" />
                                     Easebuzz India ({formatINR(easebuzzVolumePaise)})
                                   </span>
@@ -2594,7 +2608,7 @@ export default function App() {
                 <div className="space-y-5">
                   <div className="flex flex-wrap items-center justify-between gap-4">
                     <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-900 border border-slate-800 rounded-lg">
-                      {['ALL', 'PAYU', 'PHONEPE', 'EASEBUZZ', 'ZOHO_PAYMENTS', 'PAYGLOCAL', 'PAYPAL'].map((gw) => (
+                      {['ALL', 'PAYU', 'EASEBUZZ', 'ZOHO_PAYMENTS', 'PAYGLOCAL', 'PAYPAL'].map((gw) => (
                         <button
                           key={gw}
                           onClick={() => setGatewayFilter(gw)}
@@ -3132,8 +3146,6 @@ export default function App() {
                               <span className="text-xs font-bold text-white truncate">
                                 {gw.code === 'PAYU'
                                   ? 'PayU India'
-                                  : gw.code === 'PHONEPE'
-                                  ? 'PhonePe India'
                                   : gw.code === 'EASEBUZZ'
                                   ? 'Easebuzz India'
                                   : gw.code === 'ZOHO_PAYMENTS'
@@ -3142,7 +3154,7 @@ export default function App() {
                                   ? 'PayPal'
                                   : 'PayGlocal'}
                               </span>
-                              {(gw.code === 'PHONEPE' || gw.code === 'EASEBUZZ' || gw.code === 'ZOHO_PAYMENTS') && (
+                              {(gw.code === 'EASEBUZZ' || gw.code === 'ZOHO_PAYMENTS') && (
                                 <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300">
                                   DOMESTIC IN
                                 </span>
@@ -3192,11 +3204,12 @@ export default function App() {
                         privateKeyId: gw.privateKeyId || '',
                         publicKeyId: gw.publicKeyId || gw.publicKeyOrClientId || '',
                         payglocalPublicKeyPem: gw.payglocalPublicKeyPem || '',
+                        payglocalAuthMode: gw.payglocalAuthMode || 'TOKEN',
+                        payglocalApiKey: gw.payglocalApiKey || '',
                         supportedCurrencies: gw.supportedCurrencies || 'INR',
                         supportedMethods: gw.supportedMethods || 'UPI,CARD',
                       };
                       const isPayU = gw.code === 'PAYU';
-                      const isPhonePe = gw.code === 'PHONEPE';
                       const isEasebuzz = gw.code === 'EASEBUZZ';
                       const isZoho = gw.code === 'ZOHO_PAYMENTS';
                       const isPayPal = gw.code === 'PAYPAL';
@@ -3205,8 +3218,6 @@ export default function App() {
 
                       const shortName = isPayU
                         ? 'PayU'
-                        : isPhonePe
-                        ? 'PhonePe'
                         : isEasebuzz
                         ? 'Easebuzz'
                         : isZoho
@@ -3217,8 +3228,6 @@ export default function App() {
 
                       const merchantIdLabel = isPayU
                         ? 'PayU Merchant ID'
-                        : isPhonePe
-                        ? 'PhonePe Merchant ID (Domestic India)'
                         : isEasebuzz
                         ? 'Easebuzz Sub-Merchant ID (Optional)'
                         : isZoho
@@ -3228,8 +3237,6 @@ export default function App() {
                         : 'PayGlocal Merchant ID (x-gl-merchantid)';
                       const publicKeyLabel = isPayU
                         ? 'PayU Merchant Key'
-                        : isPhonePe
-                        ? 'PhonePe Salt Index (Default: 1)'
                         : isEasebuzz
                         ? 'Easebuzz Merchant Key'
                         : isZoho
@@ -3239,8 +3246,6 @@ export default function App() {
                         : 'PayGlocal Public Key ID (kid)';
                       const secretLabel = isPayU
                         ? 'PayU Merchant Salt (SHA-512)'
-                        : isPhonePe
-                        ? 'PhonePe Salt Key (SHA-256 X-VERIFY)'
                         : isEasebuzz
                         ? 'Easebuzz Merchant Salt (SHA-512)'
                         : isZoho
@@ -3250,8 +3255,6 @@ export default function App() {
                         : 'PayGlocal Merchant Private Key (.pem file)';
                       const webhookLabel = isPayU
                         ? 'PayU Webhook Secret'
-                        : isPhonePe
-                        ? 'PhonePe Webhook Secret (Optional)'
                         : isEasebuzz
                         ? 'Easebuzz Webhook Secret (Optional)'
                         : isZoho
@@ -3263,6 +3266,40 @@ export default function App() {
                       if (isZoho) {
                         return (
                           <ZohoEasySetupCard
+                            key={gw.code}
+                            gw={gw}
+                            draft={draft}
+                            verifyResult={verifyResult}
+                            saving={savingGatewayCode === gw.code}
+                            verifying={verifyingGatewayCode === gw.code}
+                            onChangeDraft={(patch) =>
+                              setGatewayEdits((prev) => ({
+                                ...prev,
+                                [gw.code]: {
+                                  ...(prev[gw.code] || draft),
+                                  ...patch,
+                                },
+                              }))
+                            }
+                            onToggleEnabled={() => handleToggleGateway(gw, 'enabled', !gw.enabled)}
+                            onSetDefault={() => handleToggleGateway(gw, 'isDefault', true)}
+                            onSave={() => handleSaveGatewayCredentials(gw)}
+                            onVerify={() => handleVerifyGatewayKeys(gw)}
+                            onRefreshData={fetchPlatformData}
+                            onVerificationUpdate={(res) =>
+                              setGatewayVerificationResults((prev) => ({
+                                ...prev,
+                                [gw.code]: res,
+                              }))
+                            }
+                            showToast={showToast}
+                          />
+                        );
+                      }
+
+                      if (isPayGlocal) {
+                        return (
+                          <PayGlocalEasySetupCard
                             key={gw.code}
                             gw={gw}
                             draft={draft}
@@ -3372,91 +3409,6 @@ export default function App() {
                               </div>
                             </div>
 
-                            {isPayGlocal && (
-                              <div className="bg-slate-950 border border-emerald-500/30 rounded-lg p-3.5 space-y-2.5 text-xs">
-                                <div className="flex items-center justify-between gap-2 flex-wrap">
-                                  <span className="font-semibold text-emerald-300">
-                                    PayGlocal PayCollect (JWE RSA-OAEP-256 + JWS RS256)
-                                  </span>
-                                  <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300">
-                                    {draft.environment === 'PRODUCTION'
-                                      ? 'api.prod.payglocal.in/gl/v1/payments/initiate/paycollect'
-                                      : 'api.uat.payglocal.in/gl/v1/payments/initiate/paycollect'}
-                                  </span>
-                                </div>
-                                <div className="grid grid-cols-2 gap-2 text-[11px] font-mono">
-                                  <div className="bg-slate-900/90 border border-slate-800 rounded p-2">
-                                    <div className="text-slate-400">Merchant Private Key (.pem)</div>
-                                    <div className="text-white font-bold truncate mt-0.5">
-                                      {draft.secretOrSalt?.includes('BEGIN')
-                                        ? `Loaded (${draft.secretOrSalt.trim().length} bytes)`
-                                        : gw.hasSecretConfigured
-                                        ? 'Saved in Vault ✓'
-                                        : 'Upload .pem file below'}
-                                    </div>
-                                  </div>
-                                  <div className="bg-slate-900/90 border border-slate-800 rounded p-2">
-                                    <div className="text-slate-400">PayGlocal Public Key (.pem)</div>
-                                    <div className="text-emerald-400 font-bold truncate mt-0.5">
-                                      {draft.payglocalPublicKeyPem?.includes('BEGIN')
-                                        ? `Loaded (${draft.payglocalPublicKeyPem.trim().length} bytes)`
-                                        : gw.hasPayGlocalPublicKeyPem
-                                        ? 'Saved in Vault ✓'
-                                        : 'Optional / Upload .pem'}
-                                    </div>
-                                  </div>
-                                </div>
-
-                                <div className="bg-slate-900/90 border border-slate-800 rounded p-2.5 space-y-1.5 text-[11px]">
-                                  <div className="flex items-center justify-between gap-2">
-                                    <span className="text-slate-400">PayGlocal Callback URL:</span>
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        const url = `${window.location.origin}/api/v1/callbacks/payglocal`;
-                                        navigator.clipboard.writeText(url);
-                                        showToast(`Copied PayGlocal Callback URL: ${url}`);
-                                      }}
-                                      className="font-mono text-emerald-400 hover:underline truncate"
-                                    >
-                                      {typeof window !== 'undefined'
-                                        ? `${window.location.origin}/api/v1/callbacks/payglocal`
-                                        : 'https://checkout.xperiserv.in/api/v1/callbacks/payglocal'}{' '}
-                                      (Copy)
-                                    </button>
-                                  </div>
-                                  <div className="flex items-center justify-between gap-2">
-                                    <span className="text-slate-400">PayGlocal Webhook URL:</span>
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        const url = `${window.location.origin}/api/v1/webhooks/payglocal`;
-                                        navigator.clipboard.writeText(url);
-                                        showToast(`Copied PayGlocal Webhook URL: ${url}`);
-                                      }}
-                                      className="font-mono text-emerald-400 hover:underline truncate"
-                                    >
-                                      {typeof window !== 'undefined'
-                                        ? `${window.location.origin}/api/v1/webhooks/payglocal`
-                                        : 'https://checkout.xperiserv.in/api/v1/webhooks/payglocal'}{' '}
-                                      (Copy)
-                                    </button>
-                                  </div>
-                                </div>
-
-                                <div className="text-[11px] text-slate-400 leading-relaxed">
-                                  Upload your exact <strong className="text-slate-200">Merchant Private Key (.pem)</strong>{' '}
-                                  and <strong className="text-slate-200">PayGlocal Public Key (.pem)</strong> as-is from{' '}
-                                  <span className="font-mono text-emerald-400">
-                                    PayGlocal Merchant Dashboard → API Keys
-                                  </span>
-                                  , then enter your <strong className="text-slate-200">Merchant ID</strong>,{' '}
-                                  <strong className="text-slate-200">Private Key ID (x-gl-kid)</strong>, and{' '}
-                                  <strong className="text-slate-200">Public Key ID (kid)</strong>.
-                                </div>
-                              </div>
-                            )}
-
                             {isPayU && (
                               <div className="bg-slate-950 border border-emerald-500/30 rounded-lg p-3.5 space-y-2.5 text-xs">
                                 <div className="flex items-center justify-between">
@@ -3532,92 +3484,6 @@ export default function App() {
                                     PayU Dashboard → Developer → API Keys
                                   </span>
                                   . You can leave <strong className="text-slate-200">PayU Webhook Secret</strong> blank (or enter your Merchant Salt), as PayU signs callbacks using your Merchant Salt.
-                                </div>
-                              </div>
-                            )}
-
-                            {isPhonePe && (
-                              <div className="bg-slate-950 border border-purple-500/30 rounded-lg p-3.5 space-y-2.5 text-xs">
-                                <div className="flex items-center justify-between flex-wrap gap-2">
-                                  <span className="font-semibold text-purple-300">
-                                    PhonePe India Standard Checkout (PG v1 X-VERIFY SHA-256 · Domestic INR Only)
-                                  </span>
-                                  <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-purple-500/15 text-purple-300">
-                                    {draft.environment === 'PRODUCTION'
-                                      ? 'api.phonepe.com/apis/hermes/pg/v1/pay'
-                                      : 'api-preprod.phonepe.com/apis/pg-sandbox/pg/v1/pay'}
-                                  </span>
-                                </div>
-                                <div className="grid grid-cols-3 gap-2 text-[11px] font-mono">
-                                  <div className="bg-slate-900/90 border border-slate-800 rounded p-2">
-                                    <div className="text-slate-400">Merchant ID</div>
-                                    <div className="text-white font-bold truncate mt-0.5">
-                                      {draft.merchantId?.trim() || 'Not Configured'}
-                                    </div>
-                                  </div>
-                                  <div className="bg-slate-900/90 border border-slate-800 rounded p-2">
-                                    <div className="text-slate-400">Salt Index</div>
-                                    <div className="text-purple-300 font-bold truncate mt-0.5">
-                                      {draft.publicKeyOrClientId?.trim() || '1'}
-                                    </div>
-                                  </div>
-                                  <div className="bg-slate-900/90 border border-slate-800 rounded p-2">
-                                    <div className="text-slate-400">Salt Key</div>
-                                    <div className="text-emerald-400 font-bold truncate mt-0.5">
-                                      {draft.secretOrSalt?.trim()
-                                        ? `${draft.secretOrSalt.trim().length} chars configured`
-                                        : gw.hasSecretConfigured
-                                        ? 'Saved in Vault ✓'
-                                        : 'Not Configured'}
-                                    </div>
-                                  </div>
-                                </div>
-
-                                <div className="bg-slate-900/90 border border-slate-800 rounded p-2.5 space-y-1.5 text-[11px]">
-                                  <div className="flex items-center justify-between gap-2">
-                                    <span className="text-slate-400">PhonePe Callback / Redirect URL:</span>
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        const url = `${window.location.origin}/api/v1/callbacks/phonepe`;
-                                        navigator.clipboard.writeText(url);
-                                        showToast(`Copied PhonePe Callback URL: ${url}`);
-                                      }}
-                                      className="font-mono text-emerald-400 hover:underline truncate"
-                                    >
-                                      {typeof window !== 'undefined'
-                                        ? `${window.location.origin}/api/v1/callbacks/phonepe`
-                                        : 'https://checkout.xperiserv.in/api/v1/callbacks/phonepe'}{' '}
-                                      (Copy)
-                                    </button>
-                                  </div>
-                                  <div className="flex items-center justify-between gap-2">
-                                    <span className="text-slate-400">PhonePe Server Webhook URL:</span>
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        const url = `${window.location.origin}/api/v1/webhooks/phonepe`;
-                                        navigator.clipboard.writeText(url);
-                                        showToast(`Copied PhonePe Webhook URL: ${url}`);
-                                      }}
-                                      className="font-mono text-emerald-400 hover:underline truncate"
-                                    >
-                                      {typeof window !== 'undefined'
-                                        ? `${window.location.origin}/api/v1/webhooks/phonepe`
-                                        : 'https://checkout.xperiserv.in/api/v1/webhooks/phonepe'}{' '}
-                                      (Copy)
-                                    </button>
-                                  </div>
-                                </div>
-
-                                <div className="text-[11px] text-slate-400 leading-relaxed">
-                                  Enter your <strong className="text-slate-200">PhonePe Merchant ID</strong>,{' '}
-                                  <strong className="text-slate-200">Salt Index</strong> (default <code className="text-purple-300">1</code>), and{' '}
-                                  <strong className="text-slate-200">Salt Key</strong> from{' '}
-                                  <span className="font-mono text-purple-300">
-                                    PhonePe Business Dashboard → Developer Settings → API Keys
-                                  </span>
-                                  . Domestic India (<strong className="text-emerald-300">INR</strong>) only.
                                 </div>
                               </div>
                             )}
@@ -3745,8 +3611,6 @@ export default function App() {
                                   placeholder={
                                     isPayU
                                       ? 'e.g. 8492104'
-                                      : isPhonePe
-                                      ? 'e.g. PGTESTPAYUAT86 or M22XXXXXXXXX'
                                       : isEasebuzz
                                       ? 'Optional Sub-Merchant ID (or leave blank)'
                                       : isZoho
@@ -3759,206 +3623,11 @@ export default function App() {
                                 />
                               </div>
 
-                              {isPayGlocal ? (
-                                <>
-                                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                                    <div>
-                                      <label className="text-slate-400 block mb-1 font-medium text-emerald-300">
-                                        Private Key ID (x-gl-kid) *
-                                      </label>
-                                      <input
-                                        type="text"
-                                        value={draft.privateKeyId}
-                                        onChange={(e) =>
-                                          setGatewayEdits((prev) => ({
-                                            ...prev,
-                                            [gw.code]: {
-                                              ...(prev[gw.code] || draft),
-                                              privateKeyId: e.target.value,
-                                            },
-                                          }))
-                                        }
-                                        placeholder="Enter Private Key ID (kid for signing)"
-                                        className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 font-mono text-slate-100 focus:outline-none focus:border-emerald-500"
-                                      />
-                                    </div>
-                                    <div>
-                                      <label className="text-slate-400 block mb-1 font-medium text-emerald-300">
-                                        {publicKeyLabel} *
-                                      </label>
-                                      <input
-                                        type="text"
-                                        value={draft.publicKeyId || draft.publicKeyOrClientId}
-                                        onChange={(e) =>
-                                          setGatewayEdits((prev) => ({
-                                            ...prev,
-                                            [gw.code]: {
-                                              ...(prev[gw.code] || draft),
-                                              publicKeyId: e.target.value,
-                                              publicKeyOrClientId: e.target.value,
-                                            },
-                                          }))
-                                        }
-                                        placeholder="Enter PayGlocal Public Key ID (kid for JWE)"
-                                        className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 font-mono text-slate-100 focus:outline-none focus:border-emerald-500"
-                                      />
-                                    </div>
-                                  </div>
-
-                                  <div>
-                                    <div className="flex items-center justify-between gap-2 mb-1">
-                                      <label className="text-slate-400 font-medium text-emerald-300">
-                                        {secretLabel} *
-                                      </label>
-                                      <div className="flex items-center gap-2.5">
-                                        <label className="cursor-pointer inline-flex items-center gap-1 px-2.5 py-1 rounded bg-emerald-950/70 border border-emerald-500/40 text-emerald-300 hover:bg-emerald-900/60 text-[11px] font-medium">
-                                          <Upload className="w-3 h-3" />
-                                          <span>Upload .pem</span>
-                                          <input
-                                            type="file"
-                                            accept=".pem,.key,.p8,.txt"
-                                            className="hidden"
-                                            onChange={(e) => {
-                                              const file = e.target.files?.[0];
-                                              if (!file) return;
-                                              const reader = new FileReader();
-                                              reader.onload = () => {
-                                                const text =
-                                                  typeof reader.result === 'string'
-                                                    ? reader.result
-                                                    : '';
-                                                if (
-                                                  text.includes('BEGIN PUBLIC KEY') ||
-                                                  text.includes('BEGIN CERTIFICATE')
-                                                ) {
-                                                  showToast(
-                                                    'Warning: That file looks like a Public Key/Certificate. Upload your Private Key (.pem) here and Public Key in the field below.'
-                                                  );
-                                                } else {
-                                                  showToast(
-                                                    `Loaded Merchant Private Key (${file.name}, ${text.trim().length} bytes)`
-                                                  );
-                                                }
-                                                setGatewayEdits((prev) => ({
-                                                  ...prev,
-                                                  [gw.code]: {
-                                                    ...(prev[gw.code] || draft),
-                                                    secretOrSalt: text,
-                                                  },
-                                                }));
-                                              };
-                                              reader.readAsText(file);
-                                              e.target.value = '';
-                                            }}
-                                          />
-                                        </label>
-                                        <button
-                                          type="button"
-                                          onClick={() =>
-                                            setShowGatewaySecret((prev) => ({
-                                              ...prev,
-                                              [gw.code]: !prev[gw.code],
-                                            }))
-                                          }
-                                          className="text-[11px] font-mono text-emerald-400 hover:underline"
-                                        >
-                                          {showGatewaySecret[gw.code] ? 'Hide' : 'Show'}
-                                        </button>
-                                      </div>
-                                    </div>
-                                    {showGatewaySecret[gw.code] || !draft.secretOrSalt ? (
-                                      <textarea
-                                        rows={4}
-                                        value={draft.secretOrSalt}
-                                        onChange={(e) =>
-                                          setGatewayEdits((prev) => ({
-                                            ...prev,
-                                            [gw.code]: {
-                                              ...(prev[gw.code] || draft),
-                                              secretOrSalt: e.target.value,
-                                            },
-                                          }))
-                                        }
-                                        placeholder={`-----BEGIN PRIVATE KEY-----\nUpload your .pem file or paste Merchant Private Key PEM here...\n-----END PRIVATE KEY-----`}
-                                        className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 font-mono text-[11px] text-slate-100 focus:outline-none focus:border-emerald-500"
-                                      />
-                                    ) : (
-                                      <div className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2.5 font-mono text-[11px] text-emerald-300 flex items-center justify-between">
-                                        <span>
-                                          PEM Private Key loaded ({draft.secretOrSalt.trim().length}{' '}
-                                          bytes) — click Show to inspect or Upload .pem to replace
-                                        </span>
-                                      </div>
-                                    )}
-                                  </div>
-
-                                  <div>
-                                    <div className="flex items-center justify-between gap-2 mb-1">
-                                      <label className="text-slate-400 font-medium text-emerald-300">
-                                        PayGlocal Public Key (.pem file — Required for JWE Encryption) *
-                                      </label>
-                                      <label className="cursor-pointer inline-flex items-center gap-1 px-2.5 py-1 rounded bg-slate-800 border border-slate-700 text-slate-200 hover:bg-slate-700 text-[11px] font-medium">
-                                        <Upload className="w-3 h-3" />
-                                        <span>Upload Public .pem</span>
-                                        <input
-                                          type="file"
-                                          accept=".pem,.crt,.cer,.key,.txt"
-                                          className="hidden"
-                                          onChange={(e) => {
-                                            const file = e.target.files?.[0];
-                                            if (!file) return;
-                                            const reader = new FileReader();
-                                            reader.onload = () => {
-                                              const text =
-                                                typeof reader.result === 'string'
-                                                  ? reader.result
-                                                  : '';
-                                              if (text.includes('PRIVATE KEY')) {
-                                                showToast(
-                                                  'Warning: That file looks like a Private Key. Upload PayGlocal Public Key (.pem/.crt) here.'
-                                                );
-                                              } else {
-                                                showToast(
-                                                  `Loaded PayGlocal Public Key (${file.name}, ${text.trim().length} bytes)`
-                                                );
-                                              }
-                                              setGatewayEdits((prev) => ({
-                                                ...prev,
-                                                [gw.code]: {
-                                                  ...(prev[gw.code] || draft),
-                                                  payglocalPublicKeyPem: text,
-                                                },
-                                              }));
-                                            };
-                                            reader.readAsText(file);
-                                            e.target.value = '';
-                                          }}
-                                        />
-                                      </label>
-                                    </div>
-                                    <textarea
-                                      rows={3}
-                                      value={draft.payglocalPublicKeyPem}
-                                      onChange={(e) =>
-                                        setGatewayEdits((prev) => ({
-                                          ...prev,
-                                          [gw.code]: {
-                                            ...(prev[gw.code] || draft),
-                                            payglocalPublicKeyPem: e.target.value,
-                                          },
-                                        }))
-                                      }
-                                      placeholder={`-----BEGIN PUBLIC KEY-----\nUpload PayGlocal's Public Key .pem file (required for JWE+JWS PayCollect)...\n-----END PUBLIC KEY-----`}
-                                      className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 font-mono text-[11px] text-slate-100 focus:outline-none focus:border-emerald-500"
-                                    />
-                                  </div>
-                                </>
-                              ) : (
-                                <>
-                                  <div>
-                                    <label className="text-slate-400 block mb-1 font-medium text-emerald-300">
-                                      {publicKeyLabel} *
-                                    </label>
+                              <>
+                                <div>
+                                  <label className="text-slate-400 block mb-1 font-medium text-emerald-300">
+                                    {publicKeyLabel} *
+                                  </label>
                                     <input
                                       type="text"
                                       value={draft.publicKeyOrClientId}
@@ -3974,8 +3643,6 @@ export default function App() {
                                       placeholder={
                                         isPayU
                                           ? 'Enter PayU Merchant Key'
-                                          : isPhonePe
-                                          ? '1 (Default PhonePe Salt Index is 1)'
                                           : isEasebuzz
                                           ? 'Enter Easebuzz Merchant Key (e.g. 2PBP7IABZ2)'
                                           : isZoho
@@ -4079,7 +3746,6 @@ export default function App() {
                                     </>
                                   )}
                                 </>
-                              )}
 
                               <div>
                                 <label className="text-slate-400 block mb-1">{webhookLabel}</label>
@@ -4107,12 +3773,12 @@ export default function App() {
                               <div className="grid grid-cols-2 gap-2.5 pt-1">
                                 <div>
                                   <label className="text-slate-500 block mb-1">
-                                    Currencies {(isPhonePe || isEasebuzz) && '(Domestic India Only)'}
+                                    Currencies {isEasebuzz && '(Domestic India Only)'}
                                   </label>
                                   <input
                                     type="text"
-                                    value={isPhonePe || isEasebuzz ? 'INR' : draft.supportedCurrencies}
-                                    disabled={isPhonePe || isEasebuzz}
+                                    value={isEasebuzz ? 'INR' : draft.supportedCurrencies}
+                                    disabled={isEasebuzz}
                                     onChange={(e) =>
                                       setGatewayEdits((prev) => ({
                                         ...prev,

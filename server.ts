@@ -30,7 +30,6 @@ import {
   handleEasebuzzCallback,
   handlePayGlocalCallback,
   handlePayUCallback,
-  handlePhonePeCallback,
   handleZohoCallback,
   initiateRefund,
   processCheckoutPayment,
@@ -38,7 +37,6 @@ import {
   resolveEasebuzzCredentials,
   resolvePayGlocalCredentials,
   resolvePayUCredentials,
-  resolvePhonePeCredentials,
   resolveZohoCredentials,
   sanitizeLegacyMerchantTaxConfig,
 } from './src/db/repository.ts';
@@ -50,7 +48,6 @@ import {
   ZohoPaymentsAdapter,
   normalizeZohoRegion,
 } from './src/services/gateways/zoho.adapter.ts';
-import { PhonePeIndiaAdapter } from './src/services/gateways/phonepe.adapter.ts';
 import { EasebuzzIndiaAdapter } from './src/services/gateways/easebuzz.adapter.ts';
 import { optionalAuth, AuthRequest } from './src/middleware/auth.ts';
 import { WebhookService } from './src/services/webhook.service.ts';
@@ -341,10 +338,6 @@ app.get('/api/v1/health', async (_req, res) => {
         zohoPayments: {
           status: gwList.find((g) => g.code === 'ZOHO_PAYMENTS')?.healthStatus || 'Operational',
           enabled: gwList.find((g) => g.code === 'ZOHO_PAYMENTS')?.enabled ?? true,
-        },
-        phonepeIndia: {
-          status: gwList.find((g) => g.code === 'PHONEPE')?.healthStatus || 'Operational',
-          enabled: gwList.find((g) => g.code === 'PHONEPE')?.enabled ?? true,
         },
         easebuzzIndia: {
           status: gwList.find((g) => g.code === 'EASEBUZZ')?.healthStatus || 'Operational',
@@ -1796,7 +1789,6 @@ app.post('/api/v1/pay/:token/checkout', async (req, res) => {
           | 'ZOHO_PAYMENTS'
           | 'PAYPAL'
           | 'PAYGLOCAL'
-          | 'PHONEPE'
           | 'EASEBUZZ') || 'PAYU',
       paymentMethod: 'HOSTED_CHECKOUT',
       instrumentDetail:
@@ -1806,8 +1798,6 @@ app.post('/api/v1/pay/:token/checkout', async (req, res) => {
           ? 'PayPal Orders v2 Private Link Checkout'
           : gatewayCode === 'PAYGLOCAL'
           ? 'PayGlocal Cross-Border & Domestic Private Link Checkout'
-          : gatewayCode === 'PHONEPE'
-          ? 'PhonePe India Private Link Checkout'
           : gatewayCode === 'EASEBUZZ'
           ? 'Easebuzz India Private Link Checkout'
           : 'PayU India Private Link Checkout',
@@ -2124,7 +2114,6 @@ app.post('/api/v1/checkout/sessions/:id/pay', async (req, res) => {
           | 'ZOHO_PAYMENTS'
           | 'PAYPAL'
           | 'PAYGLOCAL'
-          | 'PHONEPE'
           | 'EASEBUZZ') || 'PAYU',
       paymentMethod: paymentMethod || 'HOSTED_CHECKOUT',
       instrumentDetail:
@@ -2135,8 +2124,6 @@ app.post('/api/v1/checkout/sessions/:id/pay', async (req, res) => {
           ? 'PayPal Orders v2 Checkout'
           : gatewayCode === 'PAYGLOCAL'
           ? 'PayGlocal Cross-Border & Domestic Checkout'
-          : gatewayCode === 'PHONEPE'
-          ? 'PhonePe India PG Standard Checkout'
           : gatewayCode === 'EASEBUZZ'
           ? 'Easebuzz India PG Hosted Checkout'
           : 'PayU India Hosted Checkout'),
@@ -2244,45 +2231,6 @@ const zohoCallbackHandler = async (req: express.Request, res: express.Response) 
 app.post('/api/v1/callbacks/zoho', zohoCallbackHandler);
 app.get('/api/v1/callbacks/zoho', zohoCallbackHandler);
 app.post('/api/v1/webhooks/zoho', zohoCallbackHandler);
-
-// Official PhonePe India PG Callback & Webhook Handler (X-VERIFY SHA-256)
-const phonepeCallbackHandler = async (req: express.Request, res: express.Response) => {
-  try {
-    const payload = { ...(req.query || {}), ...(req.body || {}) };
-    const result = await handlePhonePeCallback(payload, req.headers as Record<string, any>);
-    const wantsJson =
-      req.path.includes('/webhooks/') ||
-      (req.headers.accept &&
-        req.headers.accept.includes('application/json') &&
-        !req.headers.accept.includes('text/html'));
-    if (wantsJson) {
-      return res.json(result);
-    }
-    const sep = result.redirectPath.includes('?') ? '&' : '?';
-    return res.redirect(
-      303,
-      `${result.redirectPath}${sep}phonepe_txnid=${encodeURIComponent(result.payment.transactionId)}&phonepe_status=${encodeURIComponent(result.status)}`
-    );
-  } catch (error: any) {
-    console.error('PhonePe India callback error:', error);
-    const wantsJson =
-      req.path.includes('/webhooks/') ||
-      (req.headers.accept &&
-        req.headers.accept.includes('application/json') &&
-        !req.headers.accept.includes('text/html'));
-    if (wantsJson) {
-      return res.status(400).json({ error: error.message || 'PhonePe callback verification failed' });
-    }
-    return res.redirect(
-      303,
-      `/?phonepe_status=failure&phonepe_error=${encodeURIComponent(error.message || 'PhonePe callback verification failed')}`
-    );
-  }
-};
-
-app.post('/api/v1/callbacks/phonepe', phonepeCallbackHandler);
-app.get('/api/v1/callbacks/phonepe', phonepeCallbackHandler);
-app.post('/api/v1/webhooks/phonepe', phonepeCallbackHandler);
 
 // Official Easebuzz India PG Callback & Webhook Handler (Reverse SHA-512 Hash)
 const easebuzzCallbackHandler = async (req: express.Request, res: express.Response) => {
@@ -2501,6 +2449,8 @@ app.patch('/api/v1/gateways/:code', optionalAuth, async (req: AuthRequest, res) 
       privateKeyId,
       publicKeyId,
       payglocalPublicKeyPem,
+      payglocalAuthMode,
+      payglocalApiKey,
       minTransactionPaise,
       maxTransactionPaise,
       supportedCurrencies,
@@ -2600,6 +2550,15 @@ app.patch('/api/v1/gateways/:code', optionalAuth, async (req: AuthRequest, res) 
     }
 
     if (code === 'PAYGLOCAL') {
+      if (payglocalAuthMode !== undefined) {
+        existingRuleObj.payglocalAuthMode =
+          payglocalAuthMode === 'API_KEY' ? 'API_KEY' : 'TOKEN';
+      }
+      if (payglocalApiKey !== undefined && !String(payglocalApiKey).includes('••')) {
+        existingRuleObj.payglocalApiKey = String(payglocalApiKey)
+          .replace(/['"\r\n\t]/g, '')
+          .trim();
+      }
       if (privateKeyId !== undefined) {
         existingRuleObj.privateKeyId = String(privateKeyId).trim();
       }
@@ -2626,27 +2585,13 @@ app.patch('/api/v1/gateways/:code', optionalAuth, async (req: AuthRequest, res) 
       }
     }
 
-    if (code === 'PHONEPE') {
-      existingRuleObj.domesticOnly = true;
-      existingRuleObj.countryRestriction = 'IN';
-      const incomingSaltIndex =
-        req.body.saltIndex !== undefined
-          ? String(req.body.saltIndex).trim()
-          : cleanKey || existingRuleObj.saltIndex || '1';
-      const normalizedSaltIndex = /^\d+$/.test(incomingSaltIndex) ? incomingSaltIndex : '1';
-      existingRuleObj.saltIndex = normalizedSaltIndex;
-      if (!cleanKey) {
-        cleanKey = normalizedSaltIndex;
-      }
-    }
-
     if (code === 'EASEBUZZ') {
       existingRuleObj.domesticOnly = true;
       existingRuleObj.countryRestriction = 'IN';
     }
 
     const isDomesticOnlyGw =
-      code === 'ZOHO_PAYMENTS' || code === 'PHONEPE' || code === 'EASEBUZZ';
+      code === 'ZOHO_PAYMENTS' || code === 'EASEBUZZ';
 
     const updated = await db
       .update(paymentGateways)
@@ -2716,14 +2661,21 @@ app.patch('/api/v1/gateways/:code', optionalAuth, async (req: AuthRequest, res) 
         webhookSecret: updated[0].webhookSecret || '',
         refreshToken: String(existingRuleObj.refreshToken || '').trim(),
         zohoRegion: code === 'ZOHO_PAYMENTS' ? 'IN' : normalizeZohoRegion(existingRuleObj.zohoRegion || 'IN'),
-        saltIndex: String(existingRuleObj.saltIndex || updated[0].publicKeyOrClientId || '1').trim() || '1',
         domesticOnly: isDomesticOnlyGw || Boolean(existingRuleObj.domesticOnly),
         hasRefreshTokenConfigured: Boolean(String(existingRuleObj.refreshToken || '').trim().length > 0),
         privateKeyId: String(existingRuleObj.privateKeyId || updated[0].publicKeyOrClientId || '').trim(),
         publicKeyId: String(existingRuleObj.publicKeyId || updated[0].publicKeyOrClientId || '').trim(),
         payglocalPublicKeyPem: updatedPubPem,
+        payglocalAuthMode: existingRuleObj.payglocalAuthMode === 'API_KEY' ? 'API_KEY' : 'TOKEN',
+        payglocalApiKey: String(existingRuleObj.payglocalApiKey || '').trim(),
+        hasPayGlocalApiKey: Boolean(String(existingRuleObj.payglocalApiKey || '').trim().length > 0),
         hasPayGlocalPublicKeyPem: Boolean(updatedPubPem.length > 0),
-        hasSecretConfigured: Boolean(rawUpdatedSecret.length > 0),
+        hasSecretConfigured: Boolean(
+          rawUpdatedSecret.length > 0 ||
+            (code === 'PAYGLOCAL' &&
+              existingRuleObj.payglocalAuthMode === 'API_KEY' &&
+              String(existingRuleObj.payglocalApiKey || '').trim().length > 0)
+        ),
         hasWebhookSecretConfigured: Boolean(
           updated[0].webhookSecret && updated[0].webhookSecret.length > 0
         ),
@@ -3270,33 +3222,6 @@ app.post('/api/v1/gateways/:code/verify', optionalAuth, async (req: AuthRequest,
         verified = false;
         signaturePreview = '';
         liveApiMessage = `PayGlocal PEM / JWE+JWS verification failed: ${err.message || 'Invalid .pem key format'}`;
-      }
-    } else if (code === 'PHONEPE') {
-      const phonepeConfig = resolvePhonePeCredentials(gw);
-      try {
-        const probeBase64 = Buffer.from(
-          JSON.stringify({
-            merchantId: phonepeConfig.merchantId || 'MISSING_MID',
-            merchantTransactionId: `VERIFY_${Date.now()}`,
-            amount: 100,
-          }),
-          'utf8'
-        ).toString('base64');
-        signaturePreview =
-          PhonePeIndiaAdapter.generatePostChecksum(
-            probeBase64,
-            '/pg/v1/pay',
-            phonepeConfig.saltKey || 'MISSING_SALT',
-            phonepeConfig.saltIndex
-          ).slice(0, 32) + `...###${phonepeConfig.saltIndex}`;
-        const check = await PhonePeIndiaAdapter.verifyCredentials(phonepeConfig);
-        verified = check.verified;
-        liveApiMessage = check.message;
-        extraMeta.details = check.details;
-      } catch (err: any) {
-        verified = false;
-        signaturePreview = '';
-        liveApiMessage = `PhonePe India PG verification failed: ${err.message || 'Check Merchant ID, Salt Key, and Salt Index'}`;
       }
     } else if (code === 'EASEBUZZ') {
       const easebuzzConfig = resolveEasebuzzCredentials(gw);
