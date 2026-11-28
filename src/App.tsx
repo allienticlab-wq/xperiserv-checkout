@@ -22,6 +22,7 @@ import { MerchantPolicyEditor } from './components/MerchantPolicyEditor.tsx';
 import { BusinessGstInvoiceEditor } from './components/BusinessGstInvoiceEditor.tsx';
 import { ZohoEasySetupCard } from './components/ZohoEasySetupCard.tsx';
 import { PayGlocalEasySetupCard } from './components/PayGlocalEasySetupCard.tsx';
+import { PayPalEasySetupCard } from './components/PayPalEasySetupCard.tsx';
 import {
   XPERISERV_POLICIES,
   XPERISERV_POLICY_VERSION,
@@ -213,6 +214,17 @@ export default function App() {
     unitPriceRupees: '',
     taxRatePercent: '18',
     hsnSacCode: '998314',
+    stockQuantity: '50',
+    shippingChargesRupees: '0',
+    imageUrl: '',
+    allowQuantitySelection: true,
+    maxQuantityPerOrder: '10',
+    generateInitialLink: true,
+    customSlug: '',
+    linkUnlimitedUses: true,
+    linkMaxPurchases: '100',
+    linkExpiryHours: '168',
+    neverExpires: true,
   });
 
   const [newPrivateProductForm, setNewPrivateProductForm] = useState({
@@ -228,6 +240,7 @@ export default function App() {
     imageUrl: '',
     allowQuantitySelection: true,
     maxQuantityPerOrder: '5',
+    customSlug: '',
     linkMaxPurchases: '1',
     linkExpiryHours: '168',
     neverExpires: true,
@@ -236,13 +249,19 @@ export default function App() {
   const [newPaymentLinkForm, setNewPaymentLinkForm] = useState({
     productId: '',
     title: '',
+    customSlug: '',
     allowQuantity: true,
     maxPurchases: '1',
+    unlimitedUses: false,
     expiryHours: '168',
     neverExpires: true,
     notifyEmail: '',
     notes: '',
   });
+  const [paymentLinksFilter, setPaymentLinksFilter] = useState<'ALL' | 'PUBLIC' | 'PRIVATE'>('ALL');
+  const [editingLinkSlugId, setEditingLinkSlugId] = useState<number | null>(null);
+  const [editingLinkSlugValue, setEditingLinkSlugValue] = useState<string>('');
+  const [creatingLinkForProductId, setCreatingLinkForProductId] = useState<number | null>(null);
 
   const [newKeyForm, setNewKeyForm] = useState({
     name: '',
@@ -329,6 +348,7 @@ export default function App() {
         payglocalPublicKeyPem: string;
         payglocalAuthMode: string;
         payglocalApiKey: string;
+        paypalInrToUsdRate?: string;
         supportedCurrencies: string;
         supportedMethods: string;
       }
@@ -521,6 +541,10 @@ export default function App() {
                 gw.payglocalApiKey !== undefined
                   ? gw.payglocalApiKey
                   : prev[gw.code]?.payglocalApiKey || '',
+              paypalInrToUsdRate:
+                gw.paypalInrToUsdRate !== undefined
+                  ? String(gw.paypalInrToUsdRate)
+                  : prev[gw.code]?.paypalInrToUsdRate || '85',
               supportedCurrencies: gw.supportedCurrencies || 'INR',
               supportedMethods: gw.supportedMethods || 'UPI,CARD,NETBANKING',
             };
@@ -986,6 +1010,7 @@ export default function App() {
       payglocalPublicKeyPem: gw.payglocalPublicKeyPem || '',
       payglocalAuthMode: gw.payglocalAuthMode || 'TOKEN',
       payglocalApiKey: gw.payglocalApiKey || '',
+      paypalInrToUsdRate: gw.paypalInrToUsdRate || '85',
       supportedCurrencies: gw.supportedCurrencies || 'INR',
       supportedMethods: gw.supportedMethods || 'UPI,CARD',
     };
@@ -1008,6 +1033,7 @@ export default function App() {
         payglocalPublicKeyPem: (draft.payglocalPublicKeyPem || '').trim(),
         payglocalAuthMode: draft.payglocalAuthMode || 'TOKEN',
         payglocalApiKey: (draft.payglocalApiKey || '').trim(),
+        paypalInrToUsdRate: (draft.paypalInrToUsdRate || '85').trim(),
         supportedCurrencies: draft.supportedCurrencies,
         supportedMethods: draft.supportedMethods,
       };
@@ -1047,6 +1073,10 @@ export default function App() {
                 data.gateway.payglocalApiKey !== undefined
                   ? data.gateway.payglocalApiKey
                   : draft.payglocalApiKey || '',
+              paypalInrToUsdRate:
+                data.gateway.paypalInrToUsdRate !== undefined
+                  ? String(data.gateway.paypalInrToUsdRate)
+                  : draft.paypalInrToUsdRate || '85',
               supportedCurrencies: data.gateway.supportedCurrencies || draft.supportedCurrencies,
               supportedMethods: data.gateway.supportedMethods || draft.supportedMethods,
             },
@@ -1086,6 +1116,7 @@ export default function App() {
           payglocalPublicKeyPem: (draft.payglocalPublicKeyPem || '').trim(),
           payglocalAuthMode: draft.payglocalAuthMode || 'TOKEN',
           payglocalApiKey: (draft.payglocalApiKey || '').trim(),
+          paypalInrToUsdRate: (draft.paypalInrToUsdRate || '85').trim(),
           supportedCurrencies: draft.supportedCurrencies,
           supportedMethods: draft.supportedMethods,
         };
@@ -1148,7 +1179,7 @@ export default function App() {
     }
   };
 
-  const handleCreateProduct = async (e: React.FormEvent, activateImmediately = false) => {
+  const handleCreateProduct = async (e: React.FormEvent, launchLinkImmediately = false) => {
     e.preventDefault();
     const res = await fetch('/api/v1/products', {
       method: 'POST',
@@ -1162,6 +1193,23 @@ export default function App() {
         taxRatePercent: Number(newProductForm.taxRatePercent),
         hsnSacCode: newProductForm.hsnSacCode,
         isPrivate: false,
+        stockQuantity: Number(newProductForm.stockQuantity || 50),
+        shippingChargesPaise: Math.round(Number(newProductForm.shippingChargesRupees || 0) * 100),
+        imageUrl: newProductForm.imageUrl || null,
+        allowQuantitySelection: newProductForm.allowQuantitySelection,
+        maxQuantityPerOrder: Number(newProductForm.maxQuantityPerOrder || 10),
+        generateInitialLink: Boolean(
+          newProductForm.generateInitialLink || newProductForm.customSlug.trim()
+        ),
+        customSlug: newProductForm.customSlug.trim() || undefined,
+        linkUnlimitedUses: Boolean(newProductForm.linkUnlimitedUses),
+        linkMaxPurchases: newProductForm.linkUnlimitedUses
+          ? 999999
+          : Number(newProductForm.linkMaxPurchases || 100),
+        linkExpiryHours: newProductForm.neverExpires
+          ? 0
+          : Number(newProductForm.linkExpiryHours || 168),
+        neverExpires: Boolean(newProductForm.neverExpires),
       }),
     });
     const data = await res.json();
@@ -1173,17 +1221,27 @@ export default function App() {
         name: '',
         description: '',
         unitPriceRupees: '',
+        customSlug: '',
+        imageUrl: '',
       }));
-      showToast(`Saved public product ${data.product?.sku || newProductForm.sku}`);
-      if (activateImmediately && data.product) {
-        await handleActivateProductCheckoutFromAdmin(data.product);
+      showToast(
+        data.paymentLink?.linkToken
+          ? `Saved public product ${data.product?.sku} & custom link /pay/${data.paymentLink.linkToken}`
+          : `Saved public product ${data.product?.sku || newProductForm.sku}`
+      );
+      if (launchLinkImmediately) {
+        if (data.paymentLink?.linkToken) {
+          handleLaunchPrivateLinkCheckout(data.paymentLink.linkToken);
+        } else if (data.product) {
+          await handleActivateProductCheckoutFromAdmin(data.product);
+        }
       }
     } else {
       showToast(data.error || 'Failed to add product');
     }
   };
 
-  // Create a Private Product + Unique Purchase Link (/pay/token)
+  // Create a Private Product + Unique / Custom Purchase Link (/pay/slug-or-token)
   const handleCreatePrivateProduct = async (e: React.FormEvent, launchLinkImmediately = false) => {
     e.preventDefault();
     const res = await fetch('/api/v1/products', {
@@ -1206,6 +1264,7 @@ export default function App() {
         allowQuantitySelection: newPrivateProductForm.allowQuantitySelection,
         maxQuantityPerOrder: Number(newPrivateProductForm.maxQuantityPerOrder || 5),
         generateInitialLink: true,
+        customSlug: newPrivateProductForm.customSlug.trim() || undefined,
         linkMaxPurchases: Number(newPrivateProductForm.linkMaxPurchases || 1),
         linkExpiryHours: newPrivateProductForm.neverExpires ? 0 : Number(newPrivateProductForm.linkExpiryHours || 168),
         neverExpires: Boolean(newPrivateProductForm.neverExpires),
@@ -1220,6 +1279,7 @@ export default function App() {
         name: '',
         description: '',
         unitPriceRupees: '',
+        customSlug: '',
       }));
       showToast(
         `Saved Private Product ${data.product.sku} & generated link /pay/${data.paymentLink?.linkToken}`
@@ -1233,6 +1293,59 @@ export default function App() {
       }
     } else {
       showToast(data.error || 'Failed to create private product');
+    }
+  };
+
+  const handleQuickCreateProductLink = async (product: any) => {
+    setCreatingLinkForProductId(product.id);
+    try {
+      const res = await fetch('/api/v1/payment-links', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          productId: product.id,
+          title: `${product.name} — ${product.isPrivate ? 'Private Purchase Link' : 'Public Custom Checkout Link'}`,
+          allowQuantity: product.allowQuantitySelection !== false,
+          unlimitedUses: !product.isPrivate,
+          maxPurchases: product.isPrivate ? 1 : 999999,
+          neverExpires: true,
+        }),
+      });
+      const data = await res.json();
+      if (res.ok && data.paymentLink?.linkToken) {
+        await fetchPlatformData();
+        const url = `${window.location.origin}/pay/${data.paymentLink.linkToken}`;
+        navigator.clipboard?.writeText(url);
+        showToast(`Created & copied custom link: ${url}`);
+      } else {
+        showToast(data.error || 'Failed to create custom link');
+      }
+    } catch {
+      showToast('Network error creating custom link');
+    } finally {
+      setCreatingLinkForProductId(null);
+    }
+  };
+
+  const handleSaveCustomLinkSlug = async (linkId: number) => {
+    const clean = editingLinkSlugValue.trim();
+    if (!clean) {
+      setEditingLinkSlugId(null);
+      return;
+    }
+    const res = await fetch(`/api/v1/payment-links/${linkId}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'SET_CUSTOM_SLUG', customSlug: clean }),
+    });
+    const data = await res.json();
+    if (res.ok) {
+      setEditingLinkSlugId(null);
+      setEditingLinkSlugValue('');
+      await fetchPlatformData();
+      showToast(`Custom link updated to /pay/${data.paymentLink?.linkToken}`);
+    } else {
+      showToast(data.error || 'Failed to update custom link slug');
     }
   };
 
@@ -1296,6 +1409,7 @@ export default function App() {
     e.preventDefault();
     const targetProductId =
       Number(newPaymentLinkForm.productId) ||
+      productsList[0]?.id ||
       privateProductsList[0]?.id ||
       allProductsAdminList[0]?.id;
     if (!targetProductId) return;
@@ -1306,8 +1420,12 @@ export default function App() {
       body: JSON.stringify({
         productId: targetProductId,
         title: newPaymentLinkForm.title,
+        customSlug: newPaymentLinkForm.customSlug.trim() || undefined,
         allowQuantity: newPaymentLinkForm.allowQuantity,
-        maxPurchases: Number(newPaymentLinkForm.maxPurchases || 1),
+        unlimitedUses: Boolean(newPaymentLinkForm.unlimitedUses),
+        maxPurchases: newPaymentLinkForm.unlimitedUses
+          ? 999999
+          : Number(newPaymentLinkForm.maxPurchases || 1),
         expiryHours: newPaymentLinkForm.neverExpires ? 0 : Number(newPaymentLinkForm.expiryHours || 168),
         neverExpires: Boolean(newPaymentLinkForm.neverExpires),
         notifyEmail: newPaymentLinkForm.notifyEmail || undefined,
@@ -1317,7 +1435,15 @@ export default function App() {
     const data = await res.json();
     if (res.ok) {
       await fetchPlatformData();
-      showToast(`Generated secure link: https://checkout.xperiserv.in/pay/${data.paymentLink.linkToken}`);
+      setNewPaymentLinkForm((prev) => ({
+        ...prev,
+        title: '',
+        customSlug: '',
+        notes: '',
+      }));
+      const liveUrl = `${window.location.origin}/pay/${data.paymentLink.linkToken}`;
+      navigator.clipboard?.writeText(liveUrl);
+      showToast(`Generated & copied link: ${liveUrl}`);
     } else {
       showToast(data.error || 'Failed to generate payment link');
     }
@@ -1325,7 +1451,14 @@ export default function App() {
 
   const handleUpdatePaymentLink = async (
     linkId: number,
-    action: 'ACTIVATE' | 'DEACTIVATE' | 'REVOKE' | 'REGENERATE' | 'NEVER_EXPIRE' | 'EXTEND_7_DAYS'
+    action:
+      | 'ACTIVATE'
+      | 'DEACTIVATE'
+      | 'REVOKE'
+      | 'REGENERATE'
+      | 'NEVER_EXPIRE'
+      | 'EXTEND_7_DAYS'
+      | 'SET_UNLIMITED'
   ) => {
     const res = await fetch(`/api/v1/payment-links/${linkId}`, {
       method: 'PATCH',
@@ -1338,6 +1471,7 @@ export default function App() {
       const actionLabels: Record<string, string> = {
         NEVER_EXPIRE: 'set to Never Expire',
         EXTEND_7_DAYS: 'extended by 7 days',
+        SET_UNLIMITED: 'set to Unlimited Uses',
         ACTIVATE: 'activated',
         DEACTIVATE: 'deactivated',
         REVOKE: 'revoked',
@@ -2845,139 +2979,309 @@ export default function App() {
                 </div>
               )}
 
-              {/* 6. PRODUCTS & CATALOG (ADMIN CREATES PRODUCT -> CLICK TO ACTIVATE CHECKOUT) */}
+              {/* 6. PUBLIC PRODUCTS & CATALOG (FULL FEATURE PARITY + CUSTOM CHECKOUT LINKS) */}
               {activeSection === 'products' && (
-                <div className="space-y-4">
-                  <div>
-                    <h2 className="text-base font-bold text-white">
-                      Admin Product Catalog (Click Any Product to Activate Customer Checkout)
-                    </h2>
-                    <p className="text-xs text-slate-400">
-                      Products created by Admin appear here and in the Customer Checkout portal.
-                      Click any product row or &ldquo;Activate Customer Checkout&rdquo; to launch
-                      its checkout session immediately.
-                    </p>
+                <div className="space-y-6">
+                  <div className="bg-emerald-950/25 border border-emerald-500/35 rounded-xl p-5 flex flex-wrap items-center justify-between gap-4">
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-2">
+                        <Package className="w-4 h-4 text-emerald-400" />
+                        <h2 className="text-sm font-bold text-white">
+                          Public Products &amp; Custom Checkout Links
+                        </h2>
+                      </div>
+                      <p className="text-xs text-slate-300">
+                        Public products appear in the Customer Storefront AND can have direct
+                        shareable custom links (<span className="font-mono text-emerald-300">/pay/your-custom-slug</span>)
+                        with stock, shipping, quantity rules, usage limits, and expiry controls.
+                      </p>
+                    </div>
+                    <button
+                      onClick={() => {
+                        setPaymentLinksFilter('PUBLIC');
+                        setActiveSection('payment-links');
+                      }}
+                      className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg transition-colors"
+                    >
+                      <Link2 className="w-3.5 h-3.5" />
+                      Manage Public &amp; Private Links ({paymentLinksList.length})
+                    </button>
                   </div>
 
                   <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-                    <div className="lg:col-span-8 bg-slate-900 border border-slate-800 rounded-xl overflow-hidden">
-                      <table className="w-full text-left text-xs">
-                        <thead>
-                          <tr className="border-b border-slate-800 bg-slate-950/50 text-slate-400">
-                            <th className="py-3 px-4">SKU &amp; HSN/SAC</th>
-                            <th className="py-3 px-4">Admin-Created Product</th>
-                            <th className="py-3 px-4">GST %</th>
-                            <th className="py-3 px-4 text-right">Unit Price</th>
-                            <th className="py-3 px-4 text-right">Customer Checkout</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-slate-800/70">
-                          {productsList.map((p: any) => (
-                            <tr
-                              key={p.id}
-                              onClick={() => handleActivateProductCheckoutFromAdmin(p)}
-                              className="hover:bg-slate-800/40 cursor-pointer transition-colors"
-                            >
-                              <td className="py-3 px-4">
-                                <div className="font-mono text-white font-medium">{p.sku}</div>
-                                <div className="text-[11px] font-mono text-slate-500">
-                                  SAC: {p.hsnSacCode}
-                                </div>
-                              </td>
-                              <td className="py-3 px-4">
-                                <div className="font-semibold text-slate-100">{p.name}</div>
-                                <div className="text-[11px] text-slate-400">{p.description}</div>
-                              </td>
-                              <td className="py-3 px-4 font-mono text-slate-300">
-                                {p.taxRatePercent}%
-                              </td>
-                              <td className="py-3 px-4 text-right font-mono tabular-nums text-white font-semibold">
-                                {formatINR(p.unitPricePaise)}
-                              </td>
-                              <td
-                                className="py-3 px-4 text-right"
-                                onClick={(e) => e.stopPropagation()}
-                              >
-                                <div className="flex items-center justify-end gap-1.5">
-                                  <button
-                                    type="button"
-                                    onClick={() => setEditingProduct(p)}
-                                    className="px-2.5 py-1.5 text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg whitespace-nowrap"
-                                  >
-                                    Edit
-                                  </button>
-                                  <button
-                                    type="button"
-                                    disabled={activatingProductId === p.id}
-                                    onClick={() => handleActivateProductCheckoutFromAdmin(p)}
-                                    className="px-3 py-1.5 text-xs font-medium bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg whitespace-nowrap"
-                                  >
-                                    {activatingProductId === p.id
-                                      ? 'Activating...'
-                                      : 'Activate Customer Checkout →'}
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleDeleteProduct(p.id, p.sku, false)}
-                                    className="p-1.5 text-rose-400 hover:text-white bg-rose-950/40 hover:bg-rose-900/60 border border-rose-900/40 rounded-lg transition-colors"
-                                    title={`Delete public product ${p.sku}`}
-                                  >
-                                    <Trash2 className="w-3.5 h-3.5" />
-                                  </button>
-                                </div>
-                              </td>
+                    {/* Public Products Table */}
+                    <div className="lg:col-span-7 bg-slate-900 border border-slate-800 rounded-xl overflow-hidden">
+                      <div className="p-4 border-b border-slate-800 flex items-center justify-between">
+                        <h3 className="text-sm font-bold text-white">
+                          Public Products ({productsList.length})
+                        </h3>
+                        <span className="text-[11px] font-mono text-emerald-400">
+                          Visible on Storefront · Direct /pay/:slug Links Supported
+                        </span>
+                      </div>
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-left text-xs">
+                          <thead>
+                            <tr className="border-b border-slate-800 bg-slate-950/50 text-slate-400">
+                              <th className="py-3 px-4">Public Product / SKU</th>
+                              <th className="py-3 px-4">Price / GST / Ship</th>
+                              <th className="py-3 px-4">Stock / Qty Rule</th>
+                              <th className="py-3 px-4">Links &amp; Orders</th>
+                              <th className="py-3 px-4 text-right">Actions &amp; Custom Link</th>
                             </tr>
-                          ))}
-                        </tbody>
-                      </table>
+                          </thead>
+                          <tbody className="divide-y divide-slate-800/70">
+                            {productsList.map((p: any) => {
+                              const productLinks = paymentLinksList.filter(
+                                (l: any) => l.productId === p.id
+                              );
+                              const activeLink =
+                                productLinks.find((l: any) => l.status === 'Active') ||
+                                productLinks[0];
+                              const productOrders = ordersList.filter((o: any) => {
+                                try {
+                                  const items = JSON.parse(o.itemsJson || '[]');
+                                  return items.some(
+                                    (it: any) =>
+                                      it.sku === p.sku ||
+                                      it.productId === p.id ||
+                                      it.name === p.name
+                                  );
+                                } catch {
+                                  return false;
+                                }
+                              });
+                              const liveOrigin =
+                                typeof window !== 'undefined'
+                                  ? window.location.origin
+                                  : 'https://checkout.xperiserv.in';
+
+                              return (
+                                <tr key={p.id} className="hover:bg-slate-800/30 transition-colors">
+                                  <td className="py-3.5 px-4">
+                                    <div className="flex items-center gap-2 flex-wrap">
+                                      <span className="font-semibold text-white">{p.name}</span>
+                                      <span
+                                        className={`px-1.5 py-0.5 text-[10px] font-mono rounded ${
+                                          p.active !== false
+                                            ? 'bg-emerald-950 text-emerald-300 border border-emerald-500/30'
+                                            : 'bg-rose-950 text-rose-300 border border-rose-500/30'
+                                        }`}
+                                      >
+                                        {p.active !== false ? 'Enabled' : 'Disabled'}
+                                      </span>
+                                    </div>
+                                    <div className="text-[11px] font-mono text-emerald-400 mt-0.5">
+                                      SKU: {p.sku} · HSN: {p.hsnSacCode || '998314'} · {p.category}
+                                    </div>
+                                    <p className="text-[11px] text-slate-400 mt-1 line-clamp-2">
+                                      {p.description}
+                                    </p>
+                                  </td>
+                                  <td className="py-3.5 px-4 font-mono">
+                                    <div className="text-white font-semibold">
+                                      {formatINR(p.unitPricePaise)}
+                                    </div>
+                                    <div className="text-[11px] text-slate-400">
+                                      GST: {p.taxRatePercent}%
+                                    </div>
+                                    <div className="text-[11px] text-slate-500">
+                                      Ship: {formatINR(p.shippingChargesPaise || 0)}
+                                    </div>
+                                  </td>
+                                  <td className="py-3.5 px-4 font-mono">
+                                    <div className="text-slate-200">
+                                      Stock: {p.stockQuantity ?? 50} units
+                                    </div>
+                                    <div className="text-[11px] text-slate-400">
+                                      {p.allowQuantitySelection !== false
+                                        ? `Max ${p.maxQuantityPerOrder || 10}/order`
+                                        : 'Fixed Qty: 1'}
+                                    </div>
+                                  </td>
+                                  <td className="py-3.5 px-4">
+                                    <div className="text-slate-200 font-medium">
+                                      {productLinks.length} Link(s)
+                                    </div>
+                                    <div className="text-[11px] text-emerald-400 font-mono">
+                                      {productOrders.length} Order(s)
+                                    </div>
+                                  </td>
+                                  <td className="py-3.5 px-4 text-right space-y-1.5">
+                                    <div className="flex items-center justify-end gap-1.5 flex-wrap">
+                                      <button
+                                        type="button"
+                                        onClick={() => setEditingProduct(p)}
+                                        className="px-2.5 py-1 text-[11px] font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 rounded whitespace-nowrap"
+                                      >
+                                        Edit
+                                      </button>
+                                      {activeLink ? (
+                                        <>
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              handleLaunchPrivateLinkCheckout(activeLink.linkToken)
+                                            }
+                                            className="px-2.5 py-1 text-[11px] font-semibold bg-emerald-600 hover:bg-emerald-500 text-white rounded whitespace-nowrap"
+                                          >
+                                            Open Link
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              const url = `${liveOrigin}/pay/${activeLink.linkToken}`;
+                                              navigator.clipboard?.writeText(url);
+                                              showToast(`Copied ${url}`);
+                                            }}
+                                            className="px-2 py-1 text-[11px] font-medium bg-slate-800 hover:bg-slate-700 text-emerald-300 border border-emerald-500/30 rounded whitespace-nowrap"
+                                          >
+                                            Copy URL
+                                          </button>
+                                        </>
+                                      ) : (
+                                        <button
+                                          type="button"
+                                          disabled={creatingLinkForProductId === p.id}
+                                          onClick={() => handleQuickCreateProductLink(p)}
+                                          className="px-2.5 py-1 text-[11px] font-semibold bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white rounded whitespace-nowrap"
+                                        >
+                                          {creatingLinkForProductId === p.id
+                                            ? 'Creating...'
+                                            : '+ Create Custom Link'}
+                                        </button>
+                                      )}
+                                      <button
+                                        type="button"
+                                        disabled={activatingProductId === p.id}
+                                        onClick={() => handleActivateProductCheckoutFromAdmin(p)}
+                                        className="px-2.5 py-1 text-[11px] font-medium bg-sky-950/70 hover:bg-sky-900/70 text-sky-300 border border-sky-500/30 rounded whitespace-nowrap"
+                                      >
+                                        {activatingProductId === p.id ? '...' : 'Checkout →'}
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleToggleProductActive(p)}
+                                        className="px-2.5 py-1 text-[11px] font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 rounded whitespace-nowrap"
+                                      >
+                                        {p.active !== false ? 'Disable' : 'Enable'}
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleDeleteProduct(p.id, p.sku, false)}
+                                        className="p-1 text-rose-400 hover:text-white bg-rose-950/40 hover:bg-rose-900/60 border border-rose-900/40 rounded transition-colors"
+                                        title={`Delete public product ${p.sku}`}
+                                      >
+                                        <Trash2 className="w-3.5 h-3.5" />
+                                      </button>
+                                    </div>
+                                    {activeLink && (
+                                      <div className="text-[10px] font-mono text-emerald-400/90 truncate max-w-[230px] ml-auto">
+                                        /pay/{activeLink.linkToken}
+                                      </div>
+                                    )}
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
                     </div>
 
+                    {/* Create Public Product + Custom Checkout Link Form (Full Feature Parity) */}
                     <form
                       onSubmit={(e) => handleCreateProduct(e, false)}
-                      className="lg:col-span-4 bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-3 text-xs h-fit"
+                      className="lg:col-span-5 bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-3.5 text-xs h-fit"
                     >
-                      <h3 className="text-sm font-bold text-white">Create New Product (Admin)</h3>
-                      <div>
-                        <label className="block text-slate-400 mb-1">SKU Code</label>
-                        <input
-                          type="text"
-                          required
-                          value={newProductForm.sku}
-                          onChange={(e) =>
-                            setNewProductForm({ ...newProductForm, sku: e.target.value })
-                          }
-                          className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 font-mono text-slate-100"
-                        />
+                      <div className="border-b border-slate-800 pb-3">
+                        <h3 className="text-sm font-bold text-white flex items-center gap-2">
+                          <Plus className="w-4 h-4 text-emerald-400" />
+                          Create Public Product &amp; Custom Link
+                        </h3>
+                        <p className="text-[11px] text-slate-400 mt-0.5">
+                          Lists on your Public Storefront AND creates a direct{' '}
+                          <span className="font-mono text-emerald-300">/pay/custom-slug</span>{' '}
+                          checkout link
+                        </p>
                       </div>
-                      <div>
-                        <label className="block text-slate-400 mb-1">Product / Service Name</label>
-                        <input
-                          type="text"
-                          required
-                          value={newProductForm.name}
-                          onChange={(e) =>
-                            setNewProductForm({ ...newProductForm, name: e.target.value })
-                          }
-                          className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-slate-100"
-                        />
+
+                      <div className="grid grid-cols-2 gap-3">
+                        <div>
+                          <label className="text-slate-400 block mb-1">SKU Code *</label>
+                          <input
+                            type="text"
+                            required
+                            value={newProductForm.sku}
+                            onChange={(e) =>
+                              setNewProductForm({ ...newProductForm, sku: e.target.value })
+                            }
+                            placeholder="ALT-PRD-01"
+                            className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 font-mono text-slate-100"
+                          />
+                        </div>
+                        <div>
+                          <label className="text-slate-400 block mb-1">HSN / SAC Code</label>
+                          <input
+                            type="text"
+                            value={newProductForm.hsnSacCode}
+                            onChange={(e) =>
+                              setNewProductForm({ ...newProductForm, hsnSacCode: e.target.value })
+                            }
+                            placeholder="998314"
+                            className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 font-mono text-slate-100"
+                          />
+                        </div>
                       </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                          <label className="text-slate-400 block mb-1">Product / Service Name *</label>
+                          <input
+                            type="text"
+                            required
+                            value={newProductForm.name}
+                            onChange={(e) =>
+                              setNewProductForm({ ...newProductForm, name: e.target.value })
+                            }
+                            placeholder="e.g., Enterprise Cloud Plan"
+                            className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-slate-100"
+                          />
+                        </div>
+                        <div>
+                          <label className="text-slate-400 block mb-1">Category</label>
+                          <input
+                            type="text"
+                            value={newProductForm.category}
+                            onChange={(e) =>
+                              setNewProductForm({ ...newProductForm, category: e.target.value })
+                            }
+                            placeholder="Enterprise Software"
+                            className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-slate-100"
+                          />
+                        </div>
+                      </div>
+
                       <div>
-                        <label className="block text-slate-400 mb-1">Description</label>
-                        <input
-                          type="text"
+                        <label className="text-slate-400 block mb-1">Product Description *</label>
+                        <textarea
+                          rows={2}
                           required
                           value={newProductForm.description}
                           onChange={(e) =>
                             setNewProductForm({ ...newProductForm, description: e.target.value })
                           }
+                          placeholder="What the customer receives with this product..."
                           className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-slate-100"
                         />
                       </div>
-                      <div className="grid grid-cols-2 gap-2">
+
+                      <div className="grid grid-cols-3 gap-3">
                         <div>
-                          <label className="block text-slate-400 mb-1">Unit Price (INR)</label>
+                          <label className="text-slate-400 block mb-1">Price (INR ₹) *</label>
                           <input
                             type="number"
+                            step="0.01"
                             required
                             value={newProductForm.unitPriceRupees}
                             onChange={(e) =>
@@ -2986,11 +3290,12 @@ export default function App() {
                                 unitPriceRupees: e.target.value,
                               })
                             }
+                            placeholder="4999"
                             className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 font-mono text-slate-100"
                           />
                         </div>
                         <div>
-                          <label className="block text-slate-400 mb-1">GST Rate (%)</label>
+                          <label className="text-slate-400 block mb-1">GST Rate (%)</label>
                           <input
                             type="number"
                             required
@@ -3004,20 +3309,229 @@ export default function App() {
                             className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 font-mono text-slate-100"
                           />
                         </div>
+                        <div>
+                          <label className="text-slate-400 block mb-1">Shipping (₹)</label>
+                          <input
+                            type="number"
+                            step="0.01"
+                            min={0}
+                            value={newProductForm.shippingChargesRupees}
+                            onChange={(e) =>
+                              setNewProductForm({
+                                ...newProductForm,
+                                shippingChargesRupees: e.target.value,
+                              })
+                            }
+                            className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 font-mono text-slate-100"
+                          />
+                        </div>
                       </div>
+
+                      <div className="grid grid-cols-2 gap-3">
+                        <div>
+                          <label className="text-slate-400 block mb-1">Stock Available</label>
+                          <input
+                            type="number"
+                            min={0}
+                            value={newProductForm.stockQuantity}
+                            onChange={(e) =>
+                              setNewProductForm({
+                                ...newProductForm,
+                                stockQuantity: e.target.value,
+                              })
+                            }
+                            className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 font-mono text-slate-100"
+                          />
+                        </div>
+                        <div>
+                          <label className="text-slate-400 block mb-1">Image URL (Optional)</label>
+                          <input
+                            type="url"
+                            value={newProductForm.imageUrl}
+                            onChange={(e) =>
+                              setNewProductForm({
+                                ...newProductForm,
+                                imageUrl: e.target.value,
+                              })
+                            }
+                            placeholder="https://..."
+                            className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-slate-100"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-between pt-0.5">
+                        <label className="flex items-center gap-2 text-slate-300 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={newProductForm.allowQuantitySelection}
+                            onChange={(e) =>
+                              setNewProductForm({
+                                ...newProductForm,
+                                allowQuantitySelection: e.target.checked,
+                              })
+                            }
+                            className="rounded border-slate-700"
+                          />
+                          <span>Allow Quantity Selection</span>
+                        </label>
+                        {newProductForm.allowQuantitySelection && (
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-slate-400">Max Qty:</span>
+                            <input
+                              type="number"
+                              min={1}
+                              value={newProductForm.maxQuantityPerOrder}
+                              onChange={(e) =>
+                                setNewProductForm({
+                                  ...newProductForm,
+                                  maxQuantityPerOrder: e.target.value,
+                                })
+                              }
+                              className="w-16 bg-slate-950 border border-slate-800 rounded px-2 py-1 text-white font-mono"
+                            />
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Custom Checkout Link Configuration Box */}
+                      <div className="bg-slate-950/90 border border-emerald-500/30 rounded-lg p-3.5 space-y-3">
+                        <label className="flex items-center gap-2 text-emerald-300 font-semibold cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={newProductForm.generateInitialLink}
+                            onChange={(e) =>
+                              setNewProductForm({
+                                ...newProductForm,
+                                generateInitialLink: e.target.checked,
+                              })
+                            }
+                            className="rounded border-slate-700 bg-slate-900 text-emerald-500"
+                          />
+                          <span>Create Direct Custom Checkout Link (/pay/...)</span>
+                        </label>
+
+                        {newProductForm.generateInitialLink && (
+                          <div className="space-y-2.5">
+                            <div>
+                              <label className="text-slate-400 block mb-1">
+                                Custom Link Slug (Optional — auto-created from name if blank)
+                              </label>
+                              <div className="flex items-center bg-slate-900 border border-slate-800 rounded-lg overflow-hidden">
+                                <span className="px-2.5 py-2 bg-slate-950 text-emerald-400 font-mono text-[11px] border-r border-slate-800">
+                                  /pay/
+                                </span>
+                                <input
+                                  type="text"
+                                  value={newProductForm.customSlug}
+                                  onChange={(e) =>
+                                    setNewProductForm({
+                                      ...newProductForm,
+                                      customSlug: e.target.value,
+                                    })
+                                  }
+                                  placeholder="my-product-offer"
+                                  className="flex-1 bg-transparent px-2.5 py-2 font-mono text-white focus:outline-none"
+                                />
+                              </div>
+                            </div>
+
+                            <div className="grid grid-cols-2 gap-2.5">
+                              <div>
+                                <label className="text-slate-400 block mb-1">
+                                  Link Max Uses {newProductForm.linkUnlimitedUses ? '(Unlimited)' : ''}
+                                </label>
+                                <input
+                                  type="number"
+                                  min={1}
+                                  disabled={newProductForm.linkUnlimitedUses}
+                                  value={
+                                    newProductForm.linkUnlimitedUses
+                                      ? ''
+                                      : newProductForm.linkMaxPurchases
+                                  }
+                                  onChange={(e) =>
+                                    setNewProductForm({
+                                      ...newProductForm,
+                                      linkMaxPurchases: e.target.value,
+                                    })
+                                  }
+                                  placeholder={newProductForm.linkUnlimitedUses ? 'Unlimited' : '100'}
+                                  className="w-full bg-slate-900 border border-slate-800 rounded-lg px-2.5 py-1.5 font-mono text-white disabled:opacity-50"
+                                />
+                              </div>
+                              <div>
+                                <label className="text-slate-400 block mb-1">
+                                  Link Expiry {newProductForm.neverExpires ? '(Indefinite)' : '(Hours)'}
+                                </label>
+                                <input
+                                  type="number"
+                                  min={1}
+                                  disabled={newProductForm.neverExpires}
+                                  value={
+                                    newProductForm.neverExpires ? '' : newProductForm.linkExpiryHours
+                                  }
+                                  onChange={(e) =>
+                                    setNewProductForm({
+                                      ...newProductForm,
+                                      linkExpiryHours: e.target.value,
+                                    })
+                                  }
+                                  placeholder={newProductForm.neverExpires ? 'Never Expires' : '168'}
+                                  className="w-full bg-slate-900 border border-slate-800 rounded-lg px-2.5 py-1.5 font-mono text-white disabled:opacity-50"
+                                />
+                              </div>
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-4 pt-0.5">
+                              <label className="flex items-center gap-1.5 text-slate-300 cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  checked={newProductForm.linkUnlimitedUses}
+                                  onChange={(e) =>
+                                    setNewProductForm({
+                                      ...newProductForm,
+                                      linkUnlimitedUses: e.target.checked,
+                                    })
+                                  }
+                                  className="rounded border-slate-700"
+                                />
+                                <span>Unlimited Uses</span>
+                              </label>
+                              <label className="flex items-center gap-1.5 text-slate-300 cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  checked={newProductForm.neverExpires}
+                                  onChange={(e) =>
+                                    setNewProductForm({
+                                      ...newProductForm,
+                                      neverExpires: e.target.checked,
+                                    })
+                                  }
+                                  className="rounded border-slate-700"
+                                />
+                                <span>Never Expires</span>
+                              </label>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+
                       <div className="space-y-2 pt-1">
                         <button
                           type="submit"
-                          className="w-full py-2.5 bg-slate-800 hover:bg-slate-700 text-white font-semibold rounded-lg"
+                          className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-semibold rounded-lg transition-colors"
                         >
-                          Save Product to Catalog
+                          {newProductForm.generateInitialLink
+                            ? 'Save Public Product & Create Custom Link'
+                            : 'Save Public Product to Catalog'}
                         </button>
                         <button
                           type="button"
                           onClick={(e) => handleCreateProduct(e as any, true)}
-                          className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-semibold rounded-lg"
+                          className="w-full py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold rounded-lg transition-colors"
                         >
-                          Create &amp; Activate Customer Checkout
+                          Create &amp; Open Checkout Now →
                         </button>
                       </div>
                     </form>
@@ -3215,6 +3729,7 @@ export default function App() {
                         payglocalPublicKeyPem: gw.payglocalPublicKeyPem || '',
                         payglocalAuthMode: gw.payglocalAuthMode || 'TOKEN',
                         payglocalApiKey: gw.payglocalApiKey || '',
+                        paypalInrToUsdRate: gw.paypalInrToUsdRate || '85',
                         supportedCurrencies: gw.supportedCurrencies || 'INR',
                         supportedMethods: gw.supportedMethods || 'UPI,CARD',
                       };
@@ -3309,6 +3824,40 @@ export default function App() {
                       if (isPayGlocal) {
                         return (
                           <PayGlocalEasySetupCard
+                            key={gw.code}
+                            gw={gw}
+                            draft={draft}
+                            verifyResult={verifyResult}
+                            saving={savingGatewayCode === gw.code}
+                            verifying={verifyingGatewayCode === gw.code}
+                            onChangeDraft={(patch) =>
+                              setGatewayEdits((prev) => ({
+                                ...prev,
+                                [gw.code]: {
+                                  ...(prev[gw.code] || draft),
+                                  ...patch,
+                                },
+                              }))
+                            }
+                            onToggleEnabled={() => handleToggleGateway(gw, 'enabled', !gw.enabled)}
+                            onSetDefault={() => handleToggleGateway(gw, 'isDefault', true)}
+                            onSave={() => handleSaveGatewayCredentials(gw)}
+                            onVerify={() => handleVerifyGatewayKeys(gw)}
+                            onRefreshData={fetchPlatformData}
+                            onVerificationUpdate={(res) =>
+                              setGatewayVerificationResults((prev) => ({
+                                ...prev,
+                                [gw.code]: res,
+                              }))
+                            }
+                            showToast={showToast}
+                          />
+                        );
+                      }
+
+                      if (isPayPal) {
+                        return (
+                          <PayPalEasySetupCard
                             key={gw.code}
                             gw={gw}
                             draft={draft}
@@ -5325,14 +5874,26 @@ export default function App() {
                                           Edit
                                         </button>
                                         {activeLink && (
-                                          <button
-                                            onClick={() =>
-                                              handleLaunchPrivateLinkCheckout(activeLink.linkToken)
-                                            }
-                                            className="px-2.5 py-1 text-[11px] font-semibold bg-amber-500 text-slate-950 rounded hover:bg-amber-400 whitespace-nowrap"
-                                          >
-                                            Open /pay/token
-                                          </button>
+                                          <>
+                                            <button
+                                              onClick={() =>
+                                                handleLaunchPrivateLinkCheckout(activeLink.linkToken)
+                                              }
+                                              className="px-2.5 py-1 text-[11px] font-semibold bg-amber-500 text-slate-950 rounded hover:bg-amber-400 whitespace-nowrap"
+                                            >
+                                              Open /pay/link
+                                            </button>
+                                            <button
+                                              onClick={() => {
+                                                const url = `${window.location.origin}/pay/${activeLink.linkToken}`;
+                                                navigator.clipboard?.writeText(url);
+                                                showToast(`Copied ${url}`);
+                                              }}
+                                              className="px-2 py-1 text-[11px] font-medium bg-slate-800 text-amber-300 border border-amber-500/30 rounded hover:bg-slate-700 whitespace-nowrap"
+                                            >
+                                              Copy URL
+                                            </button>
+                                          </>
                                         )}
                                         <button
                                           onClick={() => handleToggleProductActive(prod)}
@@ -5637,6 +6198,29 @@ export default function App() {
                         </div>
                       </div>
 
+                      <div>
+                        <label className="text-slate-400 block mb-1">
+                          Custom Link Slug (Optional — leave blank for random secure token)
+                        </label>
+                        <div className="flex items-center bg-slate-950 border border-slate-800 rounded-lg overflow-hidden">
+                          <span className="px-2.5 py-2 bg-slate-900 text-amber-400 font-mono text-[11px] border-r border-slate-800">
+                            /pay/
+                          </span>
+                          <input
+                            type="text"
+                            value={newPrivateProductForm.customSlug}
+                            onChange={(e) =>
+                              setNewPrivateProductForm({
+                                ...newPrivateProductForm,
+                                customSlug: e.target.value,
+                              })
+                            }
+                            placeholder="vip-client-deal (optional)"
+                            className="flex-1 bg-transparent px-2.5 py-2 text-white font-mono focus:outline-none"
+                          />
+                        </div>
+                      </div>
+
                       <div className="flex items-center gap-2 pt-1 pb-1">
                         <input
                           type="checkbox"
@@ -5699,32 +6283,46 @@ export default function App() {
                 </div>
               )}
 
-              {/* 19. UNIQUE PURCHASE LINK SYSTEM (/pay/unique-secure-token) */}
+              {/* 19. UNIQUE & CUSTOM PURCHASE LINK SYSTEM (/pay/:slug-or-token) */}
               {activeSection === 'payment-links' && (
                 <div className="space-y-6">
                   <div className="bg-slate-900 border border-slate-800 rounded-xl p-5 flex flex-wrap items-center justify-between gap-4">
                     <div className="space-y-1">
                       <h2 className="text-sm font-bold text-white flex items-center gap-2">
                         <Link2 className="w-4 h-4 text-emerald-400" />
-                        Unique Purchase Link System (https://checkout.xperiserv.in/pay/:token)
+                        Custom &amp; Unique Product Payment Links (/pay/:slug)
                       </h2>
                       <p className="text-xs text-slate-400">
-                        Cryptographically random tokens with SHA-256 hash verification, single/multi-use
-                        enforcement, expiration control, and brute-force rate limiting.
+                        Manage direct checkout links for both Public Products and Private Products
+                        with custom slugs, unlimited or capped uses, expiry control, and instant
+                        revocation.
                       </p>
                     </div>
-                    <div className="flex items-center gap-2">
-                      {paymentLinksList.find((l: any) => l.status === 'Expired') && (
-                        <button
-                          onClick={() => {
-                            const exp = paymentLinksList.find((l: any) => l.status === 'Expired');
-                            if (exp) handleLaunchPrivateLinkCheckout(exp.linkToken);
-                          }}
-                          className="px-3 py-2 text-xs font-medium bg-rose-950/60 text-rose-300 border border-rose-500/40 rounded-lg hover:bg-rose-900/50"
-                        >
-                          Preview Expired Link Page
-                        </button>
-                      )}
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <div className="inline-flex rounded-lg bg-slate-950 border border-slate-800 p-1 text-xs">
+                        {(['ALL', 'PUBLIC', 'PRIVATE'] as const).map((tab) => {
+                          const count =
+                            tab === 'ALL'
+                              ? paymentLinksList.length
+                              : tab === 'PUBLIC'
+                              ? paymentLinksList.filter((l: any) => !l.product?.isPrivate).length
+                              : paymentLinksList.filter((l: any) => l.product?.isPrivate).length;
+                          return (
+                            <button
+                              key={tab}
+                              type="button"
+                              onClick={() => setPaymentLinksFilter(tab)}
+                              className={`px-2.5 py-1 rounded-md font-semibold transition-colors ${
+                                paymentLinksFilter === tab
+                                  ? 'bg-emerald-600 text-white'
+                                  : 'text-slate-400 hover:text-slate-200'
+                              }`}
+                            >
+                              {tab === 'ALL' ? 'All' : tab === 'PUBLIC' ? 'Public' : 'Private'} ({count})
+                            </button>
+                          );
+                        })}
+                      </div>
                       {paymentLinksList.find((l: any) => l.status === 'Active') && (
                         <button
                           onClick={() => {
@@ -5733,7 +6331,7 @@ export default function App() {
                           }}
                           className="px-3.5 py-2 text-xs font-semibold bg-emerald-600 text-white rounded-lg hover:bg-emerald-500"
                         >
-                          Open Active /pay/token Checkout
+                          Open Active Link Checkout
                         </button>
                       )}
                     </div>
@@ -5745,182 +6343,290 @@ export default function App() {
                         <table className="w-full text-left text-xs">
                           <thead>
                             <tr className="border-b border-slate-800 bg-slate-950/50 text-slate-400">
-                              <th className="py-3 px-4">Purchase Link URL &amp; SHA-256 Hash</th>
-                              <th className="py-3 px-4">Assigned Private Product</th>
+                              <th className="py-3 px-4">Custom / Secure Link URL</th>
+                              <th className="py-3 px-4">Assigned Product</th>
                               <th className="py-3 px-4">Usage / Limit</th>
                               <th className="py-3 px-4">Status / Expiry</th>
                               <th className="py-3 px-4 text-right">Controls</th>
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-slate-800/70">
-                            {paymentLinksList.map((lnk: any) => {
-                              const fullUrl = `https://checkout.xperiserv.in/pay/${lnk.linkToken}`;
-                              const isNeverExpiring =
-                                lnk.neverExpires ||
-                                (lnk.expiresAt && new Date(lnk.expiresAt).getFullYear() >= 2090);
-                              const isExpired =
-                                !isNeverExpiring &&
-                                (lnk.status === 'Expired' ||
-                                  (lnk.expiresAt && new Date(lnk.expiresAt).getTime() <= Date.now()));
-                              return (
-                                <tr key={lnk.id} className="hover:bg-slate-800/30">
-                                  <td className="py-3.5 px-4">
-                                    <div className="font-mono font-semibold text-emerald-400 break-all">
-                                      /pay/{lnk.linkToken}
-                                    </div>
-                                    <div className="text-[10px] font-mono text-slate-500 mt-0.5">
-                                      SHA256: {(lnk.tokenHash || '').slice(0, 24)}...
-                                    </div>
-                                    <div className="text-[11px] text-slate-400 mt-0.5">
-                                      {lnk.title}
-                                    </div>
-                                  </td>
-                                  <td className="py-3.5 px-4">
-                                    <div className="font-medium text-white">
-                                      {lnk.product?.name || lnk.productId}
-                                    </div>
-                                    <div className="text-[11px] font-mono text-amber-400">
-                                      {lnk.product ? formatINR(lnk.product.unitPricePaise) : ''} ·{' '}
-                                      {lnk.product?.sku}
-                                    </div>
-                                  </td>
-                                  <td className="py-3.5 px-4 font-mono">
-                                    <div className="text-white font-semibold">
-                                      {lnk.purchasesCount} / {lnk.maxPurchases} used
-                                    </div>
-                                    <div className="text-[10px] text-slate-400">
-                                      {lnk.maxPurchases === 1 ? 'Single-Use Link' : 'Multi-Use Link'}
-                                    </div>
-                                  </td>
-                                  <td className="py-3.5 px-4">
-                                    <span
-                                      className={`inline-block px-2 py-0.5 text-[10px] font-mono rounded ${
-                                        isNeverExpiring
-                                          ? 'bg-emerald-950 text-emerald-300 border border-emerald-500/30'
-                                          : lnk.status === 'Active' && !isExpired
-                                          ? 'bg-emerald-950 text-emerald-300 border border-emerald-500/30'
-                                          : 'bg-rose-950 text-rose-300 border border-rose-500/30'
-                                      }`}
-                                    >
-                                      {isNeverExpiring ? 'Never Expires' : isExpired && lnk.status === 'Active' ? 'Expired' : lnk.status}
-                                    </span>
-                                    <div className="text-[10px] font-mono text-slate-400 mt-1">
-                                      Exp:{' '}
-                                      {isNeverExpiring
-                                        ? 'Indefinite'
-                                        : lnk.expiresAt
-                                        ? new Date(lnk.expiresAt).toLocaleDateString()
-                                        : 'Never'}
-                                    </div>
-                                  </td>
-                                  <td className="py-3.5 px-4 text-right space-y-1.5">
-                                    <div className="flex items-center justify-end gap-1.5 flex-wrap">
-                                      <button
-                                        onClick={() => handleLaunchPrivateLinkCheckout(lnk.linkToken)}
-                                        className="px-2.5 py-1 text-[11px] font-semibold bg-emerald-600 text-white rounded hover:bg-emerald-500"
-                                      >
-                                        Open Checkout
-                                      </button>
-                                      <button
-                                        onClick={() => {
-                                          navigator.clipboard?.writeText(fullUrl);
-                                          showToast(`Copied ${fullUrl}`);
-                                        }}
-                                        className="px-2 py-1 text-[11px] bg-slate-800 text-slate-200 rounded hover:bg-slate-700"
-                                      >
-                                        Copy URL
-                                      </button>
-                                    </div>
-                                    <div className="flex items-center justify-end gap-1.5 flex-wrap">
-                                      {lnk.status === 'Active' ? (
-                                        <button
-                                          onClick={() => handleUpdatePaymentLink(lnk.id, 'DEACTIVATE')}
-                                          className="px-2 py-0.5 text-[10px] bg-amber-950/70 text-amber-300 border border-amber-500/30 rounded hover:bg-amber-900/60"
-                                        >
-                                          Deactivate
-                                        </button>
+                            {paymentLinksList
+                              .filter((lnk: any) => {
+                                if (paymentLinksFilter === 'PUBLIC') return !lnk.product?.isPrivate;
+                                if (paymentLinksFilter === 'PRIVATE') return Boolean(lnk.product?.isPrivate);
+                                return true;
+                              })
+                              .map((lnk: any) => {
+                                const liveOrigin =
+                                  typeof window !== 'undefined'
+                                    ? window.location.origin
+                                    : 'https://checkout.xperiserv.in';
+                                const fullUrl = `${liveOrigin}/pay/${lnk.linkToken}`;
+                                const isNeverExpiring =
+                                  lnk.neverExpires ||
+                                  (lnk.expiresAt && new Date(lnk.expiresAt).getFullYear() >= 2090);
+                                const isExpired =
+                                  !isNeverExpiring &&
+                                  (lnk.status === 'Expired' ||
+                                    (lnk.expiresAt && new Date(lnk.expiresAt).getTime() <= Date.now()));
+                                const isUnlimited = Number(lnk.maxPurchases || 0) >= 99999;
+                                const isPrivateLink = Boolean(lnk.product?.isPrivate);
+                                const isEditingSlug = editingLinkSlugId === lnk.id;
+
+                                return (
+                                  <tr key={lnk.id} className="hover:bg-slate-800/30">
+                                    <td className="py-3.5 px-4">
+                                      {isEditingSlug ? (
+                                        <div className="flex items-center gap-1.5 mb-1">
+                                          <span className="font-mono text-emerald-400">/pay/</span>
+                                          <input
+                                            type="text"
+                                            value={editingLinkSlugValue}
+                                            onChange={(e) => setEditingLinkSlugValue(e.target.value)}
+                                            className="bg-slate-950 border border-emerald-500 rounded px-2 py-1 font-mono text-white text-[11px] w-40"
+                                            placeholder="custom-slug"
+                                          />
+                                          <button
+                                            type="button"
+                                            onClick={() => handleSaveCustomLinkSlug(lnk.id)}
+                                            className="px-2 py-1 bg-emerald-600 text-white rounded text-[10px] font-semibold"
+                                          >
+                                            Save
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() => setEditingLinkSlugId(null)}
+                                            className="px-2 py-1 bg-slate-800 text-slate-300 rounded text-[10px]"
+                                          >
+                                            Cancel
+                                          </button>
+                                        </div>
                                       ) : (
-                                        <button
-                                          onClick={() => handleUpdatePaymentLink(lnk.id, 'ACTIVATE')}
-                                          className="px-2 py-0.5 text-[10px] bg-emerald-950/70 text-emerald-300 border border-emerald-500/30 rounded hover:bg-emerald-900/60"
+                                        <div className="font-mono font-semibold text-emerald-400 break-all">
+                                          /pay/{lnk.linkToken}
+                                        </div>
+                                      )}
+                                      <div className="text-[11px] text-slate-400 mt-0.5">
+                                        {lnk.title}
+                                      </div>
+                                    </td>
+                                    <td className="py-3.5 px-4">
+                                      <div className="flex items-center gap-1.5 flex-wrap">
+                                        <span
+                                          className={`px-1.5 py-0.5 text-[9px] font-mono rounded ${
+                                            isPrivateLink
+                                              ? 'bg-amber-950 text-amber-300 border border-amber-500/30'
+                                              : 'bg-emerald-950 text-emerald-300 border border-emerald-500/30'
+                                          }`}
                                         >
-                                          Activate
+                                          {isPrivateLink ? 'PRIVATE' : 'PUBLIC'}
+                                        </span>
+                                        <span className="font-medium text-white">
+                                          {lnk.product?.name || lnk.productId}
+                                        </span>
+                                      </div>
+                                      <div className="text-[11px] font-mono text-slate-400 mt-0.5">
+                                        {lnk.product ? formatINR(lnk.product.unitPricePaise) : ''} ·{' '}
+                                        {lnk.product?.sku}
+                                      </div>
+                                    </td>
+                                    <td className="py-3.5 px-4 font-mono">
+                                      <div className="text-white font-semibold">
+                                        {isUnlimited
+                                          ? `${lnk.purchasesCount} / ∞`
+                                          : `${lnk.purchasesCount} / ${lnk.maxPurchases} used`}
+                                      </div>
+                                      <div className="text-[10px] text-slate-400">
+                                        {isUnlimited
+                                          ? 'Unlimited Uses'
+                                          : lnk.maxPurchases === 1
+                                          ? 'Single-Use Link'
+                                          : 'Multi-Use Link'}
+                                      </div>
+                                    </td>
+                                    <td className="py-3.5 px-4">
+                                      <span
+                                        className={`inline-block px-2 py-0.5 text-[10px] font-mono rounded ${
+                                          lnk.status === 'Active' && !isExpired
+                                            ? 'bg-emerald-950 text-emerald-300 border border-emerald-500/30'
+                                            : 'bg-rose-950 text-rose-300 border border-rose-500/30'
+                                        }`}
+                                      >
+                                        {isExpired && lnk.status === 'Active'
+                                          ? 'Expired'
+                                          : isNeverExpiring && lnk.status === 'Active'
+                                          ? 'Active · Never Expires'
+                                          : lnk.status}
+                                      </span>
+                                      <div className="text-[10px] font-mono text-slate-400 mt-1">
+                                        Exp:{' '}
+                                        {isNeverExpiring
+                                          ? 'Indefinite'
+                                          : lnk.expiresAt
+                                          ? new Date(lnk.expiresAt).toLocaleDateString()
+                                          : 'Never'}
+                                      </div>
+                                    </td>
+                                    <td className="py-3.5 px-4 text-right space-y-1.5">
+                                      <div className="flex items-center justify-end gap-1.5 flex-wrap">
+                                        <button
+                                          onClick={() => handleLaunchPrivateLinkCheckout(lnk.linkToken)}
+                                          className="px-2.5 py-1 text-[11px] font-semibold bg-emerald-600 text-white rounded hover:bg-emerald-500"
+                                        >
+                                          Open Checkout
                                         </button>
-                                      )}
-                                      {!isNeverExpiring && (
-                                        <>
+                                        <button
+                                          onClick={() => {
+                                            navigator.clipboard?.writeText(fullUrl);
+                                            showToast(`Copied ${fullUrl}`);
+                                          }}
+                                          className="px-2 py-1 text-[11px] bg-slate-800 text-slate-200 rounded hover:bg-slate-700"
+                                        >
+                                          Copy URL
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            setEditingLinkSlugId(lnk.id);
+                                            setEditingLinkSlugValue(lnk.linkToken);
+                                          }}
+                                          className="px-2 py-1 text-[11px] bg-sky-950/70 text-sky-300 border border-sky-500/30 rounded hover:bg-sky-900/60"
+                                        >
+                                          Custom Slug
+                                        </button>
+                                      </div>
+                                      <div className="flex items-center justify-end gap-1.5 flex-wrap">
+                                        {lnk.status === 'Active' ? (
                                           <button
-                                            onClick={() => handleUpdatePaymentLink(lnk.id, 'NEVER_EXPIRE')}
-                                            className="px-2 py-0.5 text-[10px] bg-emerald-950/80 text-emerald-300 border border-emerald-600/40 rounded hover:bg-emerald-900/60"
-                                            title="Make this link never expire"
+                                            onClick={() => handleUpdatePaymentLink(lnk.id, 'DEACTIVATE')}
+                                            className="px-2 py-0.5 text-[10px] bg-amber-950/70 text-amber-300 border border-amber-500/30 rounded hover:bg-amber-900/60"
                                           >
-                                            Never Expire
+                                            Deactivate
                                           </button>
+                                        ) : (
                                           <button
-                                            onClick={() => handleUpdatePaymentLink(lnk.id, 'EXTEND_7_DAYS')}
-                                            className="px-2 py-0.5 text-[10px] bg-slate-800 text-slate-300 rounded hover:bg-slate-700"
-                                            title="Extend expiration by 7 days"
+                                            onClick={() => handleUpdatePaymentLink(lnk.id, 'ACTIVATE')}
+                                            className="px-2 py-0.5 text-[10px] bg-emerald-950/70 text-emerald-300 border border-emerald-500/30 rounded hover:bg-emerald-900/60"
                                           >
-                                            +7 Days
+                                            Activate
                                           </button>
-                                        </>
-                                      )}
-                                      <button
-                                        onClick={() => handleUpdatePaymentLink(lnk.id, 'REGENERATE')}
-                                        className="px-2 py-0.5 text-[10px] bg-slate-800 text-sky-300 rounded hover:bg-slate-700"
-                                      >
-                                        Regenerate
-                                      </button>
-                                      <button
-                                        onClick={() => handleUpdatePaymentLink(lnk.id, 'REVOKE')}
-                                        className="px-2 py-0.5 text-[10px] bg-rose-950/70 text-rose-300 border border-rose-500/30 rounded hover:bg-rose-900/60"
-                                      >
-                                        Revoke
-                                      </button>
-                                      <button
-                                        onClick={() => handleDeletePaymentLink(lnk.id, lnk.linkToken)}
-                                        className="p-1 text-rose-400 hover:text-white bg-rose-950/40 hover:bg-rose-900/60 border border-rose-900/40 rounded transition-colors"
-                                        title="Delete payment link permanently"
-                                      >
-                                        <Trash2 className="w-3 h-3" />
-                                      </button>
-                                    </div>
-                                  </td>
-                                </tr>
-                              );
-                            })}
+                                        )}
+                                        {!isUnlimited && (
+                                          <button
+                                            onClick={() => handleUpdatePaymentLink(lnk.id, 'SET_UNLIMITED')}
+                                            className="px-2 py-0.5 text-[10px] bg-slate-800 text-emerald-300 rounded hover:bg-slate-700"
+                                            title="Allow unlimited purchases on this link"
+                                          >
+                                            Unlimited
+                                          </button>
+                                        )}
+                                        {!isNeverExpiring && (
+                                          <>
+                                            <button
+                                              onClick={() => handleUpdatePaymentLink(lnk.id, 'NEVER_EXPIRE')}
+                                              className="px-2 py-0.5 text-[10px] bg-emerald-950/80 text-emerald-300 border border-emerald-600/40 rounded hover:bg-emerald-900/60"
+                                            >
+                                              Never Expire
+                                            </button>
+                                            <button
+                                              onClick={() => handleUpdatePaymentLink(lnk.id, 'EXTEND_7_DAYS')}
+                                              className="px-2 py-0.5 text-[10px] bg-slate-800 text-slate-300 rounded hover:bg-slate-700"
+                                            >
+                                              +7 Days
+                                            </button>
+                                          </>
+                                        )}
+                                        <button
+                                          onClick={() => handleUpdatePaymentLink(lnk.id, 'REGENERATE')}
+                                          className="px-2 py-0.5 text-[10px] bg-slate-800 text-sky-300 rounded hover:bg-slate-700"
+                                        >
+                                          Regenerate
+                                        </button>
+                                        <button
+                                          onClick={() => handleUpdatePaymentLink(lnk.id, 'REVOKE')}
+                                          className="px-2 py-0.5 text-[10px] bg-rose-950/70 text-rose-300 border border-rose-500/30 rounded hover:bg-rose-900/60"
+                                        >
+                                          Revoke
+                                        </button>
+                                        <button
+                                          onClick={() => handleDeletePaymentLink(lnk.id, lnk.linkToken)}
+                                          className="p-1 text-rose-400 hover:text-white bg-rose-950/40 hover:bg-rose-900/60 border border-rose-900/40 rounded transition-colors"
+                                          title="Delete payment link permanently"
+                                        >
+                                          <Trash2 className="w-3 h-3" />
+                                        </button>
+                                      </div>
+                                    </td>
+                                  </tr>
+                                );
+                              })}
                           </tbody>
                         </table>
                       </div>
                     </div>
 
-                    {/* Generate New Payment Link for Existing Product */}
+                    {/* Generate New Custom / Unique Payment Link for Any Public or Private Product */}
                     <form
                       onSubmit={handleGeneratePaymentLink}
-                      className="lg:col-span-4 bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-4 text-xs h-fit"
+                      className="lg:col-span-4 bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-3.5 text-xs h-fit"
                     >
                       <h3 className="text-sm font-bold text-white">
-                        Generate New Unique Purchase Link
+                        Create Custom / Unique Product Link
                       </h3>
                       <div>
-                        <label className="text-slate-400 block mb-1">Select Private Product *</label>
+                        <label className="text-slate-400 block mb-1">
+                          Select Product (Public or Private) *
+                        </label>
                         <select
-                          value={newPaymentLinkForm.productId || privateProductsList[0]?.id || ''}
-                          onChange={(e) =>
+                          value={
+                            newPaymentLinkForm.productId ||
+                            productsList[0]?.id ||
+                            privateProductsList[0]?.id ||
+                            ''
+                          }
+                          onChange={(e) => {
+                            const selectedId = e.target.value;
+                            const chosen = allProductsAdminList.find(
+                              (p: any) => String(p.id) === String(selectedId)
+                            );
                             setNewPaymentLinkForm({
                               ...newPaymentLinkForm,
-                              productId: e.target.value,
-                            })
-                          }
+                              productId: selectedId,
+                              unlimitedUses: chosen ? !chosen.isPrivate : newPaymentLinkForm.unlimitedUses,
+                            });
+                          }}
                           className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white"
                         >
-                          {[...privateProductsList, ...productsList].map((p: any) => (
+                          {[...productsList, ...privateProductsList].map((p: any) => (
                             <option key={p.id} value={p.id}>
                               {p.isPrivate ? '[PRIVATE] ' : '[PUBLIC] '}
                               {p.name} ({formatINR(p.unitPricePaise)})
                             </option>
                           ))}
                         </select>
+                      </div>
+                      <div>
+                        <label className="text-slate-400 block mb-1">
+                          Custom Link Slug (Optional)
+                        </label>
+                        <div className="flex items-center bg-slate-950 border border-slate-800 rounded-lg overflow-hidden">
+                          <span className="px-2.5 py-2 bg-slate-900 text-emerald-400 font-mono text-[11px] border-r border-slate-800">
+                            /pay/
+                          </span>
+                          <input
+                            type="text"
+                            value={newPaymentLinkForm.customSlug}
+                            onChange={(e) =>
+                              setNewPaymentLinkForm({
+                                ...newPaymentLinkForm,
+                                customSlug: e.target.value,
+                              })
+                            }
+                            placeholder="my-custom-link (or blank)"
+                            className="flex-1 bg-transparent px-2.5 py-2 text-white font-mono focus:outline-none"
+                          />
+                        </div>
                       </div>
                       <div>
                         <label className="text-slate-400 block mb-1">Link Label / Reference</label>
@@ -5933,26 +6639,32 @@ export default function App() {
                               title: e.target.value,
                             })
                           }
-                          placeholder="e.g., Enterprise Client Dedicated Link"
+                          placeholder="e.g., Instagram Bio Direct Link"
                           className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white"
                         />
                       </div>
                       <div className="grid grid-cols-2 gap-3">
                         <div>
                           <label className="text-slate-400 block mb-1">
-                            Max Purchases (1 = Single-Use)
+                            Max Uses {newPaymentLinkForm.unlimitedUses ? '(Unlimited)' : ''}
                           </label>
                           <input
                             type="number"
                             min={1}
-                            value={newPaymentLinkForm.maxPurchases}
+                            disabled={newPaymentLinkForm.unlimitedUses}
+                            value={
+                              newPaymentLinkForm.unlimitedUses
+                                ? ''
+                                : newPaymentLinkForm.maxPurchases
+                            }
                             onChange={(e) =>
                               setNewPaymentLinkForm({
                                 ...newPaymentLinkForm,
                                 maxPurchases: e.target.value,
                               })
                             }
-                            className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white font-mono"
+                            placeholder={newPaymentLinkForm.unlimitedUses ? 'Unlimited' : '1'}
+                            className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white font-mono disabled:opacity-50"
                           />
                         </div>
                         <div>
@@ -5975,25 +6687,52 @@ export default function App() {
                           />
                         </div>
                       </div>
-                      <div className="flex items-center gap-2 pt-0.5">
-                        <input
-                          type="checkbox"
-                          id="linkNeverExpiresCheck"
-                          checked={newPaymentLinkForm.neverExpires}
-                          onChange={(e) =>
-                            setNewPaymentLinkForm({
-                              ...newPaymentLinkForm,
-                              neverExpires: e.target.checked,
-                            })
-                          }
-                          className="rounded border-slate-700 bg-slate-950 text-emerald-500 focus:ring-emerald-500"
-                        />
-                        <label htmlFor="linkNeverExpiresCheck" className="text-slate-300 font-medium cursor-pointer">
-                          Never Expires (Indefinite Purchase Link)
+                      <div className="flex flex-wrap items-center gap-4 pt-0.5">
+                        <label className="flex items-center gap-1.5 text-slate-300 font-medium cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={newPaymentLinkForm.unlimitedUses}
+                            onChange={(e) =>
+                              setNewPaymentLinkForm({
+                                ...newPaymentLinkForm,
+                                unlimitedUses: e.target.checked,
+                              })
+                            }
+                            className="rounded border-slate-700 bg-slate-950 text-emerald-500"
+                          />
+                          <span>Unlimited Uses</span>
+                        </label>
+                        <label className="flex items-center gap-1.5 text-slate-300 font-medium cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={newPaymentLinkForm.neverExpires}
+                            onChange={(e) =>
+                              setNewPaymentLinkForm({
+                                ...newPaymentLinkForm,
+                                neverExpires: e.target.checked,
+                              })
+                            }
+                            className="rounded border-slate-700 bg-slate-950 text-emerald-500"
+                          />
+                          <span>Never Expires</span>
+                        </label>
+                        <label className="flex items-center gap-1.5 text-slate-300 font-medium cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={newPaymentLinkForm.allowQuantity}
+                            onChange={(e) =>
+                              setNewPaymentLinkForm({
+                                ...newPaymentLinkForm,
+                                allowQuantity: e.target.checked,
+                              })
+                            }
+                            className="rounded border-slate-700 bg-slate-950 text-emerald-500"
+                          />
+                          <span>Allow Quantity</span>
                         </label>
                       </div>
                       <div>
-                        <label className="text-slate-400 block mb-1">Internal Audit Notes</label>
+                        <label className="text-slate-400 block mb-1">Internal Notes</label>
                         <input
                           type="text"
                           value={newPaymentLinkForm.notes}
@@ -6003,7 +6742,7 @@ export default function App() {
                               notes: e.target.value,
                             })
                           }
-                          placeholder="Authorized recipient organization / PO #"
+                          placeholder="Campaign / recipient / PO #"
                           className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white"
                         />
                       </div>
@@ -6011,7 +6750,7 @@ export default function App() {
                         type="submit"
                         className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-semibold rounded-lg transition-colors"
                       >
-                        Generate /pay/unique-secure-token
+                        Generate &amp; Copy /pay/ Link
                       </button>
                     </form>
                   </div>

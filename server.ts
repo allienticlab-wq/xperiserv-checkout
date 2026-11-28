@@ -29,6 +29,7 @@ import {
   getPlatformSnapshot,
   handleEasebuzzCallback,
   handlePayGlocalCallback,
+  handlePayPalCallback,
   handlePayUCallback,
   handleZohoCallback,
   initiateRefund,
@@ -36,6 +37,7 @@ import {
   purgeAllTestData,
   resolveEasebuzzCredentials,
   resolvePayGlocalCredentials,
+  resolvePayPalCredentials,
   resolvePayUCredentials,
   resolveZohoCredentials,
   sanitizeLegacyMerchantTaxConfig,
@@ -49,6 +51,7 @@ import {
   normalizeZohoRegion,
 } from './src/services/gateways/zoho.adapter.ts';
 import { EasebuzzIndiaAdapter } from './src/services/gateways/easebuzz.adapter.ts';
+import { PayPalAdapter } from './src/services/gateways/paypal.adapter.ts';
 import { optionalAuth, AuthRequest } from './src/middleware/auth.ts';
 import { WebhookService } from './src/services/webhook.service.ts';
 import {
@@ -1570,8 +1573,11 @@ app.get('/api/v1/pay/:token', async (req, res) => {
       });
     }
 
+    const isPrivateProd = Boolean(product.isPrivate);
+    const linkKindLabel = isPrivateProd ? 'private purchase link' : 'product checkout link';
     const isNeverExpiring = new Date(link.expiresAt).getFullYear() >= 2090;
     const isExpired = !isNeverExpiring && new Date(link.expiresAt).getTime() < Date.now();
+    const isUnlimited = Number(link.maxPurchases || 0) >= 99999;
 
     if (isNeverExpiring && link.status === 'Expired') {
       await db
@@ -1591,7 +1597,7 @@ app.get('/api/v1/pay/:token', async (req, res) => {
       return res.status(410).json({
         valid: false,
         reason: link.status.toUpperCase(),
-        message: `This private purchase link has been ${link.status.toLowerCase()} by the administrator.`,
+        message: `This ${linkKindLabel} has been ${link.status.toLowerCase()} by the administrator.`,
         expiresAt: link.expiresAt,
         neverExpires: isNeverExpiring,
       });
@@ -1601,13 +1607,13 @@ app.get('/api/v1/pay/:token', async (req, res) => {
       return res.status(410).json({
         valid: false,
         reason: 'EXPIRED',
-        message: 'This private purchase link has expired and can no longer accept orders.',
+        message: `This ${linkKindLabel} has expired and can no longer accept orders.`,
         expiresAt: link.expiresAt,
         neverExpires: isNeverExpiring,
       });
     }
 
-    if (link.purchasesCount >= link.maxPurchases || link.status === 'Exhausted') {
+    if ((!isUnlimited && link.purchasesCount >= link.maxPurchases) || link.status === 'Exhausted') {
       return res.status(410).json({
         valid: false,
         reason: 'EXHAUSTED',
@@ -1621,7 +1627,7 @@ app.get('/api/v1/pay/:token', async (req, res) => {
       return res.status(410).json({
         valid: false,
         reason: 'OUT_OF_STOCK',
-        message: 'The private product assigned to this link is currently out of stock.',
+        message: `The ${isPrivateProd ? 'private ' : ''}product assigned to this link is currently out of stock.`,
       });
     }
 
@@ -1635,8 +1641,9 @@ app.get('/api/v1/pay/:token', async (req, res) => {
         title: link.title,
         allowQuantity: link.allowQuantity && product.allowQuantitySelection,
         maxPurchases: link.maxPurchases,
+        isUnlimited,
         purchasesCount: link.purchasesCount,
-        remainingUses: Math.max(0, link.maxPurchases - link.purchasesCount),
+        remainingUses: isUnlimited ? 999999 : Math.max(0, link.maxPurchases - link.purchasesCount),
         expiresAt: link.expiresAt,
         neverExpires: isNeverExpiring,
         status: link.status,
@@ -1646,6 +1653,7 @@ app.get('/api/v1/pay/:token', async (req, res) => {
         name: product.name,
         description: product.description,
         category: product.category,
+        isPrivate: isPrivateProd,
         unitPricePaise: product.unitPricePaise,
         currency: product.currency,
         taxRatePercent: product.taxRatePercent,
@@ -1694,15 +1702,16 @@ app.post('/api/v1/pay/:token/checkout', async (req, res) => {
 
     const isNeverExpiring = new Date(link.expiresAt).getFullYear() >= 2090;
     const isExpired = !isNeverExpiring && new Date(link.expiresAt).getTime() < Date.now();
+    const isUnlimited = Number(link.maxPurchases || 0) >= 99999;
 
     if (link.status !== 'Active' || isExpired) {
       return res.status(410).json({
-        error: 'This private purchase link is expired or inactive.',
+        error: 'This purchase link is expired or inactive.',
       });
     }
-    if (link.purchasesCount >= link.maxPurchases) {
+    if (!isUnlimited && link.purchasesCount >= link.maxPurchases) {
       return res.status(410).json({
-        error: 'This private purchase link has reached its maximum usage limit.',
+        error: 'This purchase link has reached its maximum usage limit.',
       });
     }
 
@@ -1712,7 +1721,7 @@ app.post('/api/v1/pay/:token/checkout', async (req, res) => {
       .where(eq(products.id, link.productId));
     const product = prodRows[0];
     if (!product || !product.active || product.stockQuantity <= 0) {
-      return res.status(400).json({ error: 'Assigned private product is unavailable.' });
+      return res.status(400).json({ error: 'Assigned product is unavailable or out of stock.' });
     }
 
     const {
@@ -1750,6 +1759,8 @@ app.post('/api/v1/pay/:token/checkout', async (req, res) => {
           )
         : 1;
 
+    const isPrivateProd = Boolean(product.isPrivate);
+
     // Server-side authoritative order creation restricted strictly to link.productId
     const created = await createOrderAndCheckoutSession({
       customerName: customerName || 'Customer',
@@ -1759,9 +1770,9 @@ app.post('/api/v1/pay/:token/checkout', async (req, res) => {
       companyName,
       billingAddress,
       shippingAddress: shippingAddress || billingAddress,
-      customReference: `PLK-${product.sku}`,
+      customReference: `${isPrivateProd ? 'PLK' : 'PUB'}-${product.sku}`,
       shippingChargesPaise: product.shippingChargesPaise || 0,
-      isPrivateLinkOrder: true,
+      isPrivateLinkOrder: isPrivateProd,
       paymentLinkId: link.id,
       paymentLinkToken: link.linkToken,
       acceptedPolicyVersion: acceptedPolicyVersion || XPERISERV_POLICY_VERSION,
@@ -1778,7 +1789,7 @@ app.post('/api/v1/pay/:token/checkout', async (req, res) => {
           taxRatePercent: product.taxRatePercent || 18,
         },
       ],
-      actorEmail: `Private Link (${link.linkToken.slice(0, 14)}...)`,
+      actorEmail: `${isPrivateProd ? 'Private' : 'Public'} Link (/pay/${link.linkToken.slice(0, 20)})`,
     });
 
     const paymentOutcome = await processCheckoutPayment({
@@ -2271,6 +2282,50 @@ app.post('/api/v1/callbacks/easebuzz', easebuzzCallbackHandler);
 app.get('/api/v1/callbacks/easebuzz', easebuzzCallbackHandler);
 app.post('/api/v1/webhooks/easebuzz', easebuzzCallbackHandler);
 
+// Official PayPal Orders v2 Return, Cancel & Webhook Handlers
+const paypalCallbackHandler = async (req: express.Request, res: express.Response) => {
+  try {
+    const payload = { ...(req.query || {}), ...(req.body || {}) };
+    const rawBody = (req as any).rawBody as string | undefined;
+    const isCancel = req.path.endsWith('/cancel');
+    const result = await handlePayPalCallback(
+      payload,
+      rawBody,
+      req.headers as Record<string, any>,
+      isCancel
+    );
+    const wantsJson =
+      req.path.includes('/webhooks/') ||
+      (req.headers.accept &&
+        req.headers.accept.includes('application/json') &&
+        !req.headers.accept.includes('text/html'));
+    if (wantsJson) {
+      return res.json(result);
+    }
+    return res.redirect(303, result.redirectPath);
+  } catch (error: any) {
+    console.error('PayPal callback error:', error);
+    const wantsJson =
+      req.path.includes('/webhooks/') ||
+      (req.headers.accept &&
+        req.headers.accept.includes('application/json') &&
+        !req.headers.accept.includes('text/html'));
+    if (wantsJson) {
+      return res.status(400).json({ error: error.message || 'PayPal callback verification failed' });
+    }
+    return res.redirect(
+      303,
+      `/?paypal_status=failure&paypal_error=${encodeURIComponent(error.message || 'PayPal checkout verification failed')}`
+    );
+  }
+};
+
+app.get('/api/v1/callbacks/paypal', paypalCallbackHandler);
+app.post('/api/v1/callbacks/paypal', paypalCallbackHandler);
+app.get('/api/v1/callbacks/paypal/cancel', paypalCallbackHandler);
+app.post('/api/v1/callbacks/paypal/cancel', paypalCallbackHandler);
+app.post('/api/v1/webhooks/paypal', paypalCallbackHandler);
+
 // Fetch Verified Payment + Order + Session by Transaction ID (for post-redirect receipt display)
 app.get('/api/v1/payments/by-txnid/:txnid', async (req, res) => {
   try {
@@ -2451,6 +2506,7 @@ app.patch('/api/v1/gateways/:code', optionalAuth, async (req: AuthRequest, res) 
       payglocalPublicKeyPem,
       payglocalAuthMode,
       payglocalApiKey,
+      paypalInrToUsdRate,
       minTransactionPaise,
       maxTransactionPaise,
       supportedCurrencies,
@@ -2588,6 +2644,15 @@ app.patch('/api/v1/gateways/:code', optionalAuth, async (req: AuthRequest, res) 
       existingRuleObj.countryRestriction = 'IN';
     }
 
+    if (code === 'PAYPAL') {
+      if (paypalInrToUsdRate !== undefined) {
+        const parsedRate = Number(paypalInrToUsdRate);
+        if (Number.isFinite(parsedRate) && parsedRate > 1) {
+          existingRuleObj.paypalInrToUsdRate = parsedRate;
+        }
+      }
+    }
+
     const isDomesticOnlyGw =
       code === 'ZOHO_PAYMENTS' || code === 'EASEBUZZ';
 
@@ -2659,6 +2724,7 @@ app.patch('/api/v1/gateways/:code', optionalAuth, async (req: AuthRequest, res) 
         webhookSecret: updated[0].webhookSecret || '',
         refreshToken: String(existingRuleObj.refreshToken || '').trim(),
         zohoRegion: code === 'ZOHO_PAYMENTS' ? 'IN' : normalizeZohoRegion(existingRuleObj.zohoRegion || 'IN'),
+        paypalInrToUsdRate: String(existingRuleObj.paypalInrToUsdRate || '85'),
         domesticOnly: isDomesticOnlyGw || Boolean(existingRuleObj.domesticOnly),
         hasRefreshTokenConfigured: Boolean(String(existingRuleObj.refreshToken || '').trim().length > 0),
         privateKeyId: String(existingRuleObj.privateKeyId || '').trim(),
@@ -3163,51 +3229,33 @@ app.post('/api/v1/gateways/:code/verify', optionalAuth, async (req: AuthRequest,
         liveApiMessage = `Zoho Payments OAuth / API check failed: ${err.message || 'Check Account ID, Client ID, Client Secret, Refresh Token & Region'}`;
       }
     } else if (code === 'PAYPAL') {
-      signaturePreview =
-        crypto
-          .createHmac('sha256', rawSecret || 'MISSING_SECRET')
-          .update(`${gw.publicKeyOrClientId || 'PAYPAL'}|100.00|USD`)
-          .digest('hex')
-          .slice(0, 32) + '...';
+      const paypalConfig = resolvePayPalCredentials(gw);
+      try {
+        const ppCheck = await PayPalAdapter.verifyCredentials(paypalConfig);
+        verified = ppCheck.verified;
+        signaturePreview = ppCheck.signaturePreview;
+        liveApiMessage = ppCheck.message;
+        extraMeta.detectedEnvironment = ppCheck.detectedEnvironment;
+        extraMeta.environmentAutoSwitched = ppCheck.environmentAutoSwitched;
+        extraMeta.appId = ppCheck.appId || '';
+        extraMeta.apiBaseUrl = ppCheck.apiBaseUrl;
 
-      if (verified) {
-        // Attempt live OAuth2 Client Credentials check against PayPal API if non-placeholder keys
-        const isPlaceholder =
-          (gw.publicKeyOrClientId || '').includes('xperiserv') ||
-          rawSecret === 'PAYPAL_CLIENT_SECRET_PROD';
-        if (!isPlaceholder) {
-          const baseUrl =
-            gw.environment === 'PRODUCTION'
-              ? 'https://api-m.paypal.com'
-              : 'https://api-m.sandbox.paypal.com';
-          try {
-            const basicAuth = Buffer.from(`${gw.publicKeyOrClientId}:${rawSecret}`).toString(
-              'base64'
-            );
-            const tokenRes = await fetch(`${baseUrl}/v1/oauth2/token`, {
-              method: 'POST',
-              headers: {
-                Authorization: `Basic ${basicAuth}`,
-                'Content-Type': 'application/x-www-form-urlencoded',
-              },
-              body: 'grant_type=client_credentials',
-            });
-            if (tokenRes.ok) {
-              const tokenData: any = await tokenRes.json();
-              liveApiMessage = `PayPal Live OAuth2 API (${baseUrl}) authenticated! App: ${tokenData.app_id || 'Verified'} · Scope:Orders v2 ready.`;
-            } else {
-              const errBody: any = await tokenRes.json().catch(() => ({}));
-              verified = false;
-              liveApiMessage = `PayPal API (${baseUrl}) rejected credentials (${tokenRes.status}): ${errBody.error_description || errBody.error || 'Invalid client_id or secret'}`;
-            }
-          } catch (e: any) {
-            liveApiMessage = `PayPal credentials saved & HMAC-SHA256 ready (${e.message || 'Network check skipped'}).`;
-          }
-        } else {
-          liveApiMessage = `PayPal Client ID (${gw.publicKeyOrClientId}) & Secret configured in ${gw.environment} mode. Enter your live PayPal REST API credentials from developer.paypal.com to authenticate against api-m.paypal.com.`;
+        // If user pasted Sandbox keys while in PRODUCTION (or Live keys while in SANDBOX), auto-fix environment in DB!
+        if (ppCheck.verified && ppCheck.environmentAutoSwitched) {
+          await db
+            .update(paymentGateways)
+            .set({
+              environment: ppCheck.detectedEnvironment,
+              healthStatus: 'Healthy',
+              lastHealthCheckAt: new Date(),
+              updatedAt: new Date(),
+            })
+            .where(eq(paymentGateways.code, 'PAYPAL'));
         }
-      } else {
-        liveApiMessage = 'Missing PayPal Client ID or PayPal Client Secret.';
+      } catch (err: any) {
+        verified = false;
+        signaturePreview = '';
+        liveApiMessage = `PayPal OAuth2 check failed: ${err.message || 'Check Client ID & Client Secret'}`;
       }
     } else if (code === 'PAYGLOCAL') {
       const pgConfig = resolvePayGlocalCredentials(gw);
@@ -3293,6 +3341,60 @@ app.get('/api/v1/products/public', async (_req, res) => {
   }
 });
 
+// Helper to sanitize and validate custom /pay/:slug tokens for Public & Private products
+function sanitizeCustomSlug(raw?: string): string {
+  if (!raw) return '';
+  return String(raw)
+    .trim()
+    .replace(/^https?:\/\/[^/]+/i, '')
+    .replace(/^\/?pay\//i, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 64);
+}
+
+async function resolveUniqueLinkToken(
+  requestedSlug: string | undefined,
+  fallbackPrefix: string,
+  excludeLinkId?: number
+): Promise<string> {
+  const cleaned = sanitizeCustomSlug(requestedSlug);
+  const existingLinks = await db.select().from(paymentLinks);
+  const taken = new Set(
+    existingLinks
+      .filter((l) => (excludeLinkId ? l.id !== excludeLinkId : true))
+      .map((l) => l.linkToken.toLowerCase())
+  );
+
+  if (requestedSlug && String(requestedSlug).trim().length > 0) {
+    if (cleaned.length < 3) {
+      throw new Error(
+        'Custom link slug must be at least 3 characters (letters, numbers, hyphens, or underscores).'
+      );
+    }
+    if (taken.has(cleaned.toLowerCase())) {
+      throw new Error(
+        `Custom link "/pay/${cleaned}" is already in use. Please choose a different custom slug.`
+      );
+    }
+    return cleaned;
+  }
+
+  // Auto-generate unique token
+  if (fallbackPrefix) {
+    const base = sanitizeCustomSlug(fallbackPrefix).slice(0, 44);
+    if (base.length >= 3 && !taken.has(base.toLowerCase())) {
+      return base;
+    }
+    if (base.length >= 3) {
+      const suffixed = `${base}-${crypto.randomBytes(2).toString('hex')}`;
+      if (!taken.has(suffixed.toLowerCase())) return suffixed;
+    }
+  }
+  return `plk_live_${crypto.randomBytes(14).toString('hex')}`;
+}
+
 app.post('/api/v1/products', optionalAuth, async (req: AuthRequest, res) => {
   try {
     await ensureSeeded();
@@ -3312,7 +3414,9 @@ app.post('/api/v1/products', optionalAuth, async (req: AuthRequest, res) => {
       allowQuantitySelection,
       maxQuantityPerOrder,
       generateInitialLink,
+      customSlug,
       linkMaxPurchases,
+      linkUnlimitedUses,
       linkExpiryHours,
     } = req.body;
 
@@ -3338,6 +3442,19 @@ app.post('/api/v1/products', optionalAuth, async (req: AuthRequest, res) => {
     const cleanMaxQty = Number.isFinite(Number(maxQuantityPerOrder))
       ? Number(maxQuantityPerOrder)
       : 10;
+
+    // Pre-validate custom slug before inserting product so we fail fast on slug conflict
+    const shouldGenerateLink = cleanIsPrivate
+      ? generateInitialLink !== false
+      : Boolean(generateInitialLink || (customSlug && String(customSlug).trim().length > 0));
+
+    let resolvedLinkToken: string | null = null;
+    if (shouldGenerateLink) {
+      resolvedLinkToken = await resolveUniqueLinkToken(
+        customSlug,
+        cleanIsPrivate ? '' : cleanName || cleanSku
+      );
+    }
 
     const inserted = await db
       .insert(products)
@@ -3382,14 +3499,15 @@ app.post('/api/v1/products', optionalAuth, async (req: AuthRequest, res) => {
     const createdProduct = inserted[0];
     let createdLink = null;
 
-    if (cleanIsPrivate && generateInitialLink !== false) {
-      const linkToken = `plk_live_${crypto.randomBytes(14).toString('hex')}`;
+    if (shouldGenerateLink && resolvedLinkToken) {
+      const linkToken = resolvedLinkToken;
       const tokenHash = crypto.createHash('sha256').update(linkToken).digest('hex');
       let expiresAt: Date;
       const isIndefinite =
         req.body.neverExpires === true ||
         req.body.linkNeverExpires === true ||
-        Number(linkExpiryHours) === 0;
+        Number(linkExpiryHours) === 0 ||
+        (!cleanIsPrivate && req.body.neverExpires === undefined && linkExpiryHours === undefined);
 
       if (isIndefinite) {
         expiresAt = new Date('2099-12-31T23:59:59Z');
@@ -3398,20 +3516,29 @@ app.post('/api/v1/products', optionalAuth, async (req: AuthRequest, res) => {
         expiresAt = new Date(Date.now() + expiryHours * 3600 * 1000);
       }
 
+      const resolvedMaxPurchases =
+        linkUnlimitedUses === true
+          ? 999999
+          : linkMaxPurchases !== undefined && String(linkMaxPurchases).trim() !== ''
+          ? Math.max(1, Number(linkMaxPurchases))
+          : cleanIsPrivate
+          ? 1
+          : 999999;
+
       const insLink = await db
         .insert(paymentLinks)
         .values({
           linkToken,
           tokenHash,
           productId: createdProduct.id,
-          title: `${createdProduct.name} — Private Purchase Link`,
+          title: `${createdProduct.name} — ${cleanIsPrivate ? 'Private Purchase Link' : 'Public Custom Checkout Link'}`,
           allowQuantity: createdProduct.allowQuantitySelection,
-          maxPurchases: Math.max(1, Number(linkMaxPurchases || 1)),
+          maxPurchases: resolvedMaxPurchases,
           purchasesCount: 0,
           status: 'Active',
           expiresAt,
           createdBy: req.dbUser?.email || 'admin@xperiserv.in',
-          notes: `Auto-generated for private product ${createdProduct.sku}${isIndefinite ? ' (Never Expires)' : ''}`,
+          notes: `Auto-generated for ${cleanIsPrivate ? 'private' : 'public'} product ${createdProduct.sku}${isIndefinite ? ' (Never Expires)' : ''}`,
         })
         .returning();
       createdLink = insLink[0];
@@ -3422,7 +3549,7 @@ app.post('/api/v1/products', optionalAuth, async (req: AuthRequest, res) => {
         customerName: 'Allientic Administrator',
         orderNumber: createdProduct.sku,
         amountFormatted: `₹${(createdProduct.unitPricePaise / 100).toFixed(2)}`,
-        extraNote: `Private Purchase Link generated: https://checkout.xperiserv.in/pay/${linkToken} (Max uses: ${createdLink.maxPurchases}, Expiry: ${isIndefinite ? 'Never Expires' : expiresAt.toISOString()})`,
+        extraNote: `${cleanIsPrivate ? 'Private' : 'Public'} Purchase Link generated: https://checkout.xperiserv.in/pay/${linkToken} (Max uses: ${createdLink.maxPurchases >= 99999 ? 'Unlimited' : createdLink.maxPurchases}, Expiry: ${isIndefinite ? 'Never Expires' : expiresAt.toISOString()})`,
       });
     }
 
@@ -3559,14 +3686,16 @@ app.delete('/api/v1/products/:id', optionalAuth, async (req: AuthRequest, res) =
   }
 });
 
-// Create Unique Purchase Link for a Private Product
+// Create Unique or Custom-Slug Purchase Link for a Public or Private Product
 app.post('/api/v1/payment-links', optionalAuth, async (req: AuthRequest, res) => {
   try {
     const {
       productId,
       title,
+      customSlug,
       allowQuantity,
       maxPurchases,
+      unlimitedUses,
       expiryHours,
       expiresAt,
       neverExpires,
@@ -3583,7 +3712,10 @@ app.post('/api/v1/payment-links', optionalAuth, async (req: AuthRequest, res) =>
       return res.status(404).json({ error: 'Target product not found' });
     }
 
-    const linkToken = `plk_live_${crypto.randomBytes(14).toString('hex')}`;
+    const linkToken = await resolveUniqueLinkToken(
+      customSlug,
+      product.isPrivate ? '' : product.name || product.sku
+    );
     const tokenHash = crypto.createHash('sha256').update(linkToken).digest('hex');
 
     let resolvedExpiresAt: Date;
@@ -3597,15 +3729,26 @@ app.post('/api/v1/payment-links', optionalAuth, async (req: AuthRequest, res) =>
       resolvedExpiresAt = new Date(Date.now() + Number(expiryHours || 168) * 3600 * 1000);
     }
 
+    const resolvedMaxPurchases =
+      unlimitedUses === true
+        ? 999999
+        : maxPurchases !== undefined && String(maxPurchases).trim() !== ''
+        ? Math.max(1, Number(maxPurchases))
+        : product.isPrivate
+        ? 1
+        : 999999;
+
     const inserted = await db
       .insert(paymentLinks)
       .values({
         linkToken,
         tokenHash,
         productId: product.id,
-        title: title || `${product.name} — Private Purchase Link`,
+        title:
+          title ||
+          `${product.name} — ${product.isPrivate ? 'Private Purchase Link' : 'Public Custom Checkout Link'}`,
         allowQuantity: Boolean(allowQuantity ?? product.allowQuantitySelection),
-        maxPurchases: Math.max(1, Number(maxPurchases || 1)),
+        maxPurchases: resolvedMaxPurchases,
         purchasesCount: 0,
         status: 'Active',
         expiresAt: resolvedExpiresAt,
@@ -3623,6 +3766,7 @@ app.post('/api/v1/payment-links', optionalAuth, async (req: AuthRequest, res) =>
       severity: 'INFO',
       detailsJson: JSON.stringify({
         productSku: product.sku,
+        isPrivateProduct: Boolean(product.isPrivate),
         maxPurchases: inserted[0].maxPurchases,
         expiresAt: resolvedExpiresAt.toISOString(),
         neverExpires: isIndefinite,
@@ -3633,10 +3777,10 @@ app.post('/api/v1/payment-links', optionalAuth, async (req: AuthRequest, res) =>
       await NotificationService.sendAndLog({
         eventType: 'order.created',
         recipientEmail: notifyEmail,
-        customerName: 'Designated Private Client',
+        customerName: product.isPrivate ? 'Designated Private Client' : 'Customer',
         orderNumber: product.sku,
         amountFormatted: `₹${(product.unitPricePaise / 100).toFixed(2)}`,
-        extraNote: `Private Purchase Link: https://checkout.xperiserv.in/pay/${linkToken}${isIndefinite ? ' (Never Expires)' : ''}`,
+        extraNote: `${product.isPrivate ? 'Private' : 'Public'} Purchase Link: https://checkout.xperiserv.in/pay/${linkToken}${isIndefinite ? ' (Never Expires)' : ''}`,
       });
     }
 
@@ -3649,11 +3793,22 @@ app.post('/api/v1/payment-links', optionalAuth, async (req: AuthRequest, res) =>
   }
 });
 
-// Activate, Deactivate, Revoke, Regenerate, or Delete a Purchase Link
+// Activate, Deactivate, Revoke, Regenerate, Customize Slug, or Update a Purchase Link
 app.patch('/api/v1/payment-links/:id', optionalAuth, async (req: AuthRequest, res) => {
   try {
     const id = Number(req.params.id);
-    const { action, status, maxPurchases, expiryHours, neverExpires } = req.body;
+    const {
+      action,
+      status,
+      customSlug,
+      title,
+      allowQuantity,
+      maxPurchases,
+      unlimitedUses,
+      expiryHours,
+      neverExpires,
+      notes,
+    } = req.body;
     const found = await db.select().from(paymentLinks).where(eq(paymentLinks.id, id));
     if (!found[0]) {
       return res.status(404).json({ error: 'Payment link not found' });
@@ -3664,6 +3819,12 @@ app.patch('/api/v1/payment-links/:id', optionalAuth, async (req: AuthRequest, re
     let nextHash = current.tokenHash;
     let nextStatus = status || current.status;
     let nextExpiresAt = current.expiresAt;
+    let nextMaxPurchases =
+      unlimitedUses === true
+        ? 999999
+        : maxPurchases !== undefined
+        ? Math.max(1, Number(maxPurchases))
+        : current.maxPurchases;
 
     if (action === 'REVOKE') {
       nextStatus = 'Revoked';
@@ -3681,6 +3842,12 @@ app.patch('/api/v1/payment-links/:id', optionalAuth, async (req: AuthRequest, re
       nextStatus = 'Active';
       const baseTime = Math.max(Date.now(), new Date(current.expiresAt).getTime());
       nextExpiresAt = new Date(baseTime + 7 * 86400000);
+    } else if (action === 'SET_UNLIMITED') {
+      nextStatus = 'Active';
+      nextMaxPurchases = 999999;
+    } else if (action === 'SET_CUSTOM_SLUG' || (customSlug !== undefined && String(customSlug).trim() !== '')) {
+      nextToken = await resolveUniqueLinkToken(String(customSlug || ''), '', id);
+      nextHash = crypto.createHash('sha256').update(nextToken).digest('hex');
     } else if (action === 'REGENERATE') {
       nextToken = `plk_live_${crypto.randomBytes(14).toString('hex')}`;
       nextHash = crypto.createHash('sha256').update(nextToken).digest('hex');
@@ -3697,9 +3864,11 @@ app.patch('/api/v1/payment-links/:id', optionalAuth, async (req: AuthRequest, re
       .set({
         linkToken: nextToken,
         tokenHash: nextHash,
+        title: title !== undefined && String(title).trim() ? String(title).trim() : current.title,
+        allowQuantity: allowQuantity !== undefined ? Boolean(allowQuantity) : current.allowQuantity,
+        notes: notes !== undefined ? notes : current.notes,
         status: nextStatus,
-        maxPurchases:
-          maxPurchases !== undefined ? Number(maxPurchases) : current.maxPurchases,
+        maxPurchases: nextMaxPurchases,
         expiresAt: nextExpiresAt,
         updatedAt: new Date(),
       })
@@ -3717,6 +3886,7 @@ app.patch('/api/v1/payment-links/:id', optionalAuth, async (req: AuthRequest, re
         previousToken: current.linkToken,
         newToken: updated[0].linkToken,
         status: updated[0].status,
+        maxPurchases: updated[0].maxPurchases,
         expiresAt: updated[0].expiresAt,
       }),
     });

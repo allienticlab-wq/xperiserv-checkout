@@ -35,6 +35,10 @@ import {
   EasebuzzIndiaAdapter,
   EasebuzzConfig,
 } from '../services/gateways/easebuzz.adapter.ts';
+import {
+  PayPalAdapter,
+  PayPalConfig,
+} from '../services/gateways/paypal.adapter.ts';
 import { WebhookService } from '../services/webhook.service.ts';
 import {
   NotificationService,
@@ -117,6 +121,56 @@ export function resolvePayGlocalCredentials(gateway: any): PayGlocalConfig {
     merchantPrivateKeyPem: normalizePemString(rawPrivatePem, 'PRIVATE'),
     payglocalPublicKeyPem: normalizePemString(rawPublicPem, 'PUBLIC'),
     webhookSecret: String(gateway?.webhookSecret || process.env.PAYGLOCAL_WEBHOOK_SECRET || '').trim(),
+  };
+}
+
+export function resolvePayPalCredentials(gateway: any): PayPalConfig {
+  let ruleObj: Record<string, any> = {};
+  try {
+    ruleObj = JSON.parse(gateway?.routingRuleJson || '{}') || {};
+  } catch {
+    ruleObj = {};
+  }
+
+  const rawSecret = String(
+    gateway?.encryptedSecretOrSalt || process.env.PAYPAL_CLIENT_SECRET || ''
+  )
+    .replace(/^enc_aes256_/, '')
+    .replace(/[\r\n\t]/g, '')
+    .trim();
+
+  const clientId = String(
+    gateway?.publicKeyOrClientId || process.env.PAYPAL_CLIENT_ID || ''
+  )
+    .replace(/[\r\n\t]/g, '')
+    .trim();
+
+  const merchantId = String(
+    gateway?.merchantId || process.env.PAYPAL_MERCHANT_ID || ''
+  )
+    .replace(/[\r\n\t]/g, '')
+    .trim();
+
+  const webhookId = String(
+    gateway?.webhookSecret || process.env.PAYPAL_WEBHOOK_ID || ''
+  )
+    .replace(/[\r\n\t]/g, '')
+    .trim();
+
+  const parsedRate = Number(ruleObj.paypalInrToUsdRate || 85);
+  const inrToUsdRate = Number.isFinite(parsedRate) && parsedRate > 1 ? parsedRate : 85;
+
+  return {
+    environment:
+      String(gateway?.environment || process.env.PAYPAL_ENVIRONMENT || 'PRODUCTION').toUpperCase() ===
+      'SANDBOX'
+        ? 'SANDBOX'
+        : 'PRODUCTION',
+    clientId,
+    clientSecret: rawSecret,
+    merchantId,
+    webhookId,
+    inrToUsdRate,
   };
 }
 
@@ -718,6 +772,7 @@ export async function getPlatformSnapshot() {
         hasPayGlocalApiKey: Boolean(payglocalApiKey.length > 0),
         refreshToken,
         zohoRegion,
+        paypalInrToUsdRate: String(ruleObj.paypalInrToUsdRate || '85'),
         domesticOnly: isDomesticInrOnly || Boolean(ruleObj.domesticOnly),
         hasRefreshTokenConfigured: Boolean(refreshToken.length > 0),
         hasPayGlocalPublicKeyPem: Boolean(payglocalPublicKeyPem.length > 0),
@@ -1461,12 +1516,142 @@ export async function processCheckoutPayment(input: {
         signatureVerified,
       };
     } else if (input.gatewayCode === 'PAYPAL') {
-      const paypalClientId =
-        gateway.publicKeyOrClientId || process.env.PAYPAL_CLIENT_ID || 'PAYPAL_LIVE_CLIENT_ID';
-      const paypalSecret =
-        rawSavedSecret || process.env.PAYPAL_CLIENT_SECRET || 'PAYPAL_LIVE_CLIENT_SECRET';
-      const paypalWebhookId =
-        gateway.webhookSecret || process.env.PAYPAL_WEBHOOK_ID || 'WH-PAYPAL-LIVE';
+      const paypalConfig = resolvePayPalCredentials(gateway);
+
+      if (!input.forceSimulate) {
+        if (!paypalConfig.clientId || !paypalConfig.clientSecret) {
+          throw new Error(
+            'PayPal Client ID and Client Secret are not configured yet. Open Admin Portal → 8. Payment Gateways → PayPal Easy Setup and paste your credentials.'
+          );
+        }
+
+        let billingParsed: Record<string, any> = {};
+        try {
+          billingParsed = JSON.parse(input.billingAddress || order.billingAddress || '{}') || {};
+        } catch {
+          billingParsed = {};
+        }
+
+        const requestedCurrency = String(
+          billingParsed.displayCurrency || order.currency || 'USD'
+        ).toUpperCase();
+        const exchangeRateFromInr = Number(billingParsed.exchangeRate || 0);
+
+        const returnUrl = `${baseUrl}/api/v1/callbacks/paypal?txnid=${encodeURIComponent(txnid)}`;
+        const cancelUrl = `${baseUrl}/api/v1/callbacks/paypal/cancel?txnid=${encodeURIComponent(txnid)}`;
+
+        const paypalOrder = await PayPalAdapter.createOrder(
+          {
+            txnid,
+            orderNumber: order.orderNumber,
+            amountPaise: order.totalAmountPaise,
+            requestedCurrency,
+            exchangeRateFromInr,
+            description: `Allientic Order ${order.orderNumber}`,
+            brandName: 'Allientic Checkout',
+            returnUrl,
+            cancelUrl,
+          },
+          paypalConfig
+        );
+
+        const insertedPendingPayment = await db
+          .insert(payments)
+          .values({
+            transactionId: txnid,
+            orderId: order.id,
+            checkoutSessionId: session.id,
+            customerId: order.customerId,
+            gatewayCode: 'PAYPAL',
+            gatewayTransactionId: paypalOrder.paypalOrderId,
+            gatewayReferenceId: txnid,
+            paymentMethod: resolvedMethod,
+            paymentInstrumentDetail: resolvedInstrument,
+            amountPaise: order.totalAmountPaise,
+            refundedAmountPaise: 0,
+            currency: order.currency,
+            status: 'Pending',
+            signatureVerified: false,
+            requestHash: crypto
+              .createHash('sha256')
+              .update(
+                `${paypalConfig.clientId}|${txnid}|${paypalOrder.amountValue}|${paypalOrder.currencyCode}`
+              )
+              .digest('hex'),
+            responseHash: null,
+            errorCode: null,
+            errorMessage: null,
+            idempotencyKey: `idem_${txnid}`,
+            settlementStatus: 'Unsettled',
+            rawGatewayLogJson: JSON.stringify({
+              gateway: 'PAYPAL',
+              environment: paypalConfig.environment,
+              endpoint: paypalOrder.endpoint,
+              paypalOrderId: paypalOrder.paypalOrderId,
+              billedCurrency: paypalOrder.currencyCode,
+              billedAmount: paypalOrder.amountValue,
+              convertedFromInr: paypalOrder.convertedFromInr,
+              approveUrl: paypalOrder.approveUrl,
+              status: paypalOrder.status,
+              txnid,
+            }),
+          })
+          .returning();
+
+        const currentTimeline = JSON.parse(order.timelineJson || '[]');
+        currentTimeline.push({
+          timestamp: new Date().toISOString(),
+          actor: 'PayPal Orders v2 Initiator',
+          action: 'Redirected to PayPal Checkout',
+          status: 'Payment Initiated',
+          note: `${txnid} (PayPal Order: ${paypalOrder.paypalOrderId}) · Billed ${paypalOrder.currencyCode} ${paypalOrder.amountValue} (${paypalConfig.environment})`,
+        });
+
+        const updatedPendingOrder = await db
+          .update(orders)
+          .set({
+            customerName: finalCustomerName,
+            customerEmail: finalCustomerEmail,
+            customerMobile: finalCustomerMobile,
+            billingAddress: input.billingAddress || order.billingAddress,
+            shippingAddress: input.shippingAddress || order.shippingAddress,
+            orderStatus: 'Payment Initiated',
+            paymentStatus: 'Pending',
+            acceptedPolicyVersion: finalPolicyVersion,
+            acceptedPolicyTimestamp: new Date(),
+            timelineJson: JSON.stringify(currentTimeline),
+            updatedAt: new Date(),
+          })
+          .where(eq(orders.id, order.id))
+          .returning();
+
+        const updatedPendingSession = await db
+          .update(checkoutSessions)
+          .set({
+            status: 'Processing',
+            selectedGateway: 'PAYPAL',
+          })
+          .where(eq(checkoutSessions.id, session.id))
+          .returning();
+
+        return {
+          redirectRequired: true,
+          gateway: 'PAYPAL',
+          environment: paypalConfig.environment,
+          redirectUrl: paypalOrder.approveUrl,
+          paypalOrderId: paypalOrder.paypalOrderId,
+          billedCurrency: paypalOrder.currencyCode,
+          billedAmount: paypalOrder.amountValue,
+          payment: insertedPendingPayment[0],
+          order: updatedPendingOrder[0],
+          checkoutSession: updatedPendingSession[0],
+        };
+      }
+
+      // Admin diagnostic mode only (forceSimulate: true)
+      const paypalClientId = paypalConfig.clientId || 'PAYPAL_DIAG_CLIENT_ID';
+      const paypalSecret = paypalConfig.clientSecret || 'PAYPAL_DIAG_SECRET';
+      const paypalWebhookId = paypalConfig.webhookId || 'WH-PAYPAL-DIAG';
 
       gatewayTransactionId = `PAYPAL-ORD-${crypto.randomBytes(6).toString('hex').toUpperCase()}`;
       gatewayReferenceId = `PP-CAP-${Date.now().toString(36).toUpperCase()}`;
@@ -1477,7 +1662,7 @@ export async function processCheckoutPayment(input: {
           {
             reference_id: txnid,
             invoice_id: order.orderNumber,
-            amount: { currency_code: order.currency || 'INR', value: amountRupeesStr },
+            amount: { currency_code: 'USD', value: amountRupeesStr },
           },
         ],
       });
@@ -1496,7 +1681,7 @@ export async function processCheckoutPayment(input: {
         resource: {
           id: gatewayReferenceId,
           supplementary_data: { related_ids: { order_id: gatewayTransactionId } },
-          amount: { currency_code: order.currency || 'INR', value: amountRupeesStr },
+          amount: { currency_code: 'USD', value: amountRupeesStr },
         },
       });
       responseHash = crypto
@@ -1507,7 +1692,7 @@ export async function processCheckoutPayment(input: {
 
       rawGatewayLog = {
         gateway: 'PAYPAL',
-        environment: gateway.environment,
+        environment: paypalConfig.environment,
         paypalOrderId: gatewayTransactionId,
         captureId: gatewayReferenceId,
         reference_id: txnid,
@@ -3529,5 +3714,312 @@ export async function handleEasebuzzCallback(rawPayload: Record<string, any>) {
     redirectPath,
   };
 }
+
+export async function handlePayPalCallback(
+  rawPayload: Record<string, any>,
+  rawBody?: string,
+  headers: Record<string, any> = {},
+  isCancel = false
+) {
+  await ensureSeeded();
+  const gateways = await db
+    .select()
+    .from(paymentGateways)
+    .where(eq(paymentGateways.code, 'PAYPAL'));
+  const gateway = gateways[0];
+  const paypalConfig = resolvePayPalCredentials(gateway);
+
+  const eventType = String(rawPayload.event_type || '').toUpperCase();
+  const resource = rawPayload.resource || {};
+
+  let txnid = String(
+    rawPayload.txnid ||
+      resource.custom_id ||
+      resource.reference_id ||
+      resource.purchase_units?.[0]?.custom_id ||
+      resource.purchase_units?.[0]?.reference_id ||
+      ''
+  ).trim();
+
+  let paypalOrderId = String(
+    rawPayload.token ||
+      rawPayload.paypalOrderId ||
+      resource.supplementary_data?.related_ids?.order_id ||
+      (eventType.startsWith('CHECKOUT.ORDER.') ? resource.id : '') ||
+      ''
+  ).trim();
+
+  let captureId = String(
+    eventType.startsWith('PAYMENT.CAPTURE.') ? resource.id || '' : ''
+  ).trim();
+
+  const isWebhook = Boolean(eventType);
+  let webhookSignatureVerified = false;
+  if (isWebhook && paypalConfig.webhookId) {
+    webhookSignatureVerified = await PayPalAdapter.verifyWebhookSignature(
+      headers,
+      rawBody || rawPayload,
+      paypalConfig
+    );
+    if (!webhookSignatureVerified) {
+      throw new Error('PayPal Webhook cryptographic signature verification failed.');
+    }
+  }
+
+  // Locate internal payment record
+  const allPayRows = await db.select().from(payments);
+  const payment =
+    (txnid ? allPayRows.find((p) => p.transactionId === txnid) : undefined) ||
+    (paypalOrderId
+      ? allPayRows.find((p) => p.gatewayTransactionId === paypalOrderId)
+      : undefined) ||
+    (captureId ? allPayRows.find((p) => p.gatewayReferenceId === captureId) : undefined);
+
+  if (!payment) {
+    throw new Error(
+      `PayPal payment transaction (${txnid || paypalOrderId || captureId || 'unknown'}) not found.`
+    );
+  }
+
+  txnid = payment.transactionId;
+  paypalOrderId = paypalOrderId || payment.gatewayTransactionId || '';
+
+  const foundOrders = await db.select().from(orders).where(eq(orders.id, payment.orderId));
+  const order = foundOrders[0];
+  if (!order) {
+    throw new Error(`Order for PayPal payment ${txnid} not found.`);
+  }
+
+  const foundSessions = payment.checkoutSessionId
+    ? await db
+        .select()
+        .from(checkoutSessions)
+        .where(eq(checkoutSessions.id, payment.checkoutSessionId))
+    : [];
+  const session = foundSessions[0] || null;
+
+  const linkToken = order.paymentLinkToken || '';
+  const sessionToken = session?.sessionToken || 'public_storefront';
+
+  if (payment.status === 'Captured') {
+    const redirectPath = linkToken
+      ? `/pay/${encodeURIComponent(linkToken)}?paypal_txnid=${encodeURIComponent(txnid)}&paypal_status=success`
+      : `/checkout/${encodeURIComponent(sessionToken)}?paypal_txnid=${encodeURIComponent(txnid)}&paypal_status=success`;
+    return {
+      verified: true,
+      status: 'success',
+      payment,
+      order,
+      checkoutSession: session,
+      redirectPath,
+    };
+  }
+
+  let isSuccess = false;
+  let isPending = false;
+  let signatureVerified = webhookSignatureVerified;
+  let paypalApiResult: any = null;
+  let statusLabel = 'FAILED';
+  let errorMessage: string | null = null;
+
+  if (isCancel) {
+    statusLabel = 'CANCELLED';
+    errorMessage = 'Payment was cancelled by customer on PayPal Checkout.';
+  } else if (isWebhook) {
+    if (eventType === 'CHECKOUT.ORDER.APPROVED' && paypalOrderId) {
+      paypalApiResult = await PayPalAdapter.captureOrder(paypalOrderId, paypalConfig);
+      captureId = paypalApiResult.captureId || captureId;
+      statusLabel = paypalApiResult.captureStatus || paypalApiResult.orderStatus;
+      isSuccess = statusLabel === 'COMPLETED';
+      isPending = statusLabel === 'PENDING';
+      signatureVerified = true;
+    } else if (paypalOrderId) {
+      // Authoritatively verify order status directly from PayPal Orders v2 API
+      paypalApiResult = await PayPalAdapter.getOrder(paypalOrderId, paypalConfig);
+      captureId = paypalApiResult.captureId || captureId;
+      statusLabel = paypalApiResult.captureStatus || paypalApiResult.orderStatus;
+      isSuccess = statusLabel === 'COMPLETED';
+      isPending = statusLabel === 'PENDING' || statusLabel === 'APPROVED';
+      signatureVerified = true;
+    } else if (webhookSignatureVerified) {
+      statusLabel = String(resource.status || eventType).toUpperCase();
+      isSuccess = eventType === 'PAYMENT.CAPTURE.COMPLETED' || statusLabel === 'COMPLETED';
+      isPending = eventType === 'PAYMENT.CAPTURE.PENDING' || statusLabel === 'PENDING';
+    }
+    if (!isSuccess && !isPending) {
+      errorMessage = `PayPal webhook status: ${statusLabel}`;
+    }
+  } else {
+    // Customer return URL (/api/v1/callbacks/paypal?txnid=...&token=<paypalOrderId>)
+    if (!paypalOrderId) {
+      throw new Error('Missing PayPal Order token on return callback.');
+    }
+    paypalApiResult = await PayPalAdapter.captureOrder(paypalOrderId, paypalConfig);
+    captureId = paypalApiResult.captureId || captureId;
+    statusLabel = paypalApiResult.captureStatus || paypalApiResult.orderStatus;
+    isSuccess =
+      paypalApiResult.orderStatus === 'COMPLETED' || paypalApiResult.captureStatus === 'COMPLETED';
+    isPending = !isSuccess && (statusLabel === 'PENDING' || statusLabel === 'APPROVED');
+    signatureVerified = true;
+    if (!isSuccess && !isPending) {
+      errorMessage = `PayPal capture returned status "${statusLabel}"`;
+    }
+  }
+
+  const nextPaymentStatus = isSuccess ? 'Captured' : isPending ? 'Pending' : 'Failed';
+  const nextOrderStatus = isSuccess
+    ? 'Paid'
+    : isPending
+      ? 'Payment Initiated'
+      : 'Payment Failed';
+  const nextSessionStatus = isSuccess ? 'Completed' : isPending ? 'Processing' : 'Open';
+
+  const updatedPayment = await db
+    .update(payments)
+    .set({
+      gatewayTransactionId: paypalOrderId || payment.gatewayTransactionId,
+      gatewayReferenceId: captureId || paypalOrderId || payment.gatewayReferenceId,
+      status: nextPaymentStatus,
+      signatureVerified,
+      responseHash:
+        captureId ||
+        String(headers['paypal-transmission-sig'] || '').slice(0, 64) ||
+        null,
+      errorCode: isSuccess || isPending ? null : statusLabel,
+      errorMessage,
+      rawGatewayLogJson: JSON.stringify({
+        gateway: 'PAYPAL',
+        environment: paypalConfig.environment,
+        paypalOrderId,
+        captureId,
+        statusLabel,
+        paypalApiResult,
+        rawPayload,
+      }),
+      updatedAt: new Date(),
+    })
+    .where(eq(payments.id, payment.id))
+    .returning();
+
+  const currentTimeline = JSON.parse(order.timelineJson || '[]');
+  currentTimeline.push({
+    timestamp: new Date().toISOString(),
+    actor: isWebhook ? 'PayPal Webhook Verifier' : 'PayPal Orders v2 Capture',
+    action: isSuccess
+      ? 'Payment Verified & Captured (PayPal)'
+      : isPending
+        ? 'PayPal Payment Pending'
+        : isCancel
+          ? 'PayPal Checkout Cancelled by Customer'
+          : 'PayPal Payment Failed',
+    status: nextOrderStatus,
+    note: `${txnid} · PayPal Order: ${paypalOrderId || 'N/A'}${captureId ? ` · Capture ID: ${captureId}` : ''} · Status: ${statusLabel}`,
+  });
+
+  const updatedOrder = await db
+    .update(orders)
+    .set({
+      orderStatus: nextOrderStatus,
+      paymentStatus: nextPaymentStatus,
+      timelineJson: JSON.stringify(currentTimeline),
+      updatedAt: new Date(),
+    })
+    .where(eq(orders.id, order.id))
+    .returning();
+
+  let updatedSession = session;
+  if (session) {
+    const sessRows = await db
+      .update(checkoutSessions)
+      .set({
+        status: nextSessionStatus,
+        completedAt: isSuccess ? new Date() : null,
+      })
+      .where(eq(checkoutSessions.id, session.id))
+      .returning();
+    updatedSession = sessRows[0];
+  }
+
+  if (isSuccess && order.paymentLinkId) {
+    const linkRows = await db
+      .select()
+      .from(paymentLinks)
+      .where(eq(paymentLinks.id, order.paymentLinkId));
+    const pLink = linkRows[0];
+    if (pLink) {
+      const newCount = pLink.purchasesCount + 1;
+      const newStatus = newCount >= pLink.maxPurchases ? 'Exhausted' : pLink.status;
+      await db
+        .update(paymentLinks)
+        .set({
+          purchasesCount: newCount,
+          status: newStatus,
+          updatedAt: new Date(),
+        })
+        .where(eq(paymentLinks.id, pLink.id));
+    }
+  }
+
+  if (isSuccess && order.customerId) {
+    const custRows = await db
+      .select()
+      .from(customers)
+      .where(eq(customers.id, order.customerId));
+    if (custRows[0]) {
+      await db
+        .update(customers)
+        .set({
+          totalSpentPaise: custRows[0].totalSpentPaise + order.totalAmountPaise,
+          updatedAt: new Date(),
+        })
+        .where(eq(customers.id, order.customerId));
+    }
+  }
+
+  const webhookEvent = isSuccess
+    ? 'payment.success'
+    : isPending
+      ? 'payment.pending'
+      : 'payment.failed';
+  await WebhookService.dispatchEvent(webhookEvent, {
+    transactionId: txnid,
+    orderNumber: order.orderNumber,
+    gateway: 'PAYPAL',
+    gatewayTransactionId: paypalOrderId || null,
+    captureId: captureId || null,
+    amountPaise: order.totalAmountPaise,
+    currency: order.currency,
+    signatureVerified,
+  });
+
+  await NotificationService.sendAndLog({
+    eventType: webhookEvent,
+    recipientEmail: order.customerEmail,
+    customerName: order.customerName,
+    orderNumber: order.orderNumber,
+    amountFormatted: `₹${(order.totalAmountPaise / 100).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`,
+    transactionId: txnid,
+    gatewayName: 'PAYPAL',
+    extraNote: isSuccess
+      ? `PayPal Order: ${paypalOrderId} · Capture: ${captureId || 'Completed'} · Verified`
+      : `Reason: ${errorMessage || statusLabel}`,
+  });
+
+  const statusQuery = isSuccess ? 'success' : isPending ? 'pending' : isCancel ? 'cancelled' : 'failure';
+  const errQuery = errorMessage ? `&paypal_error=${encodeURIComponent(errorMessage)}` : '';
+  const redirectPath = linkToken
+    ? `/pay/${encodeURIComponent(linkToken)}?paypal_txnid=${encodeURIComponent(txnid)}&paypal_status=${statusQuery}${errQuery}`
+    : `/checkout/${encodeURIComponent(sessionToken)}?paypal_txnid=${encodeURIComponent(txnid)}&paypal_status=${statusQuery}${errQuery}`;
+
+  return {
+    verified: signatureVerified,
+    status: statusQuery,
+    payment: updatedPayment[0],
+    order: updatedOrder[0],
+    checkoutSession: updatedSession,
+    redirectPath,
+  };
+}
+
 
 

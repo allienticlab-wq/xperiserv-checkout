@@ -487,7 +487,7 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
     form.submit();
   };
 
-  // Detect return from PayU, PayGlocal, Zoho Payments, or Easebuzz Hosted Checkout Callback
+  // Detect return from PayU, PayGlocal, Zoho Payments, Easebuzz, or PayPal Hosted Checkout Callback
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const payuTxnid = (params.get('payu_txnid') || '').trim();
@@ -498,6 +498,8 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
     const zohoError = (params.get('zoho_error') || '').trim();
     const easebuzzTxnid = (params.get('easebuzz_txnid') || '').trim();
     const easebuzzError = (params.get('easebuzz_error') || '').trim();
+    const paypalTxnid = (params.get('paypal_txnid') || '').trim();
+    const paypalError = (params.get('paypal_error') || '').trim();
 
     if (payuError) {
       setErrorMessage(payuError);
@@ -507,10 +509,12 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
       setErrorMessage(zohoError);
     } else if (easebuzzError) {
       setErrorMessage(easebuzzError);
+    } else if (paypalError) {
+      setErrorMessage(paypalError);
     }
 
     const callbackTxnid =
-      payuTxnid || payglocalTxnid || zohoTxnid || easebuzzTxnid;
+      payuTxnid || payglocalTxnid || zohoTxnid || easebuzzTxnid || paypalTxnid;
     if (!callbackTxnid) return;
 
     fetch(`/api/v1/payments/by-txnid/${encodeURIComponent(callbackTxnid)}`)
@@ -828,6 +832,9 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
             (() => {
               const pProd = privateLinkData.product;
               const pLink = privateLinkData.link;
+              const isPrivateProduct = pProd.isPrivate !== false;
+              const isUnlimitedUses =
+                Boolean(pLink.isUnlimited) || Number(pLink.maxPurchases || 0) >= 99999;
               const unitPaise = Number(pProd.unitPricePaise || 0);
               const subPaise = unitPaise * privateQuantity;
               const gstPaise = Math.round((subPaise * Number(pProd.taxRatePercent || 18)) / 100);
@@ -836,12 +843,14 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
 
               return (
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-                  {/* Left Column: Exclusive Assigned Private Product Summary (No other catalogue items visible) */}
+                  {/* Left Column: Dedicated Single-Product Summary */}
                   <section className="lg:col-span-5 bg-slate-900 border border-slate-800 rounded-xl p-6 space-y-5">
                     <div className="flex items-center justify-between border-b border-slate-800 pb-4">
                       <div>
                         <span className="text-[11px] font-mono text-emerald-400 uppercase">
-                          Dedicated Single-Product Checkout
+                          {isPrivateProduct
+                            ? 'Dedicated Private Product Checkout'
+                            : 'Direct Product Custom Link Checkout'}
                         </span>
                         <h2 className="text-base font-bold text-white mt-0.5">{pProd.name}</h2>
                       </div>
@@ -877,7 +886,9 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                       <div className="flex justify-between">
                         <span className="text-slate-400">Link Usage Allocation</span>
                         <span className="font-mono text-emerald-400">
-                          {pLink.remainingUses} of {pLink.maxPurchases} remaining
+                          {isUnlimitedUses
+                            ? 'Unlimited Purchases'
+                            : `${pLink.remainingUses} of ${pLink.maxPurchases} remaining`}
                         </span>
                       </div>
                       <div className="flex justify-between">
@@ -961,7 +972,9 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                             <CheckCircle2 className="w-8 h-8 text-emerald-400 shrink-0" />
                             <div>
                               <h2 className="text-lg font-bold text-white">
-                                Private Link Order Confirmed &amp; Verified
+                                {isPrivateProduct
+                                  ? 'Private Link Order Confirmed & Verified'
+                                  : 'Order Confirmed & Verified'}
                               </h2>
                               <p className="text-xs text-slate-400">
                                 Order ID:{' '}
@@ -1025,11 +1038,14 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                       <form onSubmit={handleExecutePrivateLinkPayment} className="space-y-5">
                         <div className="border-b border-slate-800 pb-4">
                           <h1 className="text-lg font-bold text-white">
-                            Complete Private Product Purchase
+                            {isPrivateProduct
+                              ? 'Complete Private Product Purchase'
+                              : 'Complete Product Purchase'}
                           </h1>
                           <p className="text-xs text-slate-400">
-                            Restricted to <span className="text-slate-200">{pProd.name}</span> ·
-                            Server-side price &amp; signature verification enforced
+                            {isPrivateProduct ? 'Restricted to ' : 'Direct checkout for '}
+                            <span className="text-slate-200">{pProd.name}</span> · Server-side
+                            price &amp; signature verification enforced
                           </p>
                         </div>
 
@@ -1197,6 +1213,11 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                           {domesticHiddenByRegionOrCurrency && (
                             <p className="text-[11px] text-slate-400">
                               Easebuzz and Zoho Payments support Domestic India (INR) orders only — international currencies route via PayGlocal / PayPal.
+                            </p>
+                          )}
+                          {selectedGatewayCode === 'PAYPAL' && selectedCurrency === 'INR' && (
+                            <p className="text-[11px] text-blue-300 bg-blue-950/30 border border-blue-500/30 rounded-lg px-3 py-1.5">
+                              PayPal processes international checkout in USD — your INR total will be automatically converted to USD on PayPal&apos;s secure page.
                             </p>
                           )}
                         </div>
@@ -2033,6 +2054,11 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                       {domesticHiddenByRegionOrCurrency && (
                         <p className="text-xs text-slate-400">
                           Easebuzz and Zoho Payments support Domestic India (INR) orders only — international currencies route via PayGlocal / PayPal.
+                        </p>
+                      )}
+                      {selectedGatewayCode === 'PAYPAL' && selectedCurrency === 'INR' && (
+                        <p className="text-xs text-blue-300 bg-blue-950/30 border border-blue-500/30 rounded-lg px-3 py-2">
+                          PayPal processes international checkout in USD — your INR total will be automatically converted to USD on PayPal&apos;s secure page.
                         </p>
                       )}
                     </div>

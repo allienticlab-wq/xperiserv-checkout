@@ -1974,6 +1974,7 @@ export const EditProductModal: React.FC<{
   const [allowQuantitySelection, setAllowQuantitySelection] = useState<boolean>(
     Boolean(product.allowQuantitySelection)
   );
+  const [imageUrl, setImageUrl] = useState<string>(product.imageUrl || '');
   const [isPrivate, setIsPrivate] = useState<boolean>(Boolean(product.isPrivate));
   const [active, setActive] = useState<boolean>(product.active !== false);
   const [submitting, setSubmitting] = useState(false);
@@ -2002,6 +2003,7 @@ export const EditProductModal: React.FC<{
           stockQuantity: Math.max(0, Number(stockQuantity || 0)),
           maxQuantityPerOrder: Math.max(1, Number(maxQuantityPerOrder || 1)),
           allowQuantitySelection,
+          imageUrl: imageUrl.trim() || null,
           isPrivate,
           active,
         }),
@@ -2134,6 +2136,26 @@ export const EditProductModal: React.FC<{
                 <option value="PUBLIC">Public Catalogue Product</option>
                 <option value="PRIVATE">Private Link-Only Product</option>
               </select>
+            </div>
+            <div>
+              <label className="block text-slate-400 mb-1">Max Qty Per Order</label>
+              <input
+                type="number"
+                min={1}
+                value={maxQuantityPerOrder}
+                onChange={(e) => setMaxQuantityPerOrder(e.target.value)}
+                className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 font-mono text-slate-100"
+              />
+            </div>
+            <div>
+              <label className="block text-slate-400 mb-1">Product Image URL (Optional)</label>
+              <input
+                type="url"
+                value={imageUrl}
+                onChange={(e) => setImageUrl(e.target.value)}
+                placeholder="https://..."
+                className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-slate-100"
+              />
             </div>
           </div>
 
