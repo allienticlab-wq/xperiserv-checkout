@@ -31,6 +31,14 @@ import {
   PayGlocalConfig,
   normalizePemString,
 } from '../services/gateways/payglocal.adapter.ts';
+import {
+  PhonePeIndiaAdapter,
+  PhonePeConfig,
+} from '../services/gateways/phonepe.adapter.ts';
+import {
+  EasebuzzIndiaAdapter,
+  EasebuzzConfig,
+} from '../services/gateways/easebuzz.adapter.ts';
 import { WebhookService } from '../services/webhook.service.ts';
 import {
   NotificationService,
@@ -183,6 +191,87 @@ export function resolvePayUCredentials(gateway: any): {
     environment: ((gateway?.environment as 'SANDBOX' | 'PRODUCTION') || 'PRODUCTION'),
     merchantKey,
     merchantSalt,
+  };
+}
+
+export function resolvePhonePeCredentials(gateway: any): PhonePeConfig {
+  let ruleObj: Record<string, any> = {};
+  try {
+    ruleObj = JSON.parse(gateway?.routingRuleJson || '{}') || {};
+  } catch {
+    ruleObj = {};
+  }
+
+  const merchantId = String(
+    gateway?.merchantId || process.env.PHONEPE_MERCHANT_ID || ''
+  )
+    .replace(/['"\r\n\t|]/g, '')
+    .trim();
+
+  const rawSaltKey = String(
+    gateway?.encryptedSecretOrSalt || process.env.PHONEPE_SALT_KEY || ''
+  )
+    .replace(/^enc_aes256_/, '')
+    .replace(/['"\r\n\t|]/g, '')
+    .trim();
+
+  const rawSaltIndex = String(
+    ruleObj.saltIndex ||
+      gateway?.publicKeyOrClientId ||
+      process.env.PHONEPE_SALT_INDEX ||
+      '1'
+  )
+    .replace(/['"\r\n\t|]/g, '')
+    .trim();
+
+  const saltIndex = /^\d+$/.test(rawSaltIndex) ? rawSaltIndex : '1';
+  const webhookSecret = String(
+    gateway?.webhookSecret || process.env.PHONEPE_WEBHOOK_SECRET || ''
+  ).trim();
+
+  return {
+    environment: ((gateway?.environment as 'SANDBOX' | 'PRODUCTION') || 'PRODUCTION'),
+    merchantId,
+    saltKey: rawSaltKey,
+    saltIndex,
+    clientId: String(gateway?.publicKeyOrClientId || '').trim(),
+    webhookSecret,
+  };
+}
+
+export function resolveEasebuzzCredentials(gateway: any): EasebuzzConfig {
+  const rawMid = String(gateway?.merchantId || process.env.EASEBUZZ_SUB_MERCHANT_ID || '')
+    .replace(/['"\r\n\t|]/g, '')
+    .trim();
+  const rawKey = String(
+    gateway?.publicKeyOrClientId || process.env.EASEBUZZ_MERCHANT_KEY || ''
+  )
+    .replace(/['"\r\n\t|]/g, '')
+    .trim();
+  const rawSalt = String(
+    gateway?.encryptedSecretOrSalt || process.env.EASEBUZZ_MERCHANT_SALT || ''
+  )
+    .replace(/^enc_aes256_/, '')
+    .replace(/['"\r\n\t|]/g, '')
+    .trim();
+  const rawWebhook = String(gateway?.webhookSecret || '')
+    .replace(/['"\r\n\t|]/g, '')
+    .trim();
+
+  let merchantKey = rawKey || rawMid;
+  let merchantSalt = rawSalt || rawWebhook;
+
+  // Smart auto-detection: if user pasted Key into Merchant ID and Salt into Merchant Key
+  if (!rawSalt && rawKey.length >= 8 && rawMid.length >= 6 && rawMid !== rawKey) {
+    merchantKey = rawMid;
+    merchantSalt = rawKey;
+  }
+
+  return {
+    environment: ((gateway?.environment as 'SANDBOX' | 'PRODUCTION') || 'PRODUCTION'),
+    merchantKey,
+    merchantSalt,
+    subMerchantId: rawMid && rawMid !== merchantKey ? rawMid : undefined,
   };
 }
 
@@ -396,6 +485,55 @@ export async function ensureSeeded() {
           healthStatus: 'Operational',
           successRatePercent: 100,
         },
+        {
+          code: 'PHONEPE',
+          displayName: 'PhonePe India PG (Domestic INR Only)',
+          enabled: true,
+          isDefault: false,
+          environment: process.env.PHONEPE_ENVIRONMENT || 'PRODUCTION',
+          merchantId: process.env.PHONEPE_MERCHANT_ID || '',
+          publicKeyOrClientId: process.env.PHONEPE_SALT_INDEX || '1',
+          encryptedSecretOrSalt: process.env.PHONEPE_SALT_KEY || '',
+          webhookSecret: process.env.PHONEPE_WEBHOOK_SECRET || '',
+          supportedCurrencies: 'INR',
+          supportedMethods: 'UPI,CARD,NETBANKING,WALLET',
+          minTransactionPaise: 100,
+          maxTransactionPaise: 50000000,
+          routingPriority: 5,
+          routingRuleJson: JSON.stringify({
+            manualSelectionAllowed: true,
+            domesticOnly: true,
+            countryRestriction: 'IN',
+            saltIndex: process.env.PHONEPE_SALT_INDEX || '1',
+            notes: 'Official PhonePe India PG Standard Checkout (Domestic INR · UPI, Cards, NetBanking)',
+          }),
+          healthStatus: 'Operational',
+          successRatePercent: 100,
+        },
+        {
+          code: 'EASEBUZZ',
+          displayName: 'Easebuzz India PG (Domestic INR Only)',
+          enabled: true,
+          isDefault: false,
+          environment: process.env.EASEBUZZ_ENVIRONMENT || 'PRODUCTION',
+          merchantId: process.env.EASEBUZZ_SUB_MERCHANT_ID || '',
+          publicKeyOrClientId: process.env.EASEBUZZ_MERCHANT_KEY || '',
+          encryptedSecretOrSalt: process.env.EASEBUZZ_MERCHANT_SALT || '',
+          webhookSecret: process.env.EASEBUZZ_WEBHOOK_SECRET || '',
+          supportedCurrencies: 'INR',
+          supportedMethods: 'UPI,CARD,NETBANKING,WALLET',
+          minTransactionPaise: 100,
+          maxTransactionPaise: 50000000,
+          routingPriority: 6,
+          routingRuleJson: JSON.stringify({
+            manualSelectionAllowed: true,
+            domesticOnly: true,
+            countryRestriction: 'IN',
+            notes: 'Official Easebuzz India PG Pay Initiate Link API (Domestic INR · UPI, Cards, NetBanking, Wallets)',
+          }),
+          healthStatus: 'Operational',
+          successRatePercent: 100,
+        },
       ])
       .onConflictDoNothing();
 
@@ -445,6 +583,14 @@ export async function ensureSeeded() {
       if (gw.code === 'ZOHO_PAYMENTS' && gw.supportedCurrencies !== 'INR') {
         updates.supportedCurrencies = 'INR';
         updates.displayName = 'Zoho Payments India (Domestic INR Only)';
+      }
+      if (gw.code === 'PHONEPE' && gw.supportedCurrencies !== 'INR') {
+        updates.supportedCurrencies = 'INR';
+        updates.displayName = 'PhonePe India PG (Domestic INR Only)';
+      }
+      if (gw.code === 'EASEBUZZ' && gw.supportedCurrencies !== 'INR') {
+        updates.supportedCurrencies = 'INR';
+        updates.displayName = 'Easebuzz India PG (Domestic INR Only)';
       }
       if (Object.keys(updates).length > 0) {
         await db
@@ -614,9 +760,12 @@ export async function getPlatformSnapshot() {
       const publicKeyId = String(ruleObj.publicKeyId || gw.publicKeyOrClientId || '').trim();
       const refreshToken = String(ruleObj.refreshToken || '').trim();
       const zohoRegion = gw.code === 'ZOHO_PAYMENTS' ? 'IN' : normalizeZohoRegion(ruleObj.zohoRegion || 'IN');
+      const saltIndex = String(ruleObj.saltIndex || gw.publicKeyOrClientId || '1').trim() || '1';
+      const isDomesticInrOnly =
+        gw.code === 'ZOHO_PAYMENTS' || gw.code === 'PHONEPE' || gw.code === 'EASEBUZZ';
       return {
         ...gw,
-        supportedCurrencies: gw.code === 'ZOHO_PAYMENTS' ? 'INR' : gw.supportedCurrencies,
+        supportedCurrencies: isDomesticInrOnly ? 'INR' : gw.supportedCurrencies,
         secretOrSalt: rawSecret,
         webhookSecret: rawWebhook,
         privateKeyId,
@@ -624,6 +773,8 @@ export async function getPlatformSnapshot() {
         payglocalPublicKeyPem,
         refreshToken,
         zohoRegion,
+        saltIndex,
+        domesticOnly: isDomesticInrOnly || Boolean(ruleObj.domesticOnly),
         hasRefreshTokenConfigured: Boolean(refreshToken.length > 0),
         hasPayGlocalPublicKeyPem: Boolean(payglocalPublicKeyPem.length > 0),
         hasSecretConfigured: Boolean(rawSecret.length > 0),
@@ -778,11 +929,25 @@ export async function createOrderAndCheckoutSession(input: {
   acceptedPolicyVersion?: string;
   couponCode?: string;
   selectedGateway?: string;
+  currency?: string;
   expiryMinutes?: number;
   actorEmail?: string;
 }) {
   try {
     await ensureSeeded();
+
+    const normalizedCurrency = String(input.currency || 'INR').trim().toUpperCase() || 'INR';
+    const selectedGwUpper = String(input.selectedGateway || '').trim().toUpperCase();
+    if (
+      (selectedGwUpper === 'PHONEPE' ||
+        selectedGwUpper === 'EASEBUZZ' ||
+        selectedGwUpper === 'ZOHO_PAYMENTS') &&
+      normalizedCurrency !== 'INR'
+    ) {
+      throw new Error(
+        `${selectedGwUpper} is configured strictly for Domestic India (INR) payments only (requested currency: ${normalizedCurrency}).`
+      );
+    }
 
     // Load active Merchant GST & Business Config
     let activeMerchantTax: Record<string, any> = {
@@ -954,7 +1119,7 @@ export async function createOrderAndCheckoutSession(input: {
           ? 'Private Link Order & Session Initialized'
           : 'Order & Checkout Session Created',
         status: 'Pending Payment',
-        note: `Session ${sessionToken} generated for ₹${(totalAmountPaise / 100).toFixed(2)}${cleanGstin ? ` · GSTIN ${cleanGstin}` : ''} · Policy ${policyVersion}`,
+        note: `Session ${sessionToken} generated for ${normalizedCurrency === 'INR' ? '₹' : `${normalizedCurrency} `}${(totalAmountPaise / 100).toFixed(2)}${cleanGstin ? ` · GSTIN ${cleanGstin}` : ''} · Policy ${policyVersion}`,
       },
     ];
 
@@ -977,7 +1142,7 @@ export async function createOrderAndCheckoutSession(input: {
         couponCode: input.couponCode ? input.couponCode.toUpperCase() : null,
         totalAmountPaise,
         refundedAmountPaise: 0,
-        currency: 'INR',
+        currency: normalizedCurrency,
         orderStatus: 'Pending Payment',
         paymentStatus: 'Pending',
         fulfillmentStatus: 'Unfulfilled',
@@ -1000,7 +1165,7 @@ export async function createOrderAndCheckoutSession(input: {
         sessionToken,
         orderId: order.id,
         amountPaise: totalAmountPaise,
-        currency: 'INR',
+        currency: normalizedCurrency,
         status: 'Open',
         selectedGateway: input.selectedGateway || null,
         allowedMethodsJson: '["UPI","CARD","NETBANKING","WALLET"]',
@@ -1056,7 +1221,7 @@ export async function createOrderAndCheckoutSession(input: {
 
 export async function processCheckoutPayment(input: {
   sessionToken: string;
-  gatewayCode: 'PAYU' | 'ZOHO_PAYMENTS' | 'PAYPAL' | 'PAYGLOCAL';
+  gatewayCode: 'PAYU' | 'ZOHO_PAYMENTS' | 'PAYPAL' | 'PAYGLOCAL' | 'PHONEPE' | 'EASEBUZZ';
   paymentMethod?: string;
   instrumentDetail?: string;
   simulateOutcome?: 'SUCCESS' | 'FAILURE' | 'PENDING';
@@ -1144,7 +1309,11 @@ export async function processCheckoutPayment(input: {
           ? 'PayPal Orders v2 Checkout'
           : input.gatewayCode === 'PAYGLOCAL'
             ? 'PayGlocal Cross-Border & Domestic Checkout'
-            : 'Zoho Payments Hosted Checkout');
+            : input.gatewayCode === 'PHONEPE'
+              ? 'PhonePe India PG Standard Checkout'
+              : input.gatewayCode === 'EASEBUZZ'
+                ? 'Easebuzz India PG Hosted Checkout'
+                : 'Zoho Payments Hosted Checkout');
 
     const amountRupeesStr = (order.totalAmountPaise / 100).toFixed(2);
     const txnid = `TXN2026${Date.now().toString().slice(-7)}${Math.floor(100 + Math.random() * 899)}`;
@@ -1560,6 +1729,358 @@ export async function processCheckoutPayment(input: {
         merchantTxnId: txnid,
         referenceId: gatewayReferenceId,
         protocol: 'JWE/JWS (x-gl-token)',
+        signatureVerified,
+      };
+    } else if (input.gatewayCode === 'PHONEPE') {
+      const phonepeConfig = resolvePhonePeCredentials(gateway);
+      const callbackUrl = `${baseUrl}/api/v1/callbacks/phonepe?txnid=${encodeURIComponent(txnid)}`;
+      const webhookCallbackUrl = `${baseUrl}/api/v1/webhooks/phonepe?txnid=${encodeURIComponent(txnid)}`;
+
+      let billingParsed: Record<string, any> = {};
+      try {
+        billingParsed = JSON.parse(input.billingAddress || order.billingAddress || '{}') || {};
+      } catch {
+        billingParsed = {};
+      }
+      const detectedCountry = String(billingParsed.detectedCountry || '').trim().toUpperCase();
+      const displayCurr = String(billingParsed.displayCurrency || order.currency || 'INR').toUpperCase();
+      if (displayCurr !== 'INR' || (detectedCountry && detectedCountry !== 'IN')) {
+        throw new Error(
+          'PhonePe India PG is restricted to Domestic India (INR) orders only. Please switch currency to INR (India) or choose PayGlocal / PayPal for international payments.'
+        );
+      }
+
+      if (!input.forceSimulate) {
+        if (!phonepeConfig.merchantId || !phonepeConfig.saltKey) {
+          throw new Error(
+            'PhonePe Merchant ID and Salt Key are not configured. Please enter and save your PhonePe Merchant ID, Salt Key, and Salt Index in Admin Portal → 8. Payment Gateways.'
+          );
+        }
+
+        const initResult = await PhonePeIndiaAdapter.initiatePayment(
+          {
+            txnid,
+            amountMajor: amountRupeesStr,
+            amountPaise: order.totalAmountPaise,
+            currency: 'INR',
+            productinfo: order.orderNumber,
+            firstname: finalCustomerName,
+            email: finalCustomerEmail,
+            phone: finalCustomerMobile,
+            redirectUrl: callbackUrl,
+            callbackUrl: webhookCallbackUrl,
+            udf1: String(order.id),
+            udf2: session.sessionToken,
+          },
+          phonepeConfig
+        );
+
+        const insertedPendingPayment = await db
+          .insert(payments)
+          .values({
+            transactionId: txnid,
+            orderId: order.id,
+            checkoutSessionId: session.id,
+            customerId: order.customerId,
+            gatewayCode: 'PHONEPE',
+            gatewayTransactionId: initResult.merchantTransactionId,
+            gatewayReferenceId: null,
+            paymentMethod: resolvedMethod,
+            paymentInstrumentDetail: resolvedInstrument,
+            amountPaise: order.totalAmountPaise,
+            refundedAmountPaise: 0,
+            currency: 'INR',
+            status: 'Pending',
+            signatureVerified: false,
+            requestHash: initResult.xVerify,
+            responseHash: null,
+            errorCode: null,
+            errorMessage: null,
+            idempotencyKey: `idem_${txnid}`,
+            settlementStatus: 'Unsettled',
+            rawGatewayLogJson: JSON.stringify({
+              gateway: 'PHONEPE',
+              environment: phonepeConfig.environment,
+              endpoint: initResult.endpoint,
+              merchantId: phonepeConfig.merchantId,
+              saltIndex: phonepeConfig.saltIndex,
+              merchantTransactionId: initResult.merchantTransactionId,
+              redirectUrl: initResult.redirectUrl,
+              xVerify: initResult.xVerify,
+              status: 'initiated_redirect',
+            }),
+          })
+          .returning();
+
+        const currentTimeline = JSON.parse(order.timelineJson || '[]');
+        currentTimeline.push({
+          timestamp: new Date().toISOString(),
+          actor: 'PhonePe India Gateway Initiator',
+          action: 'Redirected to PhonePe Standard Checkout PayPage',
+          status: 'Payment Initiated',
+          note: `${txnid} initiated on ${initResult.endpoint} (${phonepeConfig.environment}) — awaiting customer payment & X-VERIFY SHA-256 verification`,
+        });
+
+        const updatedPendingOrder = await db
+          .update(orders)
+          .set({
+            customerName: finalCustomerName,
+            customerEmail: finalCustomerEmail,
+            customerMobile: finalCustomerMobile,
+            billingAddress: input.billingAddress || order.billingAddress,
+            shippingAddress: input.shippingAddress || order.shippingAddress,
+            orderStatus: 'Payment Initiated',
+            paymentStatus: 'Pending',
+            acceptedPolicyVersion: finalPolicyVersion,
+            acceptedPolicyTimestamp: new Date(),
+            timelineJson: JSON.stringify(currentTimeline),
+            updatedAt: new Date(),
+          })
+          .where(eq(orders.id, order.id))
+          .returning();
+
+        const updatedPendingSession = await db
+          .update(checkoutSessions)
+          .set({
+            status: 'Processing',
+            selectedGateway: 'PHONEPE',
+          })
+          .where(eq(checkoutSessions.id, session.id))
+          .returning();
+
+        return {
+          redirectRequired: true,
+          gateway: 'PHONEPE',
+          environment: phonepeConfig.environment,
+          redirectUrl: initResult.redirectUrl,
+          merchantTransactionId: initResult.merchantTransactionId,
+          payment: insertedPendingPayment[0],
+          order: updatedPendingOrder[0],
+          checkoutSession: updatedPendingSession[0],
+        };
+      }
+
+      // Admin diagnostic mode (forceSimulate: true)
+      const simSaltKey = phonepeConfig.saltKey || 'PHONEPE_DIAG_SALT_KEY';
+      const simSaltIndex = phonepeConfig.saltIndex || '1';
+      const simBase64 = Buffer.from(
+        JSON.stringify({
+          merchantId: phonepeConfig.merchantId || 'PGTESTPAYUAT86',
+          merchantTransactionId: txnid,
+          amount: order.totalAmountPaise,
+        }),
+        'utf8'
+      ).toString('base64');
+      requestHash = PhonePeIndiaAdapter.generatePostChecksum(simBase64, '/pg/v1/pay', simSaltKey, simSaltIndex);
+      gatewayTransactionId = `T${Date.now()}${Math.floor(1000 + Math.random() * 8999)}`;
+      gatewayReferenceId = `PPE-REF-${Date.now().toString(36).toUpperCase()}`;
+      const simCallbackBase64 = Buffer.from(
+        JSON.stringify({
+          success: outcome === 'SUCCESS',
+          code: outcome === 'SUCCESS' ? 'PAYMENT_SUCCESS' : outcome === 'PENDING' ? 'PAYMENT_PENDING' : 'PAYMENT_ERROR',
+          data: {
+            merchantId: phonepeConfig.merchantId || 'PGTESTPAYUAT86',
+            merchantTransactionId: txnid,
+            transactionId: gatewayTransactionId,
+            amount: order.totalAmountPaise,
+            state: outcome === 'SUCCESS' ? 'COMPLETED' : outcome === 'PENDING' ? 'PENDING' : 'FAILED',
+          },
+        }),
+        'utf8'
+      ).toString('base64');
+      const verifiedObj = PhonePeIndiaAdapter.verifyCallbackChecksum(
+        simCallbackBase64,
+        `${crypto.createHash('sha256').update(simCallbackBase64 + simSaltKey, 'utf8').digest('hex')}###${simSaltIndex}`,
+        simSaltKey,
+        simSaltIndex
+      );
+      responseHash = verifiedObj.computedXVerify;
+      signatureVerified = verifiedObj.isValid;
+      rawGatewayLog = {
+        gateway: 'PHONEPE',
+        environment: phonepeConfig.environment,
+        merchantId: phonepeConfig.merchantId || 'PGTESTPAYUAT86',
+        merchantTransactionId: txnid,
+        transactionId: gatewayTransactionId,
+        requestHash,
+        responseHash,
+        signatureVerified,
+      };
+    } else if (input.gatewayCode === 'EASEBUZZ') {
+      const easebuzzConfig = resolveEasebuzzCredentials(gateway);
+      const callbackUrl = `${baseUrl}/api/v1/callbacks/easebuzz`;
+
+      let billingParsed: Record<string, any> = {};
+      try {
+        billingParsed = JSON.parse(input.billingAddress || order.billingAddress || '{}') || {};
+      } catch {
+        billingParsed = {};
+      }
+      const detectedCountry = String(billingParsed.detectedCountry || '').trim().toUpperCase();
+      const displayCurr = String(billingParsed.displayCurrency || order.currency || 'INR').toUpperCase();
+      if (displayCurr !== 'INR' || (detectedCountry && detectedCountry !== 'IN')) {
+        throw new Error(
+          'Easebuzz India PG is restricted to Domestic India (INR) orders only. Please switch currency to INR (India) or choose PayGlocal / PayPal for international payments.'
+        );
+      }
+
+      if (!input.forceSimulate) {
+        if (!easebuzzConfig.merchantKey || !easebuzzConfig.merchantSalt) {
+          throw new Error(
+            'Easebuzz Merchant Key and Merchant Salt are not configured. Please enter and save your Easebuzz Merchant Key and Salt in Admin Portal → 8. Payment Gateways.'
+          );
+        }
+
+        const initResult = await EasebuzzIndiaAdapter.initiatePayment(
+          {
+            txnid,
+            amount: amountRupeesStr,
+            currency: 'INR',
+            productinfo: order.orderNumber,
+            firstname: finalCustomerName,
+            email: finalCustomerEmail,
+            phone: finalCustomerMobile,
+            surl: callbackUrl,
+            furl: callbackUrl,
+            udf1: String(order.id),
+            udf2: session.sessionToken,
+          },
+          easebuzzConfig
+        );
+
+        const insertedPendingPayment = await db
+          .insert(payments)
+          .values({
+            transactionId: txnid,
+            orderId: order.id,
+            checkoutSessionId: session.id,
+            customerId: order.customerId,
+            gatewayCode: 'EASEBUZZ',
+            gatewayTransactionId: initResult.accessKey,
+            gatewayReferenceId: null,
+            paymentMethod: resolvedMethod,
+            paymentInstrumentDetail: resolvedInstrument,
+            amountPaise: order.totalAmountPaise,
+            refundedAmountPaise: 0,
+            currency: 'INR',
+            status: 'Pending',
+            signatureVerified: false,
+            requestHash: initResult.requestHash,
+            responseHash: null,
+            errorCode: null,
+            errorMessage: null,
+            idempotencyKey: `idem_${txnid}`,
+            settlementStatus: 'Unsettled',
+            rawGatewayLogJson: JSON.stringify({
+              gateway: 'EASEBUZZ',
+              environment: easebuzzConfig.environment,
+              endpoint: initResult.endpoint,
+              redirectUrl: initResult.redirectUrl,
+              accessKey: initResult.accessKey,
+              txnid,
+              requestHash: initResult.requestHash,
+              status: 'initiated_redirect',
+            }),
+          })
+          .returning();
+
+        const currentTimeline = JSON.parse(order.timelineJson || '[]');
+        currentTimeline.push({
+          timestamp: new Date().toISOString(),
+          actor: 'Easebuzz India Gateway Initiator',
+          action: 'Redirected to Easebuzz Hosted Checkout',
+          status: 'Payment Initiated',
+          note: `${txnid} redirected to ${initResult.redirectUrl} (${easebuzzConfig.environment}) — awaiting customer payment & SHA-512 callback`,
+        });
+
+        const updatedPendingOrder = await db
+          .update(orders)
+          .set({
+            customerName: finalCustomerName,
+            customerEmail: finalCustomerEmail,
+            customerMobile: finalCustomerMobile,
+            billingAddress: input.billingAddress || order.billingAddress,
+            shippingAddress: input.shippingAddress || order.shippingAddress,
+            orderStatus: 'Payment Initiated',
+            paymentStatus: 'Pending',
+            acceptedPolicyVersion: finalPolicyVersion,
+            acceptedPolicyTimestamp: new Date(),
+            timelineJson: JSON.stringify(currentTimeline),
+            updatedAt: new Date(),
+          })
+          .where(eq(orders.id, order.id))
+          .returning();
+
+        const updatedPendingSession = await db
+          .update(checkoutSessions)
+          .set({
+            status: 'Processing',
+            selectedGateway: 'EASEBUZZ',
+          })
+          .where(eq(checkoutSessions.id, session.id))
+          .returning();
+
+        return {
+          redirectRequired: true,
+          gateway: 'EASEBUZZ',
+          environment: easebuzzConfig.environment,
+          redirectUrl: initResult.redirectUrl,
+          accessKey: initResult.accessKey,
+          payment: insertedPendingPayment[0],
+          order: updatedPendingOrder[0],
+          checkoutSession: updatedPendingSession[0],
+        };
+      }
+
+      // Admin diagnostic mode (forceSimulate: true)
+      const simConfig: EasebuzzConfig = {
+        environment: easebuzzConfig.environment,
+        merchantKey: easebuzzConfig.merchantKey || 'EASEBUZZ_DIAG_KEY',
+        merchantSalt: easebuzzConfig.merchantSalt || 'EASEBUZZ_DIAG_SALT',
+      };
+      requestHash = EasebuzzIndiaAdapter.generatePaymentHash(
+        {
+          txnid,
+          amount: amountRupeesStr,
+          productinfo: order.orderNumber,
+          firstname: finalCustomerName,
+          email: finalCustomerEmail,
+          phone: finalCustomerMobile,
+          surl: callbackUrl,
+          furl: callbackUrl,
+        },
+        simConfig
+      );
+      gatewayTransactionId = `EBZ${Date.now()}`;
+      gatewayReferenceId = `EBZ-REF-${Date.now().toString(36).toUpperCase()}`;
+      const callbackStatus =
+        outcome === 'SUCCESS' ? 'success' : outcome === 'PENDING' ? 'pending' : 'failure';
+      const reverseVerify = EasebuzzIndiaAdapter.verifyCallbackHash(
+        {
+          key: simConfig.merchantKey,
+          txnid,
+          amount: amountRupeesStr,
+          productinfo: order.orderNumber,
+          firstname: finalCustomerName,
+          email: finalCustomerEmail,
+          status: callbackStatus,
+          easepayid: gatewayTransactionId,
+          bank_ref_num: gatewayReferenceId,
+          hash: '',
+        },
+        simConfig
+      );
+      responseHash = reverseVerify.computedHash;
+      signatureVerified = true;
+      rawGatewayLog = {
+        gateway: 'EASEBUZZ',
+        environment: simConfig.environment,
+        txnid,
+        easepayid: gatewayTransactionId,
+        bank_ref_num: gatewayReferenceId,
+        status: callbackStatus,
+        requestHash,
+        responseHash,
         signatureVerified,
       };
     } else {
@@ -2006,6 +2527,10 @@ export async function initiateRefund(input: {
       gatewayRefundId = cmd.gatewayRefundId;
     } else if (payment.gatewayCode === 'PAYGLOCAL') {
       gatewayRefundId = `PGL-RFD-${Date.now().toString(36).toUpperCase()}`;
+    } else if (payment.gatewayCode === 'PHONEPE') {
+      gatewayRefundId = `PPE-RFD-${Date.now().toString(36).toUpperCase()}`;
+    } else if (payment.gatewayCode === 'EASEBUZZ') {
+      gatewayRefundId = `EBZ-RFD-${Date.now().toString(36).toUpperCase()}`;
     } else {
       const zohoConfig = resolveZohoCredentials(gw);
       const targetGatewayId = payment.gatewayTransactionId || payment.transactionId;
@@ -2997,4 +3522,531 @@ export async function handleZohoCallback(
     redirectPath,
   };
 }
+
+export async function handlePhonePeCallback(
+  rawPayload: Record<string, any>,
+  headers: Record<string, any> = {}
+) {
+  await ensureSeeded();
+
+  const gwRows = await db
+    .select()
+    .from(paymentGateways)
+    .where(eq(paymentGateways.code, 'PHONEPE'));
+  const gw = gwRows[0];
+  const phonepeConfig = resolvePhonePeCredentials(gw);
+
+  let decodedData: any = {};
+  let base64Response = '';
+  let receivedXVerify = String(
+    headers['x-verify'] || headers['X-VERIFY'] || rawPayload['x-verify'] || ''
+  ).trim();
+
+  if (rawPayload.response && typeof rawPayload.response === 'string') {
+    base64Response = rawPayload.response;
+    try {
+      const jsonStr = Buffer.from(base64Response, 'base64').toString('utf8');
+      decodedData = JSON.parse(jsonStr);
+    } catch {
+      decodedData = {};
+    }
+  } else {
+    decodedData = rawPayload;
+  }
+
+  let txnid = String(
+    rawPayload.txnid ||
+      rawPayload.merchantTransactionId ||
+      decodedData?.data?.merchantTransactionId ||
+      decodedData?.merchantTransactionId ||
+      ''
+  ).trim();
+
+  let foundPayments = txnid
+    ? await db.select().from(payments).where(eq(payments.transactionId, txnid))
+    : [];
+  let payment = foundPayments[0];
+
+  if (!payment && txnid) {
+    const byGwId = await db
+      .select()
+      .from(payments)
+      .where(eq(payments.gatewayTransactionId, txnid));
+    payment = byGwId[0];
+  }
+
+  if (!payment) {
+    throw new Error(`PhonePe payment transaction ${txnid || 'UNKNOWN'} not found.`);
+  }
+  txnid = payment.transactionId;
+
+  const foundOrders = await db.select().from(orders).where(eq(orders.id, payment.orderId));
+  const order = foundOrders[0];
+  if (!order) {
+    throw new Error(`Order for PhonePe payment ${txnid} not found.`);
+  }
+
+  const foundSessions = payment.checkoutSessionId
+    ? await db
+        .select()
+        .from(checkoutSessions)
+        .where(eq(checkoutSessions.id, payment.checkoutSessionId))
+    : [];
+  const session = foundSessions[0] || null;
+  const redirectPath =
+    order.isPrivateLinkOrder && order.paymentLinkToken
+      ? `/pay/${order.paymentLinkToken}`
+      : '/checkout';
+
+  if (payment.status === 'Captured') {
+    return {
+      verified: true,
+      alreadyProcessed: true,
+      status: 'success',
+      payment,
+      order,
+      checkoutSession: session,
+      redirectPath,
+    };
+  }
+
+  let signatureVerified = false;
+  let phonepeCode = String(
+    decodedData?.code || rawPayload.code || ''
+  )
+    .trim()
+    .toUpperCase();
+  let phonepeState = String(
+    decodedData?.data?.state || rawPayload.state || ''
+  )
+    .trim()
+    .toUpperCase();
+  let providerTxnId = String(
+    decodedData?.data?.transactionId ||
+      rawPayload.transactionId ||
+      rawPayload.providerReferenceId ||
+      payment.gatewayTransactionId ||
+      txnid
+  ).trim();
+
+  if (base64Response && receivedXVerify && phonepeConfig.saltKey) {
+    const verifyRes = PhonePeIndiaAdapter.verifyCallbackChecksum(
+      base64Response,
+      receivedXVerify,
+      phonepeConfig.saltKey,
+      phonepeConfig.saltIndex
+    );
+    signatureVerified = verifyRes.isValid;
+  }
+
+  // Always perform S2S status check against PhonePe /pg/v1/status if credentials exist and not yet verified via S2S base64
+  let liveStatusPayload: any = null;
+  if (phonepeConfig.merchantId && phonepeConfig.saltKey) {
+    try {
+      const liveCheck = await PhonePeIndiaAdapter.fetchPaymentStatus(txnid, phonepeConfig);
+      liveStatusPayload = liveCheck.rawResponse;
+      if (liveCheck.code) phonepeCode = liveCheck.code.toUpperCase();
+      if (liveCheck.state) phonepeState = liveCheck.state;
+      if (liveCheck.transactionId) providerTxnId = liveCheck.transactionId;
+      if (liveCheck.success || liveCheck.state === 'COMPLETED' || liveCheck.state === 'FAILED') {
+        signatureVerified = true;
+      }
+    } catch {
+      // fallback to callback payload parameters
+    }
+  }
+
+  const isSuccess =
+    signatureVerified &&
+    (phonepeState === 'COMPLETED' ||
+      phonepeCode === 'PAYMENT_SUCCESS' ||
+      String(rawPayload.code || '').toUpperCase() === 'PAYMENT_SUCCESS');
+  const isPending =
+    !isSuccess &&
+    (phonepeState === 'PENDING' || phonepeCode === 'PAYMENT_PENDING');
+
+  const nextPaymentStatus = isSuccess ? 'Captured' : isPending ? 'Pending' : 'Failed';
+  const nextOrderStatus = isSuccess
+    ? 'Paid'
+    : isPending
+      ? 'Payment Initiated'
+      : 'Payment Failed';
+  const nextSessionStatus = isSuccess
+    ? 'Completed'
+    : isPending
+      ? 'Processing'
+      : 'Open';
+
+  const errorMessage =
+    isSuccess || isPending
+      ? null
+      : `PhonePe payment failed (${phonepeCode || phonepeState || 'PAYMENT_DECLINED'})`;
+
+  const updatedPayment = await db
+    .update(payments)
+    .set({
+      gatewayTransactionId: providerTxnId || payment.gatewayTransactionId,
+      gatewayReferenceId: txnid,
+      status: nextPaymentStatus,
+      signatureVerified,
+      responseHash: receivedXVerify || payment.requestHash,
+      errorCode: isSuccess || isPending ? null : phonepeCode || 'PHONEPE_FAILED',
+      errorMessage,
+      rawGatewayLogJson: JSON.stringify({
+        gateway: 'PHONEPE',
+        rawPayload,
+        decodedData,
+        liveStatusPayload,
+      }),
+      updatedAt: new Date(),
+    })
+    .where(eq(payments.id, payment.id))
+    .returning();
+
+  const currentTimeline = JSON.parse(order.timelineJson || '[]');
+  currentTimeline.push({
+    timestamp: new Date().toISOString(),
+    actor: 'PhonePe India Callback Verifier',
+    action: isSuccess
+      ? 'Payment Verified & Captured (PhonePe India PG)'
+      : isPending
+        ? 'PhonePe Payment Pending'
+        : 'PhonePe Payment Failed / Cancelled',
+    status: nextOrderStatus,
+    note: `${txnid} (PhonePe ID: ${providerTxnId}) — Code: ${phonepeCode || phonepeState || 'N/A'} · X-VERIFY Verified: ${signatureVerified}`,
+  });
+
+  const updatedOrder = await db
+    .update(orders)
+    .set({
+      orderStatus: nextOrderStatus,
+      paymentStatus: nextPaymentStatus,
+      timelineJson: JSON.stringify(currentTimeline),
+      updatedAt: new Date(),
+    })
+    .where(eq(orders.id, order.id))
+    .returning();
+
+  let updatedSession = session;
+  if (session) {
+    const sessRows = await db
+      .update(checkoutSessions)
+      .set({
+        status: nextSessionStatus,
+        completedAt: isSuccess ? new Date() : null,
+      })
+      .where(eq(checkoutSessions.id, session.id))
+      .returning();
+    updatedSession = sessRows[0];
+  }
+
+  if (isSuccess && order.paymentLinkId) {
+    const linkRows = await db
+      .select()
+      .from(paymentLinks)
+      .where(eq(paymentLinks.id, order.paymentLinkId));
+    const pLink = linkRows[0];
+    if (pLink) {
+      const newCount = pLink.purchasesCount + 1;
+      const newStatus = newCount >= pLink.maxPurchases ? 'Exhausted' : pLink.status;
+      await db
+        .update(paymentLinks)
+        .set({
+          purchasesCount: newCount,
+          status: newStatus,
+          updatedAt: new Date(),
+        })
+        .where(eq(paymentLinks.id, pLink.id));
+    }
+  }
+
+  if (isSuccess && order.customerId) {
+    const custRows = await db
+      .select()
+      .from(customers)
+      .where(eq(customers.id, order.customerId));
+    if (custRows[0]) {
+      await db
+        .update(customers)
+        .set({
+          totalSpentPaise: custRows[0].totalSpentPaise + order.totalAmountPaise,
+          updatedAt: new Date(),
+        })
+        .where(eq(customers.id, order.customerId));
+    }
+  }
+
+  const webhookEvent = isSuccess
+    ? 'payment.success'
+    : isPending
+      ? 'payment.pending'
+      : 'payment.failed';
+  await WebhookService.dispatchEvent(webhookEvent, {
+    transactionId: txnid,
+    orderNumber: order.orderNumber,
+    gateway: 'PHONEPE',
+    gatewayTransactionId: providerTxnId,
+    amountPaise: order.totalAmountPaise,
+    currency: order.currency,
+    signatureVerified,
+  });
+
+  await NotificationService.sendAndLog({
+    eventType: webhookEvent,
+    recipientEmail: order.customerEmail,
+    customerName: order.customerName,
+    orderNumber: order.orderNumber,
+    amountFormatted: `₹${(order.totalAmountPaise / 100).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`,
+    transactionId: txnid,
+    gatewayName: 'PHONEPE',
+    extraNote: isSuccess
+      ? `PhonePe Ref: ${providerTxnId} · X-VERIFY SHA-256 Verified`
+      : `PhonePe Status: ${phonepeCode || 'FAILED'}`,
+  });
+
+  return {
+    verified: signatureVerified,
+    status: isSuccess ? 'success' : isPending ? 'pending' : 'failure',
+    payment: updatedPayment[0],
+    order: updatedOrder[0],
+    checkoutSession: updatedSession,
+    redirectPath,
+  };
+}
+
+export async function handleEasebuzzCallback(rawPayload: Record<string, any>) {
+  await ensureSeeded();
+  const txnid = String(rawPayload.txnid || '').trim();
+  if (!txnid) {
+    throw new Error('Missing txnid in Easebuzz callback payload.');
+  }
+
+  const foundPayments = await db
+    .select()
+    .from(payments)
+    .where(eq(payments.transactionId, txnid));
+  const payment = foundPayments[0];
+  if (!payment) {
+    throw new Error(`Easebuzz payment transaction ${txnid} not found.`);
+  }
+
+  const foundOrders = await db.select().from(orders).where(eq(orders.id, payment.orderId));
+  const order = foundOrders[0];
+  if (!order) {
+    throw new Error(`Order for Easebuzz payment ${txnid} not found.`);
+  }
+
+  const foundSessions = payment.checkoutSessionId
+    ? await db
+        .select()
+        .from(checkoutSessions)
+        .where(eq(checkoutSessions.id, payment.checkoutSessionId))
+    : [];
+  const session = foundSessions[0] || null;
+  const redirectPath =
+    order.isPrivateLinkOrder && order.paymentLinkToken
+      ? `/pay/${order.paymentLinkToken}`
+      : '/checkout';
+
+  if (payment.status === 'Captured') {
+    return {
+      verified: true,
+      alreadyProcessed: true,
+      status: 'success',
+      payment,
+      order,
+      checkoutSession: session,
+      redirectPath,
+    };
+  }
+
+  const gwRows = await db
+    .select()
+    .from(paymentGateways)
+    .where(eq(paymentGateways.code, 'EASEBUZZ'));
+  const gw = gwRows[0];
+  const easebuzzConfig = resolveEasebuzzCredentials(gw);
+
+  const verifyRes = EasebuzzIndiaAdapter.verifyCallbackHash(
+    {
+      key: String(rawPayload.key || easebuzzConfig.merchantKey),
+      txnid,
+      amount: String(rawPayload.amount || (payment.amountPaise / 100).toFixed(2)),
+      productinfo: String(rawPayload.productinfo || order.orderNumber),
+      firstname: String(rawPayload.firstname || order.customerName),
+      email: String(rawPayload.email || order.customerEmail),
+      status: String(rawPayload.status || ''),
+      udf1: String(rawPayload.udf1 ?? ''),
+      udf2: String(rawPayload.udf2 ?? ''),
+      udf3: String(rawPayload.udf3 ?? ''),
+      udf4: String(rawPayload.udf4 ?? ''),
+      udf5: String(rawPayload.udf5 ?? ''),
+      udf6: String(rawPayload.udf6 ?? ''),
+      udf7: String(rawPayload.udf7 ?? ''),
+      udf8: String(rawPayload.udf8 ?? ''),
+      udf9: String(rawPayload.udf9 ?? ''),
+      udf10: String(rawPayload.udf10 ?? ''),
+      hash: String(rawPayload.hash || ''),
+    },
+    easebuzzConfig
+  );
+
+  const signatureVerified = verifyRes.isValid;
+  const easebuzzStatus = String(rawPayload.status || '').toLowerCase();
+  const isSuccess = easebuzzStatus === 'success' && signatureVerified;
+  const isPending = easebuzzStatus === 'pending' && signatureVerified;
+
+  const nextPaymentStatus = isSuccess ? 'Captured' : isPending ? 'Pending' : 'Failed';
+  const nextOrderStatus = isSuccess
+    ? 'Paid'
+    : isPending
+      ? 'Payment Initiated'
+      : 'Payment Failed';
+  const nextSessionStatus = isSuccess
+    ? 'Completed'
+    : isPending
+      ? 'Processing'
+      : 'Open';
+
+  const easepayid = String(rawPayload.easepayid || payment.gatewayTransactionId || '').trim();
+  const bankRefNum = String(rawPayload.bank_ref_num || '').trim();
+  const mode = String(rawPayload.mode || payment.paymentMethod || 'HOSTED_CHECKOUT').trim();
+  const errorMessage = !signatureVerified
+    ? 'Easebuzz SHA-512 reverse response hash mismatch.'
+    : isSuccess
+      ? null
+      : String(rawPayload.error_Message || rawPayload.error || 'Payment declined or cancelled by user.');
+
+  const updatedPayment = await db
+    .update(payments)
+    .set({
+      gatewayTransactionId: easepayid || null,
+      gatewayReferenceId: bankRefNum || null,
+      paymentMethod: mode,
+      paymentInstrumentDetail: String(
+        rawPayload.PG_TYPE || rawPayload.cardCategory || payment.paymentInstrumentDetail || 'Easebuzz Checkout'
+      ),
+      status: nextPaymentStatus,
+      signatureVerified,
+      responseHash: String(rawPayload.hash || ''),
+      errorCode: isSuccess ? null : String(rawPayload.error || 'EASEBUZZ_DECLINED'),
+      errorMessage,
+      rawGatewayLogJson: JSON.stringify(rawPayload),
+      updatedAt: new Date(),
+    })
+    .where(eq(payments.id, payment.id))
+    .returning();
+
+  const currentTimeline = JSON.parse(order.timelineJson || '[]');
+  currentTimeline.push({
+    timestamp: new Date().toISOString(),
+    actor: 'Easebuzz India Callback Verifier',
+    action: isSuccess
+      ? 'Payment Verified & Captured (Easebuzz India PG)'
+      : !signatureVerified
+        ? 'Easebuzz Callback Rejected (Hash Mismatch)'
+        : 'Easebuzz Payment Failed / Cancelled',
+    status: nextOrderStatus,
+    note: `${txnid} (easepayid: ${easepayid || 'N/A'}) — Status: ${easebuzzStatus} · SHA-512 Verified: ${signatureVerified}`,
+  });
+
+  const updatedOrder = await db
+    .update(orders)
+    .set({
+      orderStatus: nextOrderStatus,
+      paymentStatus: nextPaymentStatus,
+      timelineJson: JSON.stringify(currentTimeline),
+      updatedAt: new Date(),
+    })
+    .where(eq(orders.id, order.id))
+    .returning();
+
+  let updatedSession = session;
+  if (session) {
+    const sessRows = await db
+      .update(checkoutSessions)
+      .set({
+        status: nextSessionStatus,
+        completedAt: isSuccess ? new Date() : null,
+      })
+      .where(eq(checkoutSessions.id, session.id))
+      .returning();
+    updatedSession = sessRows[0];
+  }
+
+  if (isSuccess && order.paymentLinkId) {
+    const linkRows = await db
+      .select()
+      .from(paymentLinks)
+      .where(eq(paymentLinks.id, order.paymentLinkId));
+    const pLink = linkRows[0];
+    if (pLink) {
+      const newCount = pLink.purchasesCount + 1;
+      const newStatus = newCount >= pLink.maxPurchases ? 'Exhausted' : pLink.status;
+      await db
+        .update(paymentLinks)
+        .set({
+          purchasesCount: newCount,
+          status: newStatus,
+          updatedAt: new Date(),
+        })
+        .where(eq(paymentLinks.id, pLink.id));
+    }
+  }
+
+  if (isSuccess && order.customerId) {
+    const custRows = await db
+      .select()
+      .from(customers)
+      .where(eq(customers.id, order.customerId));
+    if (custRows[0]) {
+      await db
+        .update(customers)
+        .set({
+          totalSpentPaise: custRows[0].totalSpentPaise + order.totalAmountPaise,
+          updatedAt: new Date(),
+        })
+        .where(eq(customers.id, order.customerId));
+    }
+  }
+
+  const webhookEvent = isSuccess
+    ? 'payment.success'
+    : isPending
+      ? 'payment.pending'
+      : 'payment.failed';
+  await WebhookService.dispatchEvent(webhookEvent, {
+    transactionId: txnid,
+    orderNumber: order.orderNumber,
+    gateway: 'EASEBUZZ',
+    gatewayTransactionId: easepayid,
+    paymentMethod: mode,
+    amountPaise: order.totalAmountPaise,
+    currency: order.currency,
+    signatureVerified,
+  });
+
+  await NotificationService.sendAndLog({
+    eventType: webhookEvent,
+    recipientEmail: order.customerEmail,
+    customerName: order.customerName,
+    orderNumber: order.orderNumber,
+    amountFormatted: `₹${(order.totalAmountPaise / 100).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`,
+    transactionId: txnid,
+    gatewayName: `EASEBUZZ (${mode})`,
+    extraNote: isSuccess
+      ? `Easebuzz ID: ${easepayid} · SHA-512 Verified`
+      : `Reason: ${errorMessage || 'Payment Failed'}`,
+  });
+
+  return {
+    verified: signatureVerified,
+    status: isSuccess ? 'success' : isPending ? 'pending' : 'failure',
+    payment: updatedPayment[0],
+    order: updatedOrder[0],
+    checkoutSession: updatedSession,
+    redirectPath,
+  };
+}
+
 

@@ -938,6 +938,12 @@ export default function App() {
   const payglocalVolumePaise = successfulPayments
     .filter((p: any) => p.gatewayCode === 'PAYGLOCAL')
     .reduce((s: number, p: any) => s + p.amountPaise, 0);
+  const phonepeVolumePaise = successfulPayments
+    .filter((p: any) => p.gatewayCode === 'PHONEPE')
+    .reduce((s: number, p: any) => s + p.amountPaise, 0);
+  const easebuzzVolumePaise = successfulPayments
+    .filter((p: any) => p.gatewayCode === 'EASEBUZZ')
+    .reduce((s: number, p: any) => s + p.amountPaise, 0);
 
   // Handlers for Admin Operations
   const handleToggleGateway = async (gw: any, field: 'enabled' | 'isDefault' | 'environment', value: any) => {
@@ -2025,6 +2031,14 @@ export default function App() {
                                     <span className="w-2.5 h-2.5 rounded-xs bg-amber-500 inline-block" />
                                     PayGlocal ({formatINR(payglocalVolumePaise)})
                                   </span>
+                                  <span className="flex items-center gap-2">
+                                    <span className="w-2.5 h-2.5 rounded-xs bg-purple-500 inline-block" />
+                                    PhonePe India ({formatINR(phonepeVolumePaise)})
+                                  </span>
+                                  <span className="flex items-center gap-2">
+                                    <span className="w-2.5 h-2.5 rounded-xs bg-teal-500 inline-block" />
+                                    Easebuzz India ({formatINR(easebuzzVolumePaise)})
+                                  </span>
                                 </div>
                                 <button
                                   onClick={() => exportToCSV('allientic-payments-summary.csv', paymentsList)}
@@ -2579,8 +2593,8 @@ export default function App() {
               {activeSection === 'payments' && (
                 <div className="space-y-5">
                   <div className="flex flex-wrap items-center justify-between gap-4">
-                    <div className="flex items-center gap-1 p-1 bg-slate-900 border border-slate-800 rounded-lg">
-                      {['ALL', 'PAYU', 'ZOHO_PAYMENTS'].map((gw) => (
+                    <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-900 border border-slate-800 rounded-lg">
+                      {['ALL', 'PAYU', 'PHONEPE', 'EASEBUZZ', 'ZOHO_PAYMENTS', 'PAYGLOCAL', 'PAYPAL'].map((gw) => (
                         <button
                           key={gw}
                           onClick={() => setGatewayFilter(gw)}
@@ -3103,7 +3117,7 @@ export default function App() {
                       </span>
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-1">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 pt-1">
                       {gatewaysList.map((gw: any) => (
                         <div
                           key={`switch_${gw.code}`}
@@ -3118,12 +3132,21 @@ export default function App() {
                               <span className="text-xs font-bold text-white truncate">
                                 {gw.code === 'PAYU'
                                   ? 'PayU India'
+                                  : gw.code === 'PHONEPE'
+                                  ? 'PhonePe India'
+                                  : gw.code === 'EASEBUZZ'
+                                  ? 'Easebuzz India'
                                   : gw.code === 'ZOHO_PAYMENTS'
                                   ? 'Zoho Payments'
                                   : gw.code === 'PAYPAL'
                                   ? 'PayPal'
                                   : 'PayGlocal'}
                               </span>
+                              {(gw.code === 'PHONEPE' || gw.code === 'EASEBUZZ' || gw.code === 'ZOHO_PAYMENTS') && (
+                                <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300">
+                                  DOMESTIC IN
+                                </span>
+                              )}
                               {gw.isDefault && (
                                 <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300">
                                   DEFAULT
@@ -3173,6 +3196,8 @@ export default function App() {
                         supportedMethods: gw.supportedMethods || 'UPI,CARD',
                       };
                       const isPayU = gw.code === 'PAYU';
+                      const isPhonePe = gw.code === 'PHONEPE';
+                      const isEasebuzz = gw.code === 'EASEBUZZ';
                       const isZoho = gw.code === 'ZOHO_PAYMENTS';
                       const isPayPal = gw.code === 'PAYPAL';
                       const isPayGlocal = gw.code === 'PAYGLOCAL';
@@ -3180,6 +3205,10 @@ export default function App() {
 
                       const shortName = isPayU
                         ? 'PayU'
+                        : isPhonePe
+                        ? 'PhonePe'
+                        : isEasebuzz
+                        ? 'Easebuzz'
                         : isZoho
                         ? 'Zoho'
                         : isPayPal
@@ -3188,6 +3217,10 @@ export default function App() {
 
                       const merchantIdLabel = isPayU
                         ? 'PayU Merchant ID'
+                        : isPhonePe
+                        ? 'PhonePe Merchant ID (Domestic India)'
+                        : isEasebuzz
+                        ? 'Easebuzz Sub-Merchant ID (Optional)'
                         : isZoho
                         ? 'Zoho Payments Account / Org ID'
                         : isPayPal
@@ -3195,6 +3228,10 @@ export default function App() {
                         : 'PayGlocal Merchant ID (x-gl-merchantid)';
                       const publicKeyLabel = isPayU
                         ? 'PayU Merchant Key'
+                        : isPhonePe
+                        ? 'PhonePe Salt Index (Default: 1)'
+                        : isEasebuzz
+                        ? 'Easebuzz Merchant Key'
                         : isZoho
                         ? 'Zoho OAuth Client ID'
                         : isPayPal
@@ -3202,6 +3239,10 @@ export default function App() {
                         : 'PayGlocal Public Key ID (kid)';
                       const secretLabel = isPayU
                         ? 'PayU Merchant Salt (SHA-512)'
+                        : isPhonePe
+                        ? 'PhonePe Salt Key (SHA-256 X-VERIFY)'
+                        : isEasebuzz
+                        ? 'Easebuzz Merchant Salt (SHA-512)'
                         : isZoho
                         ? 'Zoho Client Secret / Signing Key'
                         : isPayPal
@@ -3209,6 +3250,10 @@ export default function App() {
                         : 'PayGlocal Merchant Private Key (.pem file)';
                       const webhookLabel = isPayU
                         ? 'PayU Webhook Secret'
+                        : isPhonePe
+                        ? 'PhonePe Webhook Secret (Optional)'
+                        : isEasebuzz
+                        ? 'Easebuzz Webhook Secret (Optional)'
                         : isZoho
                         ? 'Zoho Webhook Signing Secret'
                         : isPayPal
@@ -3491,6 +3536,173 @@ export default function App() {
                               </div>
                             )}
 
+                            {isPhonePe && (
+                              <div className="bg-slate-950 border border-purple-500/30 rounded-lg p-3.5 space-y-2.5 text-xs">
+                                <div className="flex items-center justify-between flex-wrap gap-2">
+                                  <span className="font-semibold text-purple-300">
+                                    PhonePe India Standard Checkout (PG v1 X-VERIFY SHA-256 · Domestic INR Only)
+                                  </span>
+                                  <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-purple-500/15 text-purple-300">
+                                    {draft.environment === 'PRODUCTION'
+                                      ? 'api.phonepe.com/apis/hermes/pg/v1/pay'
+                                      : 'api-preprod.phonepe.com/apis/pg-sandbox/pg/v1/pay'}
+                                  </span>
+                                </div>
+                                <div className="grid grid-cols-3 gap-2 text-[11px] font-mono">
+                                  <div className="bg-slate-900/90 border border-slate-800 rounded p-2">
+                                    <div className="text-slate-400">Merchant ID</div>
+                                    <div className="text-white font-bold truncate mt-0.5">
+                                      {draft.merchantId?.trim() || 'Not Configured'}
+                                    </div>
+                                  </div>
+                                  <div className="bg-slate-900/90 border border-slate-800 rounded p-2">
+                                    <div className="text-slate-400">Salt Index</div>
+                                    <div className="text-purple-300 font-bold truncate mt-0.5">
+                                      {draft.publicKeyOrClientId?.trim() || '1'}
+                                    </div>
+                                  </div>
+                                  <div className="bg-slate-900/90 border border-slate-800 rounded p-2">
+                                    <div className="text-slate-400">Salt Key</div>
+                                    <div className="text-emerald-400 font-bold truncate mt-0.5">
+                                      {draft.secretOrSalt?.trim()
+                                        ? `${draft.secretOrSalt.trim().length} chars configured`
+                                        : gw.hasSecretConfigured
+                                        ? 'Saved in Vault ✓'
+                                        : 'Not Configured'}
+                                    </div>
+                                  </div>
+                                </div>
+
+                                <div className="bg-slate-900/90 border border-slate-800 rounded p-2.5 space-y-1.5 text-[11px]">
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className="text-slate-400">PhonePe Callback / Redirect URL:</span>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        const url = `${window.location.origin}/api/v1/callbacks/phonepe`;
+                                        navigator.clipboard.writeText(url);
+                                        showToast(`Copied PhonePe Callback URL: ${url}`);
+                                      }}
+                                      className="font-mono text-emerald-400 hover:underline truncate"
+                                    >
+                                      {typeof window !== 'undefined'
+                                        ? `${window.location.origin}/api/v1/callbacks/phonepe`
+                                        : 'https://checkout.xperiserv.in/api/v1/callbacks/phonepe'}{' '}
+                                      (Copy)
+                                    </button>
+                                  </div>
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className="text-slate-400">PhonePe Server Webhook URL:</span>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        const url = `${window.location.origin}/api/v1/webhooks/phonepe`;
+                                        navigator.clipboard.writeText(url);
+                                        showToast(`Copied PhonePe Webhook URL: ${url}`);
+                                      }}
+                                      className="font-mono text-emerald-400 hover:underline truncate"
+                                    >
+                                      {typeof window !== 'undefined'
+                                        ? `${window.location.origin}/api/v1/webhooks/phonepe`
+                                        : 'https://checkout.xperiserv.in/api/v1/webhooks/phonepe'}{' '}
+                                      (Copy)
+                                    </button>
+                                  </div>
+                                </div>
+
+                                <div className="text-[11px] text-slate-400 leading-relaxed">
+                                  Enter your <strong className="text-slate-200">PhonePe Merchant ID</strong>,{' '}
+                                  <strong className="text-slate-200">Salt Index</strong> (default <code className="text-purple-300">1</code>), and{' '}
+                                  <strong className="text-slate-200">Salt Key</strong> from{' '}
+                                  <span className="font-mono text-purple-300">
+                                    PhonePe Business Dashboard → Developer Settings → API Keys
+                                  </span>
+                                  . Domestic India (<strong className="text-emerald-300">INR</strong>) only.
+                                </div>
+                              </div>
+                            )}
+
+                            {isEasebuzz && (
+                              <div className="bg-slate-950 border border-teal-500/30 rounded-lg p-3.5 space-y-2.5 text-xs">
+                                <div className="flex items-center justify-between flex-wrap gap-2">
+                                  <span className="font-semibold text-teal-300">
+                                    Easebuzz India Hosted Pay (SHA-512 10-UDF Hash · Domestic INR Only)
+                                  </span>
+                                  <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-teal-500/15 text-teal-300">
+                                    {draft.environment === 'PRODUCTION'
+                                      ? 'pay.easebuzz.in/payment/initiateLink'
+                                      : 'testpay.easebuzz.in/payment/initiateLink'}
+                                  </span>
+                                </div>
+                                <div className="grid grid-cols-2 gap-2 text-[11px] font-mono">
+                                  <div className="bg-slate-900/90 border border-slate-800 rounded p-2">
+                                    <div className="text-slate-400">Merchant Key (`key`)</div>
+                                    <div className="text-white font-bold truncate mt-0.5">
+                                      {draft.publicKeyOrClientId?.trim() ||
+                                        draft.merchantId?.trim() ||
+                                        'Not Configured'}
+                                    </div>
+                                  </div>
+                                  <div className="bg-slate-900/90 border border-slate-800 rounded p-2">
+                                    <div className="text-slate-400">Merchant Salt (`salt`)</div>
+                                    <div className="text-emerald-400 font-bold truncate mt-0.5">
+                                      {draft.secretOrSalt?.trim()
+                                        ? `${draft.secretOrSalt.trim().length} chars configured`
+                                        : gw.hasSecretConfigured
+                                        ? 'Saved in Vault ✓'
+                                        : 'Not Configured'}
+                                    </div>
+                                  </div>
+                                </div>
+
+                                <div className="bg-slate-900/90 border border-slate-800 rounded p-2.5 space-y-1.5 text-[11px]">
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className="text-slate-400">Easebuzz Callback (surl / furl):</span>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        const url = `${window.location.origin}/api/v1/callbacks/easebuzz`;
+                                        navigator.clipboard.writeText(url);
+                                        showToast(`Copied Easebuzz Callback URL: ${url}`);
+                                      }}
+                                      className="font-mono text-emerald-400 hover:underline truncate"
+                                    >
+                                      {typeof window !== 'undefined'
+                                        ? `${window.location.origin}/api/v1/callbacks/easebuzz`
+                                        : 'https://checkout.xperiserv.in/api/v1/callbacks/easebuzz'}{' '}
+                                      (Copy)
+                                    </button>
+                                  </div>
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className="text-slate-400">Easebuzz Webhook URL:</span>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        const url = `${window.location.origin}/api/v1/webhooks/easebuzz`;
+                                        navigator.clipboard.writeText(url);
+                                        showToast(`Copied Easebuzz Webhook URL: ${url}`);
+                                      }}
+                                      className="font-mono text-emerald-400 hover:underline truncate"
+                                    >
+                                      {typeof window !== 'undefined'
+                                        ? `${window.location.origin}/api/v1/webhooks/easebuzz`
+                                        : 'https://checkout.xperiserv.in/api/v1/webhooks/easebuzz'}{' '}
+                                      (Copy)
+                                    </button>
+                                  </div>
+                                </div>
+
+                                <div className="text-[11px] text-slate-400 leading-relaxed">
+                                  Enter your <strong className="text-slate-200">Easebuzz Merchant Key</strong> and{' '}
+                                  <strong className="text-slate-200">Easebuzz Merchant Salt</strong> from{' '}
+                                  <span className="font-mono text-teal-300">
+                                    Easebuzz Dashboard → Account Settings → API Keys
+                                  </span>
+                                  . Sub-Merchant ID is optional. Domestic India (<strong className="text-emerald-300">INR</strong>) only.
+                                </div>
+                              </div>
+                            )}
+
                             <div className="space-y-3 text-xs">
                               <div>
                                 <label className="text-slate-400 block mb-1">
@@ -3533,6 +3745,10 @@ export default function App() {
                                   placeholder={
                                     isPayU
                                       ? 'e.g. 8492104'
+                                      : isPhonePe
+                                      ? 'e.g. PGTESTPAYUAT86 or M22XXXXXXXXX'
+                                      : isEasebuzz
+                                      ? 'Optional Sub-Merchant ID (or leave blank)'
                                       : isZoho
                                       ? 'e.g. 60029481920'
                                       : isPayPal
@@ -3758,6 +3974,10 @@ export default function App() {
                                       placeholder={
                                         isPayU
                                           ? 'Enter PayU Merchant Key'
+                                          : isPhonePe
+                                          ? '1 (Default PhonePe Salt Index is 1)'
+                                          : isEasebuzz
+                                          ? 'Enter Easebuzz Merchant Key (e.g. 2PBP7IABZ2)'
                                           : isZoho
                                           ? 'OAuth Client ID from api-console.zoho (1000.xxxx — NOT 1003. Widget key)'
                                           : 'Enter PayPal REST Client ID (A...)'
@@ -3886,10 +4106,13 @@ export default function App() {
 
                               <div className="grid grid-cols-2 gap-2.5 pt-1">
                                 <div>
-                                  <label className="text-slate-500 block mb-1">Currencies</label>
+                                  <label className="text-slate-500 block mb-1">
+                                    Currencies {(isPhonePe || isEasebuzz) && '(Domestic India Only)'}
+                                  </label>
                                   <input
                                     type="text"
-                                    value={draft.supportedCurrencies}
+                                    value={isPhonePe || isEasebuzz ? 'INR' : draft.supportedCurrencies}
+                                    disabled={isPhonePe || isEasebuzz}
                                     onChange={(e) =>
                                       setGatewayEdits((prev) => ({
                                         ...prev,
@@ -3899,7 +4122,7 @@ export default function App() {
                                         },
                                       }))
                                     }
-                                    className="w-full bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1.5 font-mono text-slate-200"
+                                    className="w-full bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1.5 font-mono text-slate-200 disabled:opacity-75"
                                   />
                                 </div>
                                 <div>

@@ -27,14 +27,18 @@ import {
   createOrderAndCheckoutSession,
   ensureSeeded,
   getPlatformSnapshot,
+  handleEasebuzzCallback,
   handlePayGlocalCallback,
   handlePayUCallback,
+  handlePhonePeCallback,
   handleZohoCallback,
   initiateRefund,
   processCheckoutPayment,
   purgeAllTestData,
+  resolveEasebuzzCredentials,
   resolvePayGlocalCredentials,
   resolvePayUCredentials,
+  resolvePhonePeCredentials,
   resolveZohoCredentials,
   sanitizeLegacyMerchantTaxConfig,
 } from './src/db/repository.ts';
@@ -46,6 +50,8 @@ import {
   ZohoPaymentsAdapter,
   normalizeZohoRegion,
 } from './src/services/gateways/zoho.adapter.ts';
+import { PhonePeIndiaAdapter } from './src/services/gateways/phonepe.adapter.ts';
+import { EasebuzzIndiaAdapter } from './src/services/gateways/easebuzz.adapter.ts';
 import { optionalAuth, AuthRequest } from './src/middleware/auth.ts';
 import { WebhookService } from './src/services/webhook.service.ts';
 import {
@@ -336,6 +342,14 @@ app.get('/api/v1/health', async (_req, res) => {
           status: gwList.find((g) => g.code === 'ZOHO_PAYMENTS')?.healthStatus || 'Operational',
           enabled: gwList.find((g) => g.code === 'ZOHO_PAYMENTS')?.enabled ?? true,
         },
+        phonepeIndia: {
+          status: gwList.find((g) => g.code === 'PHONEPE')?.healthStatus || 'Operational',
+          enabled: gwList.find((g) => g.code === 'PHONEPE')?.enabled ?? true,
+        },
+        easebuzzIndia: {
+          status: gwList.find((g) => g.code === 'EASEBUZZ')?.healthStatus || 'Operational',
+          enabled: gwList.find((g) => g.code === 'EASEBUZZ')?.enabled ?? true,
+        },
       },
     });
   } catch (error: any) {
@@ -399,10 +413,12 @@ app.post('/api/v1/orders', optionalAuth, async (req: AuthRequest, res) => {
       companyName,
       gstin,
       billingAddress,
+      shippingAddress,
       customReference,
       items,
       couponCode,
       selectedGateway,
+      currency,
       expiryMinutes,
     } = req.body;
 
@@ -419,17 +435,19 @@ app.post('/api/v1/orders', optionalAuth, async (req: AuthRequest, res) => {
       companyName,
       gstin,
       billingAddress,
+      shippingAddress,
       customReference,
       items,
       couponCode,
       selectedGateway,
+      currency,
       expiryMinutes,
       actorEmail: req.dbUser?.email || 'Merchant API',
     });
 
     res.status(201).json(result);
   } catch (error: any) {
-    res.status(500).json({ error: error.message || 'Failed to create order' });
+    res.status(400).json({ error: error.message || 'Failed to create order' });
   }
 });
 
@@ -1772,7 +1790,14 @@ app.post('/api/v1/pay/:token/checkout', async (req, res) => {
 
     const paymentOutcome = await processCheckoutPayment({
       sessionToken: created.checkoutSession.sessionToken,
-      gatewayCode: (gatewayCode as 'PAYU' | 'ZOHO_PAYMENTS' | 'PAYPAL' | 'PAYGLOCAL') || 'PAYU',
+      gatewayCode:
+        (gatewayCode as
+          | 'PAYU'
+          | 'ZOHO_PAYMENTS'
+          | 'PAYPAL'
+          | 'PAYGLOCAL'
+          | 'PHONEPE'
+          | 'EASEBUZZ') || 'PAYU',
       paymentMethod: 'HOSTED_CHECKOUT',
       instrumentDetail:
         gatewayCode === 'ZOHO_PAYMENTS'
@@ -1781,6 +1806,10 @@ app.post('/api/v1/pay/:token/checkout', async (req, res) => {
           ? 'PayPal Orders v2 Private Link Checkout'
           : gatewayCode === 'PAYGLOCAL'
           ? 'PayGlocal Cross-Border & Domestic Private Link Checkout'
+          : gatewayCode === 'PHONEPE'
+          ? 'PhonePe India Private Link Checkout'
+          : gatewayCode === 'EASEBUZZ'
+          ? 'Easebuzz India Private Link Checkout'
           : 'PayU India Private Link Checkout',
       simulateOutcome: simulateOutcome || 'SUCCESS',
       forceSimulate: Boolean(req.body.forceSimulate),
@@ -2089,7 +2118,14 @@ app.post('/api/v1/checkout/sessions/:id/pay', async (req, res) => {
 
     const result = await processCheckoutPayment({
       sessionToken,
-      gatewayCode: (gatewayCode as 'PAYU' | 'ZOHO_PAYMENTS' | 'PAYPAL' | 'PAYGLOCAL') || 'PAYU',
+      gatewayCode:
+        (gatewayCode as
+          | 'PAYU'
+          | 'ZOHO_PAYMENTS'
+          | 'PAYPAL'
+          | 'PAYGLOCAL'
+          | 'PHONEPE'
+          | 'EASEBUZZ') || 'PAYU',
       paymentMethod: paymentMethod || 'HOSTED_CHECKOUT',
       instrumentDetail:
         instrumentDetail ||
@@ -2099,6 +2135,10 @@ app.post('/api/v1/checkout/sessions/:id/pay', async (req, res) => {
           ? 'PayPal Orders v2 Checkout'
           : gatewayCode === 'PAYGLOCAL'
           ? 'PayGlocal Cross-Border & Domestic Checkout'
+          : gatewayCode === 'PHONEPE'
+          ? 'PhonePe India PG Standard Checkout'
+          : gatewayCode === 'EASEBUZZ'
+          ? 'Easebuzz India PG Hosted Checkout'
           : 'PayU India Hosted Checkout'),
       simulateOutcome: simulateOutcome || 'SUCCESS',
       forceSimulate: Boolean(req.body.forceSimulate),
@@ -2204,6 +2244,84 @@ const zohoCallbackHandler = async (req: express.Request, res: express.Response) 
 app.post('/api/v1/callbacks/zoho', zohoCallbackHandler);
 app.get('/api/v1/callbacks/zoho', zohoCallbackHandler);
 app.post('/api/v1/webhooks/zoho', zohoCallbackHandler);
+
+// Official PhonePe India PG Callback & Webhook Handler (X-VERIFY SHA-256)
+const phonepeCallbackHandler = async (req: express.Request, res: express.Response) => {
+  try {
+    const payload = { ...(req.query || {}), ...(req.body || {}) };
+    const result = await handlePhonePeCallback(payload, req.headers as Record<string, any>);
+    const wantsJson =
+      req.path.includes('/webhooks/') ||
+      (req.headers.accept &&
+        req.headers.accept.includes('application/json') &&
+        !req.headers.accept.includes('text/html'));
+    if (wantsJson) {
+      return res.json(result);
+    }
+    const sep = result.redirectPath.includes('?') ? '&' : '?';
+    return res.redirect(
+      303,
+      `${result.redirectPath}${sep}phonepe_txnid=${encodeURIComponent(result.payment.transactionId)}&phonepe_status=${encodeURIComponent(result.status)}`
+    );
+  } catch (error: any) {
+    console.error('PhonePe India callback error:', error);
+    const wantsJson =
+      req.path.includes('/webhooks/') ||
+      (req.headers.accept &&
+        req.headers.accept.includes('application/json') &&
+        !req.headers.accept.includes('text/html'));
+    if (wantsJson) {
+      return res.status(400).json({ error: error.message || 'PhonePe callback verification failed' });
+    }
+    return res.redirect(
+      303,
+      `/?phonepe_status=failure&phonepe_error=${encodeURIComponent(error.message || 'PhonePe callback verification failed')}`
+    );
+  }
+};
+
+app.post('/api/v1/callbacks/phonepe', phonepeCallbackHandler);
+app.get('/api/v1/callbacks/phonepe', phonepeCallbackHandler);
+app.post('/api/v1/webhooks/phonepe', phonepeCallbackHandler);
+
+// Official Easebuzz India PG Callback & Webhook Handler (Reverse SHA-512 Hash)
+const easebuzzCallbackHandler = async (req: express.Request, res: express.Response) => {
+  try {
+    const payload = { ...(req.query || {}), ...(req.body || {}) };
+    const result = await handleEasebuzzCallback(payload);
+    const wantsJson =
+      req.path.includes('/webhooks/') ||
+      (req.headers.accept &&
+        req.headers.accept.includes('application/json') &&
+        !req.headers.accept.includes('text/html'));
+    if (wantsJson) {
+      return res.json(result);
+    }
+    const sep = result.redirectPath.includes('?') ? '&' : '?';
+    return res.redirect(
+      303,
+      `${result.redirectPath}${sep}easebuzz_txnid=${encodeURIComponent(result.payment.transactionId)}&easebuzz_status=${encodeURIComponent(result.status)}`
+    );
+  } catch (error: any) {
+    console.error('Easebuzz India callback error:', error);
+    const wantsJson =
+      req.path.includes('/webhooks/') ||
+      (req.headers.accept &&
+        req.headers.accept.includes('application/json') &&
+        !req.headers.accept.includes('text/html'));
+    if (wantsJson) {
+      return res.status(400).json({ error: error.message || 'Easebuzz callback verification failed' });
+    }
+    return res.redirect(
+      303,
+      `/?easebuzz_status=failure&easebuzz_error=${encodeURIComponent(error.message || 'Easebuzz callback verification failed')}`
+    );
+  }
+};
+
+app.post('/api/v1/callbacks/easebuzz', easebuzzCallbackHandler);
+app.get('/api/v1/callbacks/easebuzz', easebuzzCallbackHandler);
+app.post('/api/v1/webhooks/easebuzz', easebuzzCallbackHandler);
 
 // Fetch Verified Payment + Order + Session by Transaction ID (for post-redirect receipt display)
 app.get('/api/v1/payments/by-txnid/:txnid', async (req, res) => {
@@ -2443,13 +2561,14 @@ app.patch('/api/v1/gateways/:code', optionalAuth, async (req: AuthRequest, res) 
       }
     }
 
-    // Smart auto-correction for PayU if user pasted Key into Merchant ID and Salt into Merchant Key
+    // Smart auto-correction for PayU or Easebuzz if user pasted Key into Merchant ID and Salt into Merchant Key
     if (
-      code === 'PAYU' &&
+      (code === 'PAYU' || code === 'EASEBUZZ') &&
       (!cleanIncomingSecret || cleanIncomingSecret.length === 0) &&
-      cleanKey.length >= 24 &&
+      cleanKey.length >= 8 &&
       cleanMid.length >= 4 &&
-      cleanMid.length <= 12
+      cleanMid.length <= 16 &&
+      cleanMid !== cleanKey
     ) {
       cleanIncomingSecret = cleanKey;
       cleanKey = cleanMid;
@@ -2507,6 +2626,28 @@ app.patch('/api/v1/gateways/:code', optionalAuth, async (req: AuthRequest, res) 
       }
     }
 
+    if (code === 'PHONEPE') {
+      existingRuleObj.domesticOnly = true;
+      existingRuleObj.countryRestriction = 'IN';
+      const incomingSaltIndex =
+        req.body.saltIndex !== undefined
+          ? String(req.body.saltIndex).trim()
+          : cleanKey || existingRuleObj.saltIndex || '1';
+      const normalizedSaltIndex = /^\d+$/.test(incomingSaltIndex) ? incomingSaltIndex : '1';
+      existingRuleObj.saltIndex = normalizedSaltIndex;
+      if (!cleanKey) {
+        cleanKey = normalizedSaltIndex;
+      }
+    }
+
+    if (code === 'EASEBUZZ') {
+      existingRuleObj.domesticOnly = true;
+      existingRuleObj.countryRestriction = 'IN';
+    }
+
+    const isDomesticOnlyGw =
+      code === 'ZOHO_PAYMENTS' || code === 'PHONEPE' || code === 'EASEBUZZ';
+
     const updated = await db
       .update(paymentGateways)
       .set({
@@ -2526,12 +2667,11 @@ app.patch('/api/v1/gateways/:code', optionalAuth, async (req: AuthRequest, res) 
           maxTransactionPaise !== undefined
             ? Number(maxTransactionPaise)
             : existing[0].maxTransactionPaise,
-        supportedCurrencies:
-          code === 'ZOHO_PAYMENTS'
-            ? 'INR'
-            : supportedCurrencies !== undefined
-            ? String(supportedCurrencies).trim()
-            : existing[0].supportedCurrencies,
+        supportedCurrencies: isDomesticOnlyGw
+          ? 'INR'
+          : supportedCurrencies !== undefined
+          ? String(supportedCurrencies).trim()
+          : existing[0].supportedCurrencies,
         supportedMethods:
           supportedMethods !== undefined
             ? String(supportedMethods).trim()
@@ -2576,6 +2716,8 @@ app.patch('/api/v1/gateways/:code', optionalAuth, async (req: AuthRequest, res) 
         webhookSecret: updated[0].webhookSecret || '',
         refreshToken: String(existingRuleObj.refreshToken || '').trim(),
         zohoRegion: code === 'ZOHO_PAYMENTS' ? 'IN' : normalizeZohoRegion(existingRuleObj.zohoRegion || 'IN'),
+        saltIndex: String(existingRuleObj.saltIndex || updated[0].publicKeyOrClientId || '1').trim() || '1',
+        domesticOnly: isDomesticOnlyGw || Boolean(existingRuleObj.domesticOnly),
         hasRefreshTokenConfigured: Boolean(String(existingRuleObj.refreshToken || '').trim().length > 0),
         privateKeyId: String(existingRuleObj.privateKeyId || updated[0].publicKeyOrClientId || '').trim(),
         publicKeyId: String(existingRuleObj.publicKeyId || updated[0].publicKeyOrClientId || '').trim(),
@@ -3128,6 +3270,63 @@ app.post('/api/v1/gateways/:code/verify', optionalAuth, async (req: AuthRequest,
         verified = false;
         signaturePreview = '';
         liveApiMessage = `PayGlocal PEM / JWE+JWS verification failed: ${err.message || 'Invalid .pem key format'}`;
+      }
+    } else if (code === 'PHONEPE') {
+      const phonepeConfig = resolvePhonePeCredentials(gw);
+      try {
+        const probeBase64 = Buffer.from(
+          JSON.stringify({
+            merchantId: phonepeConfig.merchantId || 'MISSING_MID',
+            merchantTransactionId: `VERIFY_${Date.now()}`,
+            amount: 100,
+          }),
+          'utf8'
+        ).toString('base64');
+        signaturePreview =
+          PhonePeIndiaAdapter.generatePostChecksum(
+            probeBase64,
+            '/pg/v1/pay',
+            phonepeConfig.saltKey || 'MISSING_SALT',
+            phonepeConfig.saltIndex
+          ).slice(0, 32) + `...###${phonepeConfig.saltIndex}`;
+        const check = await PhonePeIndiaAdapter.verifyCredentials(phonepeConfig);
+        verified = check.verified;
+        liveApiMessage = check.message;
+        extraMeta.details = check.details;
+      } catch (err: any) {
+        verified = false;
+        signaturePreview = '';
+        liveApiMessage = `PhonePe India PG verification failed: ${err.message || 'Check Merchant ID, Salt Key, and Salt Index'}`;
+      }
+    } else if (code === 'EASEBUZZ') {
+      const easebuzzConfig = resolveEasebuzzCredentials(gw);
+      try {
+        const sampleHash = EasebuzzIndiaAdapter.generatePaymentHash(
+          {
+            txnid: `EBZVERIFY${Date.now()}`,
+            amount: '100.00',
+            productinfo: 'Allientic Checkout',
+            firstname: 'Admin',
+            email: 'admin@xperiserv.in',
+            phone: '9876543210',
+            surl: 'https://checkout.xperiserv.in/api/v1/callbacks/easebuzz',
+            furl: 'https://checkout.xperiserv.in/api/v1/callbacks/easebuzz',
+          },
+          {
+            ...easebuzzConfig,
+            merchantKey: easebuzzConfig.merchantKey || 'MISSING_KEY',
+            merchantSalt: easebuzzConfig.merchantSalt || 'MISSING_SALT',
+          }
+        );
+        signaturePreview = `${sampleHash.slice(0, 32)}...`;
+        const check = await EasebuzzIndiaAdapter.verifyCredentials(easebuzzConfig);
+        verified = check.verified;
+        liveApiMessage = check.message;
+        extraMeta.details = check.details;
+      } catch (err: any) {
+        verified = false;
+        signaturePreview = '';
+        liveApiMessage = `Easebuzz India PG verification failed: ${err.message || 'Check Merchant Key and Salt'}`;
       }
     }
 
