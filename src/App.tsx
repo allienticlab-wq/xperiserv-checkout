@@ -503,10 +503,14 @@ export default function App() {
               zohoRegion: gw.zohoRegion || prev[gw.code]?.zohoRegion || 'IN',
               privateKeyId: gw.privateKeyId || prev[gw.code]?.privateKeyId || '',
               publicKeyId:
-                gw.publicKeyId ||
-                gw.publicKeyOrClientId ||
-                prev[gw.code]?.publicKeyId ||
-                '',
+                gw.code === 'PAYGLOCAL'
+                  ? gw.publicKeyId !== undefined
+                    ? gw.publicKeyId
+                    : prev[gw.code]?.publicKeyId || ''
+                  : gw.publicKeyId ||
+                    gw.publicKeyOrClientId ||
+                    prev[gw.code]?.publicKeyId ||
+                    '',
               payglocalPublicKeyPem:
                 gw.payglocalPublicKeyPem !== undefined
                   ? gw.payglocalPublicKeyPem
@@ -989,7 +993,7 @@ export default function App() {
     try {
       const effectivePublicKeyOrClientId =
         gw.code === 'PAYGLOCAL'
-          ? (draft.publicKeyId || draft.publicKeyOrClientId || '').trim()
+          ? (draft.publicKeyId || '').trim()
           : (draft.publicKeyOrClientId || '').trim();
       const payload: Record<string, any> = {
         environment: draft.environment,
@@ -1000,7 +1004,7 @@ export default function App() {
         refreshToken: (draft.refreshToken || '').trim(),
         zohoRegion: draft.zohoRegion || 'IN',
         privateKeyId: (draft.privateKeyId || '').trim(),
-        publicKeyId: (draft.publicKeyId || effectivePublicKeyOrClientId || '').trim(),
+        publicKeyId: (draft.publicKeyId || '').trim(),
         payglocalPublicKeyPem: (draft.payglocalPublicKeyPem || '').trim(),
         payglocalAuthMode: draft.payglocalAuthMode || 'TOKEN',
         payglocalApiKey: (draft.payglocalApiKey || '').trim(),
@@ -1027,12 +1031,14 @@ export default function App() {
               webhookSecret: data.gateway.webhookSecret || '',
               refreshToken: data.gateway.refreshToken || draft.refreshToken || '',
               zohoRegion: data.gateway.zohoRegion || draft.zohoRegion || 'IN',
-              privateKeyId: data.gateway.privateKeyId || draft.privateKeyId || '',
+              privateKeyId:
+                data.gateway.privateKeyId !== undefined
+                  ? data.gateway.privateKeyId
+                  : draft.privateKeyId || '',
               publicKeyId:
-                data.gateway.publicKeyId ||
-                data.gateway.publicKeyOrClientId ||
-                draft.publicKeyId ||
-                '',
+                data.gateway.publicKeyId !== undefined
+                  ? data.gateway.publicKeyId
+                  : draft.publicKeyId || '',
               payglocalPublicKeyPem:
                 data.gateway.payglocalPublicKeyPem || draft.payglocalPublicKeyPem || '',
               payglocalAuthMode:
@@ -1065,7 +1071,7 @@ export default function App() {
       if (draft) {
         const effectivePublicKeyOrClientId =
           gw.code === 'PAYGLOCAL'
-            ? (draft.publicKeyId || draft.publicKeyOrClientId || '').trim()
+            ? (draft.publicKeyId || '').trim()
             : (draft.publicKeyOrClientId || '').trim();
         const savePayload: Record<string, any> = {
           environment: draft.environment,
@@ -1076,7 +1082,7 @@ export default function App() {
           refreshToken: (draft.refreshToken || '').trim(),
           zohoRegion: draft.zohoRegion || 'IN',
           privateKeyId: (draft.privateKeyId || '').trim(),
-          publicKeyId: (draft.publicKeyId || effectivePublicKeyOrClientId || '').trim(),
+          publicKeyId: (draft.publicKeyId || '').trim(),
           payglocalPublicKeyPem: (draft.payglocalPublicKeyPem || '').trim(),
           payglocalAuthMode: draft.payglocalAuthMode || 'TOKEN',
           payglocalApiKey: (draft.payglocalApiKey || '').trim(),
@@ -3202,7 +3208,10 @@ export default function App() {
                         refreshToken: gw.refreshToken || '',
                         zohoRegion: gw.zohoRegion || 'IN',
                         privateKeyId: gw.privateKeyId || '',
-                        publicKeyId: gw.publicKeyId || gw.publicKeyOrClientId || '',
+                        publicKeyId:
+                          gw.code === 'PAYGLOCAL'
+                            ? gw.publicKeyId || ''
+                            : gw.publicKeyId || gw.publicKeyOrClientId || '',
                         payglocalPublicKeyPem: gw.payglocalPublicKeyPem || '',
                         payglocalAuthMode: gw.payglocalAuthMode || 'TOKEN',
                         payglocalApiKey: gw.payglocalApiKey || '',

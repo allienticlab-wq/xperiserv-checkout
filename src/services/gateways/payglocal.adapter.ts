@@ -165,7 +165,7 @@ export class PayGlocalAdapter {
   ): Promise<{ jwsToken: string; digestBase64: string }> {
     const { pkcs8Pem, alg } = toPkcs8PrivatePem(config.merchantPrivateKeyPem);
     const privateKey = await importPKCS8(pkcs8Pem, alg);
-    const kid = (config.privateKeyId || config.publicKeyId || '').trim();
+    const kid = (config.privateKeyId || '').trim();
     const merchantId = (config.merchantId || '').trim();
 
     if (!kid) {
@@ -216,11 +216,19 @@ export class PayGlocalAdapter {
     }
     const { spkiPem } = toSpkiPublicPem(config.payglocalPublicKeyPem);
     const publicKey = await importSPKI(spkiPem, 'RSA-OAEP-256');
-    const kid = (config.publicKeyId || config.privateKeyId || '').trim();
+    const kid = (config.publicKeyId || '').trim();
+    const privateKid = (config.privateKeyId || '').trim();
     const merchantId = (config.merchantId || '').trim();
 
     if (!kid) {
-      throw new Error('PayGlocal Public Key ID (kid) is required for JWE encryption.');
+      throw new Error(
+        'PayGlocal Public Key ID (from PayGlocal’s <kid>_glocal.pem file) is required for JWE encryption.'
+      );
+    }
+    if (privateKid && kid === privateKid) {
+      throw new Error(
+        `Public Key ID (${kid}) cannot be the same as your Private Key ID. Copy the Public Key ID from PayGlocal’s _glocal.pem / _glocal.cert file (from PayGlocal Dashboard → API Keys).`
+      );
     }
 
     const jweToken = await new CompactEncrypt(Buffer.from(plaintextJson, 'utf8'))
@@ -372,28 +380,125 @@ export class PayGlocalAdapter {
       const hasPublicPem = Boolean(
         normalizePemString(effectiveConfig.payglocalPublicKeyPem || '', 'PUBLIC')
       );
-      mode = hasPublicPem ? 'JWE+JWS' : 'JWS_ONLY';
+      const cleanPubKid = (effectiveConfig.publicKeyId || '').trim();
+      const cleanPrivKid = (effectiveConfig.privateKeyId || '').trim();
+      const canUseJwe = Boolean(
+        hasPublicPem && cleanPubKid && (!cleanPrivKid || cleanPubKid !== cleanPrivKid)
+      );
 
-      if (hasPublicPem) {
-        jweToken = await this.generateJWE(plaintextJson, effectiveConfig);
-        const sig = await this.generateJWS(jweToken, effectiveConfig, { encryptedPayload: true });
-        jwsToken = sig.jwsToken;
-        requestBody = jweToken;
-        contentType = 'text/plain';
-      } else {
-        const sig = await this.generateJWS(plaintextJson, effectiveConfig, {
-          encryptedPayload: false,
+      const sendTokenRequest = async (useJwe: boolean) => {
+        let body: string;
+        let encToken: string | undefined;
+        let sigToken: string;
+        let cType: string;
+
+        if (useJwe) {
+          encToken = await this.generateJWE(plaintextJson, effectiveConfig);
+          const sig = await this.generateJWS(encToken, effectiveConfig, { encryptedPayload: true });
+          sigToken = sig.jwsToken;
+          body = encToken;
+          cType = 'text/plain';
+        } else {
+          const sig = await this.generateJWS(plaintextJson, effectiveConfig, {
+            encryptedPayload: false,
+          });
+          sigToken = sig.jwsToken;
+          body = plaintextJson;
+          cType = 'application/json';
+        }
+
+        const reqHeaders: Record<string, string> = {
+          'Content-Type': cType,
+          'x-gl-token-external': sigToken,
+          'x-gl-merchantid': effectiveConfig.merchantId.trim(),
+          'x-gl-kid': cleanPrivKid,
+        };
+
+        const response = await fetch(endpoint, {
+          method: 'POST',
+          headers: reqHeaders,
+          body,
         });
-        jwsToken = sig.jwsToken;
-        requestBody = plaintextJson;
-        contentType = 'application/json';
+        const text = await response.text();
+        let json: any = {};
+        try {
+          json = JSON.parse(text);
+        } catch {
+          json = { rawText: text };
+        }
+        return { response, text, json, encToken, sigToken, usedMode: (useJwe ? 'JWE+JWS' : 'JWS_ONLY') as 'JWE+JWS' | 'JWS_ONLY' };
+      };
+
+      let attempt = await sendTokenRequest(canUseJwe);
+
+      // If JWE failed because PayGlocal couldn't find the Public Key ID under payglocal_mid,
+      // try JWS-only once (supported by standard PayCollect accounts without JWE).
+      if (!attempt.response.ok && canUseJwe) {
+        const rawErrMsg =
+          attempt.json?.errors?.detailedMessage ||
+          attempt.json?.errors?.displayMessage ||
+          attempt.json?.message ||
+          attempt.text ||
+          '';
+        if (/payglocal_mid/i.test(rawErrMsg) && /could not find kd/i.test(rawErrMsg)) {
+          const jwsFallback = await sendTokenRequest(false);
+          if (jwsFallback.response.ok) {
+            attempt = jwsFallback;
+          } else {
+            const reason = attempt.json?.reasonCode ? ` [${attempt.json.reasonCode}]` : '';
+            throw new Error(
+              `PayGlocal ${effectiveConfig.environment} could not find Public Key ID "${cleanPubKid}" (${attempt.response.status}${reason}). In Admin Portal → 8. Payment Gateways → PayGlocal, make sure "Public Key ID" is copied from PayGlocal's _glocal.pem file for ${effectiveConfig.environment} (NOT your Merchant Private Key ID), and confirm Live vs Test mode matches your keys.`
+            );
+          }
+        }
       }
 
-      headers = {
-        'Content-Type': contentType,
-        'x-gl-token-external': jwsToken,
-        'x-gl-merchantid': effectiveConfig.merchantId.trim(),
-        'x-gl-kid': (effectiveConfig.privateKeyId || effectiveConfig.publicKeyId || '').trim(),
+      if (!attempt.response.ok) {
+        const parsed = attempt.json;
+        const apiErr =
+          parsed?.errors?.detailedMessage ||
+          parsed?.errors?.displayMessage ||
+          parsed?.errors?.[0]?.detailedMessage ||
+          parsed?.errors?.[0]?.displayMessage ||
+          parsed?.errors?.[0]?.message ||
+          parsed?.message ||
+          parsed?.error ||
+          attempt.text ||
+          `HTTP ${attempt.response.status}`;
+        const reason = parsed?.reasonCode ? ` [${parsed.reasonCode}]` : '';
+        if (/payglocal_mid/i.test(apiErr) && /could not find kd/i.test(apiErr)) {
+          throw new Error(
+            `PayGlocal ${effectiveConfig.environment} could not find Public Key ID "${cleanPubKid}" (${attempt.response.status}${reason}). Make sure Public Key ID comes from PayGlocal's _glocal.pem file (NOT your Private Key ID) and matches ${effectiveConfig.environment}.`
+          );
+        }
+        throw new Error(`PayGlocal API (${attempt.response.status}${reason}): ${apiErr}`);
+      }
+
+      const parsed = attempt.json;
+      const redirectUrl =
+        parsed?.data?.redirectUrl ||
+        parsed?.redirectUrl ||
+        parsed?.data?.redirect_url ||
+        parsed?.redirect_url ||
+        '';
+      const gid = parsed?.gid || parsed?.data?.gid || parsed?.glId || '';
+      const status = parsed?.status || parsed?.data?.status || 'INITIATED';
+
+      if (!redirectUrl) {
+        throw new Error(
+          `PayGlocal response did not include a redirectUrl (${JSON.stringify(parsed).slice(0, 240)})`
+        );
+      }
+
+      return {
+        gid: String(gid),
+        status: String(status),
+        redirectUrl: String(redirectUrl),
+        jweToken: attempt.encToken,
+        jwsToken: attempt.sigToken,
+        mode: attempt.usedMode,
+        endpoint,
+        rawResponse: parsed,
       };
     }
 
@@ -482,7 +587,7 @@ export class PayGlocalAdapter {
         'Content-Type': 'application/json',
         'x-gl-token-external': jwsToken,
         'x-gl-merchantid': config.merchantId.trim(),
-        'x-gl-kid': (config.privateKeyId || config.publicKeyId || '').trim(),
+        'x-gl-kid': (config.privateKeyId || '').trim(),
       };
     }
 
@@ -627,12 +732,12 @@ export class PayGlocalAdapter {
     const { pkcs8Pem, keySizeBits: privBits } = toPkcs8PrivatePem(
       effectiveConfig.merchantPrivateKeyPem
     );
-    const privKid = (effectiveConfig.privateKeyId || effectiveConfig.publicKeyId || '').trim();
+    const privKid = (effectiveConfig.privateKeyId || '').trim();
     if (!privKid) {
       return {
         verified: false,
         message:
-          'Private Key (.pem) is valid! Now enter your Private Key ID (from the filename before the underscore "_") to finish setup.',
+          'Private Key (.pem) is valid! Now enter your Private Key ID (from your <kid>_<merchantId>.pem filename before "_") to finish setup.',
         signaturePreview: '',
         privateKeyBits: privBits,
         mode: 'JWS_ONLY',
@@ -642,7 +747,7 @@ export class PayGlocalAdapter {
     const hasPubPem = Boolean(
       normalizePemString(effectiveConfig.payglocalPublicKeyPem || '', 'PUBLIC')
     );
-    const pubKid = (effectiveConfig.publicKeyId || effectiveConfig.privateKeyId || '').trim();
+    const pubKid = (effectiveConfig.publicKeyId || '').trim();
 
     let pubBits: number | undefined;
     let mode: 'JWE+JWS' | 'JWS_ONLY' = 'JWS_ONLY';
@@ -660,7 +765,16 @@ export class PayGlocalAdapter {
         return {
           verified: false,
           message:
-            'PayGlocal Public Key (.pem) is valid! Now enter your Public Key ID (from the _glocal.pem filename before "_") to finish.',
+            'PayGlocal Public Key (.pem) is loaded, so please enter your Public Key ID (from PayGlocal’s <kid>_glocal.pem filename before "_glocal"), OR remove the Public Key to use JWS-only mode.',
+          signaturePreview: '',
+          privateKeyBits: privBits,
+          mode: 'JWE+JWS',
+        };
+      }
+      if (pubKid === privKid) {
+        return {
+          verified: false,
+          message: `Public Key ID (${pubKid}) is the same as your Private Key ID. PayGlocal requires two different IDs: Private Key ID from <kid>_<merchantId>.pem, and Public Key ID from PayGlocal’s <kid>_glocal.pem file.`,
           signaturePreview: '',
           privateKeyBits: privBits,
           mode: 'JWE+JWS',
@@ -683,7 +797,7 @@ export class PayGlocalAdapter {
       mode = 'JWS_ONLY';
     }
 
-    // Non-destructive live auth ping to PayGlocal Status endpoint
+    // Non-destructive live auth ping to PayGlocal Status endpoint (verifies JWS + Private Key + MID)
     try {
       const ping = await this.fetchPaymentStatus('glcheck000000001', effectiveConfig);
       const httpStatus = Number(ping._httpStatus || 0);
@@ -703,6 +817,69 @@ export class PayGlocalAdapter {
           signaturePreview: `${sampleJwsToken.slice(0, 36)}...`,
           message: `Your .pem keys are valid (${mode}), but PayGlocal ${effectiveConfig.environment} returned HTTP ${httpStatus}${reasonCode}: ${remoteErr}. Double-check Live vs Test mode and confirm Merchant ID (${effectiveConfig.merchantId.trim()}) & Private Key ID (${privKid}).`,
         };
+      }
+
+      // If JWE+JWS mode is active, run a non-destructive empty-object JWE probe against PayCollect
+      // so PayGlocal immediately validates payglocal_mid + publicKeyId + payglocalPublicKeyPem
+      // without creating any payment session.
+      if (hasPubPem) {
+        try {
+          const probeJwe = await this.generateJWE('{}', effectiveConfig);
+          const probeSig = await this.generateJWS(probeJwe, effectiveConfig, {
+            encryptedPayload: true,
+          });
+          const probeRes = await fetch(endpoint, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'text/plain',
+              'x-gl-token-external': probeSig.jwsToken,
+              'x-gl-merchantid': effectiveConfig.merchantId.trim(),
+              'x-gl-kid': privKid,
+            },
+            body: probeJwe,
+          });
+          const probeText = await probeRes.text();
+          let probeJson: any = {};
+          try {
+            probeJson = JSON.parse(probeText);
+          } catch {
+            probeJson = { rawText: probeText };
+          }
+          const probeErr =
+            probeJson?.errors?.detailedMessage ||
+            probeJson?.errors?.displayMessage ||
+            probeJson?.message ||
+            probeText ||
+            '';
+
+          if (/payglocal_mid/i.test(probeErr) && /could not find kd/i.test(probeErr)) {
+            return {
+              verified: false,
+              mode,
+              privateKeyBits: privBits,
+              publicKeyBits: pubBits,
+              liveApiStatus: probeRes.status,
+              signaturePreview: `${sampleJwsToken.slice(0, 36)}...`,
+              message: `Your Private Key passed, but PayGlocal ${effectiveConfig.environment} could not find Public Key ID "${pubKid}" (payglocal_mid). Make sure Public Key ID comes from PayGlocal's ${effectiveConfig.environment} _glocal.pem file (NOT your Private Key ID, and not from ${effectiveConfig.environment === 'PRODUCTION' ? 'Test/UAT' : 'Live/Production'}).`,
+            };
+          }
+          if (
+            probeRes.status === 401 ||
+            /decrypt|invalid jwe|key mismatch|invalid key/i.test(probeErr)
+          ) {
+            return {
+              verified: false,
+              mode,
+              privateKeyBits: privBits,
+              publicKeyBits: pubBits,
+              liveApiStatus: probeRes.status,
+              signaturePreview: `${sampleJwsToken.slice(0, 36)}...`,
+              message: `Your Private Key passed, but PayGlocal ${effectiveConfig.environment} rejected the JWE Public Key (${probeRes.status}): ${probeErr}. Re-download PayGlocal's _glocal.pem file from ${effectiveConfig.environment} Dashboard → API Keys.`,
+            };
+          }
+        } catch {
+          // Non-fatal probe network issue
+        }
       }
 
       return {

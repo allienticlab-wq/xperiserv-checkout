@@ -91,11 +91,17 @@ export function resolvePayGlocalCredentials(gateway: any): PayGlocalConfig {
     ruleObj.payglocalPublicKeyPem || process.env.PAYGLOCAL_PUBLIC_KEY_PEM || ''
   );
 
-  const publicKeyId = String(
-    ruleObj.publicKeyId || gateway?.publicKeyOrClientId || process.env.PAYGLOCAL_PUBLIC_KEY_ID || ''
-  ).trim();
   const privateKeyId = String(
-    ruleObj.privateKeyId || gateway?.publicKeyOrClientId || process.env.PAYGLOCAL_PRIVATE_KEY_ID || ''
+    ruleObj.privateKeyId || process.env.PAYGLOCAL_PRIVATE_KEY_ID || ''
+  ).trim();
+  const fallbackPubKid =
+    ruleObj.publicKeyId === undefined &&
+    gateway?.publicKeyOrClientId &&
+    String(gateway.publicKeyOrClientId).trim() !== privateKeyId
+      ? String(gateway.publicKeyOrClientId).trim()
+      : '';
+  const publicKeyId = String(
+    ruleObj.publicKeyId ?? (fallbackPubKid || process.env.PAYGLOCAL_PUBLIC_KEY_ID || '')
   ).trim();
   const authMode: 'TOKEN' | 'API_KEY' =
     ruleObj.payglocalAuthMode === 'API_KEY' ? 'API_KEY' : 'TOKEN';
@@ -686,8 +692,13 @@ export async function getPlatformSnapshot() {
         ruleObj = {};
       }
       const payglocalPublicKeyPem = String(ruleObj.payglocalPublicKeyPem || '').trim();
-      const privateKeyId = String(ruleObj.privateKeyId || gw.publicKeyOrClientId || '').trim();
-      const publicKeyId = String(ruleObj.publicKeyId || gw.publicKeyOrClientId || '').trim();
+      const privateKeyId = String(ruleObj.privateKeyId || '').trim();
+      const publicKeyId =
+        ruleObj.publicKeyId !== undefined
+          ? String(ruleObj.publicKeyId || '').trim()
+          : gw.publicKeyOrClientId && String(gw.publicKeyOrClientId).trim() !== privateKeyId
+          ? String(gw.publicKeyOrClientId).trim()
+          : '';
       const payglocalAuthMode = ruleObj.payglocalAuthMode === 'API_KEY' ? 'API_KEY' : 'TOKEN';
       const payglocalApiKey = String(ruleObj.payglocalApiKey || '').trim();
       const refreshToken = String(ruleObj.refreshToken || '').trim();

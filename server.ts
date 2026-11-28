@@ -2571,9 +2571,7 @@ app.patch('/api/v1/gateways/:code', optionalAuth, async (req: AuthRequest, res) 
           : '';
         existingRuleObj.payglocalPublicKeyPem = cleanedPubPem;
       }
-      if (!cleanKey && (existingRuleObj.publicKeyId || existingRuleObj.privateKeyId)) {
-        cleanKey = String(existingRuleObj.publicKeyId || existingRuleObj.privateKeyId).trim();
-      }
+      cleanKey = String(existingRuleObj.publicKeyId || '').trim();
     }
 
     if (code === 'ZOHO_PAYMENTS') {
@@ -2663,8 +2661,8 @@ app.patch('/api/v1/gateways/:code', optionalAuth, async (req: AuthRequest, res) 
         zohoRegion: code === 'ZOHO_PAYMENTS' ? 'IN' : normalizeZohoRegion(existingRuleObj.zohoRegion || 'IN'),
         domesticOnly: isDomesticOnlyGw || Boolean(existingRuleObj.domesticOnly),
         hasRefreshTokenConfigured: Boolean(String(existingRuleObj.refreshToken || '').trim().length > 0),
-        privateKeyId: String(existingRuleObj.privateKeyId || updated[0].publicKeyOrClientId || '').trim(),
-        publicKeyId: String(existingRuleObj.publicKeyId || updated[0].publicKeyOrClientId || '').trim(),
+        privateKeyId: String(existingRuleObj.privateKeyId || '').trim(),
+        publicKeyId: String(existingRuleObj.publicKeyId || '').trim(),
         payglocalPublicKeyPem: updatedPubPem,
         payglocalAuthMode: existingRuleObj.payglocalAuthMode === 'API_KEY' ? 'API_KEY' : 'TOKEN',
         payglocalApiKey: String(existingRuleObj.payglocalApiKey || '').trim(),

@@ -72,30 +72,48 @@ function extractIdsFromPayGlocalFilename(
   filename: string,
   kind: 'PRIVATE' | 'PUBLIC'
 ): { merchantId?: string; privateKeyId?: string; publicKeyId?: string } {
+  // Strip path, file extension, and browser duplicate suffixes like " (1)"
   const base = filename
     .trim()
     .replace(/^.*[\\/]/, '')
-    .replace(/\.(pem|cert|crt|cer|key|p8|txt)$/i, '');
+    .replace(/\.(pem|cert|crt|cer|key|p8|txt)$/i, '')
+    .replace(/\s*\(\d+\)\s*$/, '')
+    .trim();
 
-  if (!base.includes('_')) {
-    return {};
-  }
-
-  const firstUnderscore = base.indexOf('_');
-  const left = base.slice(0, firstUnderscore).trim();
-  const right = base.slice(firstUnderscore + 1).trim();
+  const uuidRegex = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
 
   if (kind === 'PUBLIC') {
-    if (left.length >= 4) {
-      return { publicKeyId: left };
+    // Handle "<kid>_glocal", "glocal_<kid>", "payglocal_<kid>", or "<uuid>..."
+    const uuidMatch = base.match(uuidRegex);
+    if (uuidMatch) {
+      return { publicKeyId: uuidMatch[0] };
+    }
+    if (base.includes('_')) {
+      const parts = base.split('_').map((p) => p.trim()).filter(Boolean);
+      const nonGlocal = parts.find(
+        (p) => !/^(?:pay)?glocal$/i.test(p) && !/^public(?:key)?$/i.test(p) && p.length >= 6
+      );
+      if (nonGlocal) return { publicKeyId: nonGlocal };
     }
     return {};
   }
 
-  // Private key filename: <privateKeyId>_<merchantId>
+  // Private key filename: "<privateKeyId>_<merchantId>"
+  if (!base.includes('_')) {
+    const uuidMatch = base.match(uuidRegex);
+    return uuidMatch ? { privateKeyId: uuidMatch[0] } : {};
+  }
+
+  const firstUnderscore = base.indexOf('_');
+  const left = base.slice(0, firstUnderscore).trim();
+  const right = base
+    .slice(firstUnderscore + 1)
+    .replace(/\s*\(\d+\)\s*$/, '')
+    .trim();
+
   const out: { merchantId?: string; privateKeyId?: string } = {};
   if (left.length >= 4) out.privateKeyId = left;
-  if (right.length >= 2 && !/^glocal$/i.test(right) && !/^private$/i.test(right)) {
+  if (right.length >= 2 && !/^(?:pay)?glocal$/i.test(right) && !/^private$/i.test(right)) {
     out.merchantId = right;
   }
   return out;
@@ -303,10 +321,16 @@ export const PayGlocalEasySetupCard: React.FC<PayGlocalEasySetupCardProps> = ({
   );
   const merchantId = (draft.merchantId || '').trim();
   const privateKeyId = (draft.privateKeyId || '').trim();
-  const publicKeyId = (draft.publicKeyId || draft.publicKeyOrClientId || '').trim();
+  const publicKeyId = (draft.publicKeyId || '').trim();
+  const isDuplicateKeyIdError = Boolean(
+    hasPublicPem && privateKeyId && publicKeyId && publicKeyId === privateKeyId
+  );
 
   const isTokenReady = Boolean(
-    merchantId && privateKeyId && hasPrivatePem && (!hasPublicPem || publicKeyId)
+    merchantId &&
+      privateKeyId &&
+      hasPrivatePem &&
+      (!hasPublicPem || (publicKeyId && !isDuplicateKeyIdError))
   );
   const isApiKeyReady = Boolean(authMode === 'API_KEY' && hasApiKey);
   const isReadyToVerify = authMode === 'API_KEY' ? isApiKeyReady : isTokenReady;
@@ -434,12 +458,8 @@ export const PayGlocalEasySetupCard: React.FC<PayGlocalEasySetupCardProps> = ({
     setSubmitting(true);
     setInlineNotice(null);
     try {
-      const effectivePublicKeyOrClientId = (
-        draft.publicKeyId ||
-        draft.publicKeyOrClientId ||
-        draft.privateKeyId ||
-        ''
-      ).trim();
+      const cleanPublicKeyId = (draft.publicKeyId || '').trim();
+      const cleanPrivateKeyId = (draft.privateKeyId || '').trim();
 
       const saveRes = await fetch('/api/v1/gateways/PAYGLOCAL', {
         method: 'PATCH',
@@ -447,11 +467,11 @@ export const PayGlocalEasySetupCard: React.FC<PayGlocalEasySetupCardProps> = ({
         body: JSON.stringify({
           environment: draft.environment || 'PRODUCTION',
           merchantId: (draft.merchantId || '').trim(),
-          publicKeyOrClientId: effectivePublicKeyOrClientId,
+          publicKeyOrClientId: cleanPublicKeyId,
           secretOrSalt: (draft.secretOrSalt || '').trim(),
           webhookSecret: (draft.webhookSecret || '').trim(),
-          privateKeyId: (draft.privateKeyId || '').trim(),
-          publicKeyId: (draft.publicKeyId || effectivePublicKeyOrClientId || '').trim(),
+          privateKeyId: cleanPrivateKeyId,
+          publicKeyId: cleanPublicKeyId,
           payglocalPublicKeyPem: (draft.payglocalPublicKeyPem || '').trim(),
           payglocalAuthMode: authMode,
           payglocalApiKey: (draft.payglocalApiKey || '').trim(),
@@ -822,7 +842,7 @@ export const PayGlocalEasySetupCard: React.FC<PayGlocalEasySetupCardProps> = ({
                     </div>
 
                     <div
-                      className={`rounded-lg border px-3 py-2 flex items-center justify-between text-xs ${
+                      className={`rounded-lg border px-3 py-2 flex items-center justify-between gap-2 text-xs ${
                         hasPublicPem
                           ? 'bg-emerald-950/25 border-emerald-500/35 text-emerald-200'
                           : 'bg-slate-950 border-slate-800 text-slate-400'
@@ -844,9 +864,28 @@ export const PayGlocalEasySetupCard: React.FC<PayGlocalEasySetupCardProps> = ({
                             ? `Loaded (${draft.payglocalPublicKeyPem.trim().length} bytes)`
                             : gw.hasPayGlocalPublicKeyPem
                             ? 'Saved securely'
-                            : 'Recommended (for JWE)'}
+                            : 'Optional (for JWE)'}
                         </div>
                       </div>
+                      {hasPublicPem && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setUploadedFileNames((p) => ({ ...p, publicFile: undefined }));
+                            setAutoFilledBadges((p) => ({ ...p, publicKeyId: false }));
+                            onChangeDraft({
+                              payglocalPublicKeyPem: '',
+                              publicKeyId: '',
+                              publicKeyOrClientId: '',
+                            });
+                            showToast('Cleared PayGlocal Public Key (switched to JWS-only mode)');
+                          }}
+                          className="text-[10px] text-slate-400 hover:text-rose-300 underline shrink-0"
+                        >
+                          Remove
+                        </button>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -925,7 +964,7 @@ export const PayGlocalEasySetupCard: React.FC<PayGlocalEasySetupCardProps> = ({
                         </div>
                         <input
                           type="text"
-                          value={draft.publicKeyId || draft.publicKeyOrClientId}
+                          value={draft.publicKeyId || ''}
                           onChange={(e) => {
                             setAutoFilledBadges((p) => ({ ...p, publicKeyId: false }));
                             onChangeDraft({
@@ -934,11 +973,27 @@ export const PayGlocalEasySetupCard: React.FC<PayGlocalEasySetupCardProps> = ({
                               payglocalAuthMode: 'TOKEN',
                             });
                           }}
-                          placeholder="e.g. a1b2c3d4-..."
-                          className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 font-mono text-slate-100 focus:outline-none focus:border-emerald-500"
+                          placeholder="From <kid>_glocal.pem (different from Private Key ID)"
+                          className={`w-full bg-slate-950 border rounded-lg px-3 py-2 font-mono text-slate-100 focus:outline-none ${
+                            isDuplicateKeyIdError
+                              ? 'border-rose-500 focus:border-rose-400'
+                              : 'border-slate-800 focus:border-emerald-500'
+                          }`}
                         />
                       </div>
                     </div>
+
+                    {isDuplicateKeyIdError && (
+                      <div className="rounded-lg bg-rose-950/40 border border-rose-500/40 px-3 py-2 text-[11px] text-rose-200 flex items-start gap-2">
+                        <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+                        <span>
+                          <strong>Public Key ID cannot match Private Key ID.</strong> Paste the ID
+                          from PayGlocal&apos;s <span className="font-mono">_glocal.pem</span> file
+                          (or click <strong>Remove</strong> on PayGlocal Public Key above to use
+                          JWS-only mode).
+                        </span>
+                      </div>
+                    )}
                   </div>
                 </div>
               </div>
