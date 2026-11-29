@@ -65,6 +65,18 @@ import {
   normalizeZohoCpaasRegion,
 } from './src/services/notification.service.ts';
 import {
+  createAdminLoginOtpChallenge,
+  createCheckoutEmailOtp,
+  isValidCheckoutEmail,
+  resendAdminLoginOtpChallenge,
+  rollbackAdminLoginOtpChallenge,
+  rollbackAdminLoginOtpResend,
+  rollbackCheckoutEmailOtpSend,
+  verifyAdminLoginOtpChallenge,
+  verifyCheckoutEmailOtp,
+  verifyCheckoutEmailToken,
+} from './src/services/emailVerification.service.ts';
+import {
   XPERISERV_POLICIES,
   XPERISERV_POLICY_VERSION,
 } from './src/data/xperiservPolicies.ts';
@@ -133,7 +145,14 @@ app.use('/api/v1', (req, res, next) => {
   next();
 });
 
-// Production Admin Authentication (User ID & Password)
+function safeHashEqual(a: string, b: string): boolean {
+  const bufA = Buffer.from(a, 'utf8');
+  const bufB = Buffer.from(b, 'utf8');
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
+// Production Admin Authentication Step 1 (User ID & Password -> Dispatch 6-digit Email OTP)
 app.post('/api/v1/auth/admin-login', async (req, res) => {
   try {
     await ensureSeeded();
@@ -176,7 +195,8 @@ app.post('/api/v1/auth/admin-login', async (req, res) => {
       normalizedUser === envAdminUser ||
       normalizedUser === 'admin' ||
       normalizedUser === 'swayamsiddhantn@gmail.com';
-    const validPassword = inputHash === storedHash || inputHash === envAdminPassHash;
+    const validPassword =
+      safeHashEqual(inputHash, storedHash) || safeHashEqual(inputHash, envAdminPassHash);
 
     if (!validUser || !validPassword) {
       await db.insert(auditLogs).values({
@@ -192,29 +212,175 @@ app.post('/api/v1/auth/admin-login', async (req, res) => {
       return res.status(401).json({ error: 'Invalid Admin User ID or Password' });
     }
 
+    const targetEmail = isValidCheckoutEmail(normalizedUser)
+      ? normalizedUser
+      : isValidCheckoutEmail(storedUser)
+      ? storedUser
+      : envAdminUser;
+    const clientIp = req.ip || '127.0.0.1';
+
+    const challenge = createAdminLoginOtpChallenge({
+      email: targetEmail,
+      userId: storedUser,
+      clientIp,
+    });
+    if (!challenge.ok) {
+      return res.status(challenge.status).json({
+        error: challenge.error,
+        retryAfterSeconds: challenge.retryAfterSeconds,
+      });
+    }
+
+    const mailResult = await NotificationService.sendVerificationOtpEmail({
+      email: challenge.email,
+      customerName: 'Administrator',
+      otp: challenge.otp,
+      expiresInMinutes: 10,
+      purpose: 'admin_login',
+    });
+
+    if (!mailResult.dispatched) {
+      rollbackAdminLoginOtpChallenge(challenge.challengeId, clientIp);
+      return res.status(mailResult.notConfigured ? 503 : 502).json({
+        error:
+          mailResult.error ||
+          'We could not deliver your sign-in verification email right now. Please try again shortly.',
+      });
+    }
+
+    await db.insert(auditLogs).values({
+      actorEmail: challenge.email,
+      actorRole: 'Super Administrator',
+      action: 'ADMIN_LOGIN_OTP_SENT',
+      resourceType: 'auth',
+      resourceId: storedUser,
+      ipAddress: clientIp,
+      severity: 'INFO',
+      detailsJson: JSON.stringify({
+        step: 'otp_dispatched',
+        maskedEmail: challenge.maskedEmail,
+      }),
+    });
+
+    res.json({
+      authenticated: false,
+      otpRequired: true,
+      challengeId: challenge.challengeId,
+      maskedEmail: challenge.maskedEmail,
+      expiresInSeconds: challenge.expiresInSeconds,
+      cooldownSeconds: challenge.cooldownSeconds,
+      message: `A 6-digit verification code has been sent to ${challenge.maskedEmail}.`,
+    });
+  } catch (error: any) {
+    res.status(500).json({ error: error.message || 'Authentication error' });
+  }
+});
+
+// Production Admin Authentication Step 2 (Verify 6-digit Email OTP)
+app.post('/api/v1/auth/admin-login/verify-otp', async (req, res) => {
+  try {
+    await ensureSeeded();
+    const { challengeId, otp } = req.body || {};
+    const clientIp = req.ip || '127.0.0.1';
+
+    const verification = verifyAdminLoginOtpChallenge(String(challengeId || ''), String(otp || ''));
+    if (!verification.ok) {
+      await db.insert(auditLogs).values({
+        actorEmail: verification.email || 'unknown_admin',
+        actorRole: 'Unauthenticated',
+        action: 'ADMIN_LOGIN_OTP_FAILED',
+        resourceType: 'auth',
+        resourceId: verification.email || 'admin_otp',
+        ipAddress: clientIp,
+        severity: 'WARNING',
+        detailsJson: JSON.stringify({ reason: verification.error }),
+      });
+      return res.status(verification.status).json({ error: verification.error });
+    }
+
     const sessionToken = `adm_live_${crypto.randomBytes(24).toString('hex')}`;
     await db.insert(auditLogs).values({
-      actorEmail: storedUser,
+      actorEmail: verification.email,
       actorRole: 'Super Administrator',
       action: 'ADMIN_LOGIN_SUCCESS',
       resourceType: 'auth',
-      resourceId: storedUser,
-      ipAddress: req.ip || '127.0.0.1',
+      resourceId: verification.userId,
+      ipAddress: clientIp,
       severity: 'INFO',
-      detailsJson: JSON.stringify({ method: 'Admin ID & Password' }),
+      detailsJson: JSON.stringify({
+        method: 'Admin ID, Password & Email OTP',
+        verifiedEmail: verification.email,
+      }),
     });
 
     res.json({
       authenticated: true,
+      token: sessionToken,
       sessionToken,
       admin: {
-        userId: storedUser,
+        userId: verification.userId,
+        email: verification.email,
         name: 'Allientic Super Administrator',
         role: 'Super Administrator',
       },
     });
   } catch (error: any) {
-    res.status(500).json({ error: error.message || 'Authentication error' });
+    res.status(500).json({ error: error.message || 'OTP verification failed' });
+  }
+});
+
+// Production Admin Authentication Step 2b (Resend 6-digit Email OTP)
+app.post('/api/v1/auth/admin-login/resend-otp', async (req, res) => {
+  try {
+    await ensureSeeded();
+    const { challengeId } = req.body || {};
+    const clientIp = req.ip || '127.0.0.1';
+
+    const resent = resendAdminLoginOtpChallenge(String(challengeId || ''), clientIp);
+    if (!resent.ok) {
+      return res.status(resent.status).json({
+        error: resent.error,
+        retryAfterSeconds: resent.retryAfterSeconds,
+      });
+    }
+
+    const mailResult = await NotificationService.sendVerificationOtpEmail({
+      email: resent.email,
+      customerName: 'Administrator',
+      otp: resent.otp,
+      expiresInMinutes: 10,
+      purpose: 'admin_login',
+    });
+
+    if (!mailResult.dispatched) {
+      rollbackAdminLoginOtpResend(resent.challengeId, clientIp);
+      return res.status(mailResult.notConfigured ? 503 : 502).json({
+        error:
+          mailResult.error ||
+          'We could not resend the sign-in verification email right now. Please try again shortly.',
+      });
+    }
+
+    await db.insert(auditLogs).values({
+      actorEmail: resent.email,
+      actorRole: 'Super Administrator',
+      action: 'ADMIN_LOGIN_OTP_RESENT',
+      resourceType: 'auth',
+      resourceId: resent.email,
+      ipAddress: clientIp,
+      severity: 'INFO',
+      detailsJson: JSON.stringify({ maskedEmail: resent.maskedEmail }),
+    });
+
+    res.json({
+      sent: true,
+      maskedEmail: resent.maskedEmail,
+      expiresInSeconds: resent.expiresInSeconds,
+      cooldownSeconds: resent.cooldownSeconds,
+      message: `A new 6-digit verification code has been sent to ${resent.maskedEmail}.`,
+    });
+  } catch (error: any) {
+    res.status(500).json({ error: error.message || 'Failed to resend verification code' });
   }
 });
 
@@ -1752,12 +1918,21 @@ app.post('/api/v1/pay/:token/checkout', async (req, res) => {
       simulateOutcome,
       acceptedTermsAndPrivacy,
       acceptedPolicyVersion,
+      emailVerificationToken,
     } = req.body;
 
     if (!acceptedTermsAndPrivacy) {
       return res.status(400).json({
         error:
           'You must accept the Xperiserv.in Terms & Conditions and Privacy Policy before completing payment.',
+      });
+    }
+
+    const emailCheck = verifyCheckoutEmailToken(emailVerificationToken, customerEmail);
+    if (!emailCheck.valid) {
+      return res.status(403).json({
+        error: emailCheck.error,
+        code: 'EMAIL_VERIFICATION_REQUIRED',
       });
     }
 
@@ -2212,6 +2387,77 @@ app.post('/api/v1/notifications/zoho-cpaas-test', optionalAuth, async (req: Auth
   }
 });
 
+// Customer Checkout Email Verification — Send 6-Digit OTP (Dispatched via configured mail service; white-labeled)
+app.post('/api/v1/checkout/email-verification/send', async (req, res) => {
+  try {
+    await ensureSeeded();
+    const emailInput = String(req.body?.email || '').trim();
+    const customerNameInput = String(req.body?.customerName || '').trim().slice(0, 80);
+    const clientIp =
+      String(req.headers['x-forwarded-for'] || '')
+        .split(',')[0]
+        .trim() ||
+      req.ip ||
+      'unknown';
+
+    const otpChallenge = createCheckoutEmailOtp(emailInput, clientIp);
+    if (!otpChallenge.ok) {
+      return res.status(otpChallenge.status).json({
+        error: otpChallenge.error,
+        retryAfterSeconds: otpChallenge.retryAfterSeconds,
+      });
+    }
+
+    const sendResult = await NotificationService.sendVerificationOtpEmail({
+      email: otpChallenge.email,
+      customerName: customerNameInput,
+      otp: otpChallenge.otp,
+      expiresInMinutes: Math.round(otpChallenge.expiresInSeconds / 60),
+    });
+
+    if (!sendResult.dispatched) {
+      rollbackCheckoutEmailOtpSend(otpChallenge.email);
+      return res.status(sendResult.notConfigured ? 503 : 502).json({
+        error:
+          sendResult.error ||
+          'Unable to send verification code right now. Please try again shortly.',
+      });
+    }
+
+    return res.json({
+      sent: true,
+      email: otpChallenge.email,
+      expiresInSeconds: otpChallenge.expiresInSeconds,
+      cooldownSeconds: otpChallenge.cooldownSeconds,
+      message: `A 6-digit verification code has been sent to ${otpChallenge.email}.`,
+    });
+  } catch {
+    return res.status(500).json({
+      error: 'Unable to send verification email right now. Please try again shortly.',
+    });
+  }
+});
+
+// Customer Checkout Email Verification — Verify 6-Digit OTP & Issue Signed Verification Token
+app.post('/api/v1/checkout/email-verification/verify', async (req, res) => {
+  try {
+    const emailInput = String(req.body?.email || '').trim();
+    const otpInput = String(req.body?.otp || '').trim();
+    const result = verifyCheckoutEmailOtp(emailInput, otpInput);
+    if (!result.ok) {
+      return res.status(result.status).json({ error: result.error });
+    }
+    return res.json({
+      verified: true,
+      email: result.email,
+      emailVerificationToken: result.emailVerificationToken,
+      expiresInSeconds: result.expiresInSeconds,
+    });
+  } catch {
+    return res.status(500).json({ error: 'Unable to verify code right now. Please try again.' });
+  }
+});
+
 // Customer Checkout Payment Execution & Gateway Verification (PayU or Zoho single choice)
 app.post('/api/v1/checkout/sessions/:id/pay', async (req, res) => {
   try {
@@ -2228,12 +2474,21 @@ app.post('/api/v1/checkout/sessions/:id/pay', async (req, res) => {
       shippingAddress,
       acceptedTermsAndPrivacy,
       acceptedPolicyVersion,
+      emailVerificationToken,
     } = req.body;
 
     if (acceptedTermsAndPrivacy === false) {
       return res.status(400).json({
         error:
           'Please accept the Xperiserv.in Terms & Conditions and Privacy Policy before proceeding.',
+      });
+    }
+
+    const emailCheck = verifyCheckoutEmailToken(emailVerificationToken, customerEmail);
+    if (!emailCheck.valid) {
+      return res.status(403).json({
+        error: emailCheck.error,
+        code: 'EMAIL_VERIFICATION_REQUIRED',
       });
     }
 

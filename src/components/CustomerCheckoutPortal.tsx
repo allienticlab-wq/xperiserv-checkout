@@ -19,6 +19,7 @@ import {
   Globe,
   Repeat,
   Tag,
+  Mail,
 } from 'lucide-react';
 import {
   XperiservPolicyFooter,
@@ -60,7 +61,6 @@ interface CustomerCheckoutPortalProps {
   initialMode?: 'CHECKOUT' | 'TRACK_ORDER' | 'PRIVATE_LINK';
   initialTrackOrderId?: string;
   initialPrivateLinkToken?: string;
-  onBackToAdmin: () => void;
   onPaymentComplete: () => Promise<void>;
   onSwitchSession: (sessionToken: string) => void;
 }
@@ -75,7 +75,6 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
   initialMode = 'CHECKOUT',
   initialTrackOrderId = '',
   initialPrivateLinkToken = '',
-  onBackToAdmin,
   onPaymentComplete,
   onSwitchSession,
 }) => {
@@ -287,6 +286,108 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
   const [validatingLinkCoupon, setValidatingLinkCoupon] = useState<boolean>(false);
   const [redirectCountdown, setRedirectCountdown] = useState<number | null>(null);
   const [redirectCancelled, setRedirectCancelled] = useState<boolean>(false);
+
+  // Mandatory Customer Email Verification (6-digit OTP; white-labeled)
+  const [emailVerificationToken, setEmailVerificationToken] = useState<string | null>(null);
+  const [verifiedEmailAddress, setVerifiedEmailAddress] = useState<string | null>(null);
+  const [otpSentToEmail, setOtpSentToEmail] = useState<string | null>(null);
+  const [otpCodeInput, setOtpCodeInput] = useState<string>('');
+  const [sendingOtp, setSendingOtp] = useState<boolean>(false);
+  const [verifyingOtp, setVerifyingOtp] = useState<boolean>(false);
+  const [otpCooldown, setOtpCooldown] = useState<number>(0);
+  const [otpStatusMessage, setOtpStatusMessage] = useState<string | null>(null);
+  const [otpErrorMessage, setOtpErrorMessage] = useState<string | null>(null);
+
+  const normalizedCustomerEmail = customerEmail.trim().toLowerCase();
+  const isCurrentEmailVerified = Boolean(
+    emailVerificationToken &&
+      verifiedEmailAddress &&
+      normalizedCustomerEmail &&
+      verifiedEmailAddress === normalizedCustomerEmail
+  );
+
+  useEffect(() => {
+    if (otpCooldown <= 0) return;
+    const t = window.setTimeout(() => setOtpCooldown((c) => Math.max(0, c - 1)), 1000);
+    return () => window.clearTimeout(t);
+  }, [otpCooldown]);
+
+  const handleSendEmailOtp = async () => {
+    const emailToVerify = customerEmail.trim().toLowerCase();
+    if (!emailToVerify || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(emailToVerify)) {
+      setOtpErrorMessage('Please enter a valid email address first.');
+      return;
+    }
+    setSendingOtp(true);
+    setOtpErrorMessage(null);
+    setOtpStatusMessage(null);
+    setErrorMessage(null);
+    try {
+      const res = await fetch('/api/v1/checkout/email-verification/send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: emailToVerify,
+          customerName: customerName.trim(),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setOtpErrorMessage(data.error || 'Could not send verification code. Please try again.');
+        if (data.retryAfterSeconds) {
+          setOtpCooldown(Number(data.retryAfterSeconds));
+        }
+      } else {
+        setOtpSentToEmail(emailToVerify);
+        setOtpCodeInput('');
+        setOtpCooldown(Number(data.cooldownSeconds || 30));
+        setOtpStatusMessage(
+          data.message || `Verification code sent to ${emailToVerify}. Check your inbox.`
+        );
+      }
+    } catch {
+      setOtpErrorMessage('Network error while sending verification code. Please try again.');
+    } finally {
+      setSendingOtp(false);
+    }
+  };
+
+  const handleVerifyEmailOtp = async () => {
+    const emailToVerify = customerEmail.trim().toLowerCase();
+    const code = otpCodeInput.trim();
+    if (!/^\d{6}$/.test(code)) {
+      setOtpErrorMessage('Please enter the 6-digit verification code from your email.');
+      return;
+    }
+    setVerifyingOtp(true);
+    setOtpErrorMessage(null);
+    setErrorMessage(null);
+    try {
+      const res = await fetch('/api/v1/checkout/email-verification/verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: emailToVerify,
+          otp: code,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.verified || !data.emailVerificationToken) {
+        setOtpErrorMessage(data.error || 'Verification code is invalid or expired.');
+      } else {
+        setEmailVerificationToken(data.emailVerificationToken);
+        setVerifiedEmailAddress(emailToVerify);
+        setOtpSentToEmail(null);
+        setOtpCodeInput('');
+        setOtpStatusMessage('Email verified successfully.');
+        setOtpErrorMessage(null);
+      }
+    } catch {
+      setOtpErrorMessage('Network error while verifying code. Please try again.');
+    } finally {
+      setVerifyingOtp(false);
+    }
+  };
 
   // Public Order Tracking State (/track-order — Direct Order ID lookup, no OTP required)
   const [trackOrderIdInput, setTrackOrderIdInput] = useState<string>(
@@ -616,6 +717,12 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
       );
       return;
     }
+    if (!isCurrentEmailVerified || !emailVerificationToken) {
+      setErrorMessage(
+        'Please verify your email address with the 6-digit verification code before completing payment.'
+      );
+      return;
+    }
     setProcessing(true);
     setErrorMessage(null);
 
@@ -653,6 +760,7 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
           shippingAddress: shippingAddressText || billingAddressText,
           acceptedTermsAndPrivacy,
           acceptedPolicyVersion: XPERISERV_POLICY_VERSION,
+          emailVerificationToken,
         }),
       });
       const data = await res.json();
@@ -692,6 +800,12 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
     if (!acceptedTermsAndPrivacy) {
       setErrorMessage(
         'Please accept the Xperiserv.in Terms & Conditions and Privacy Policy before completing payment.'
+      );
+      return;
+    }
+    if (!isCurrentEmailVerified || !emailVerificationToken) {
+      setErrorMessage(
+        'Please verify your email address with the 6-digit verification code before completing payment.'
       );
       return;
     }
@@ -771,6 +885,7 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
           gatewayCode: selectedGatewayCode,
           acceptedTermsAndPrivacy: true,
           acceptedPolicyVersion: XPERISERV_POLICY_VERSION,
+          emailVerificationToken,
         }),
       });
       const data = await res.json();
@@ -1011,13 +1126,6 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
               ))}
             </select>
           </div>
-          <button
-            onClick={onBackToAdmin}
-            className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-200 bg-slate-800 border border-slate-700 rounded-lg hover:bg-slate-700 transition-colors whitespace-nowrap shrink-0"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            Admin Portal
-          </button>
         </div>
       </header>
 
@@ -1613,15 +1721,92 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                               className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-slate-100"
                             />
                           </div>
-                          <div>
-                            <label className="block text-slate-400 mb-1">Email Address *</label>
-                            <input
-                              type="email"
-                              required
-                              value={customerEmail}
-                              onChange={(e) => setCustomerEmail(e.target.value)}
-                              className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-slate-100"
-                            />
+                          <div className="sm:col-span-2">
+                            <label className="block text-slate-400 mb-1">
+                              Email Address (Verification Required) *
+                            </label>
+                            <div className="flex flex-wrap sm:flex-nowrap gap-2">
+                              <input
+                                type="email"
+                                required
+                                value={customerEmail}
+                                onChange={(e) => {
+                                  setCustomerEmail(e.target.value);
+                                  setOtpErrorMessage(null);
+                                }}
+                                placeholder="you@example.com"
+                                className="flex-1 bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-slate-100 focus:outline-none focus:border-emerald-500"
+                              />
+                              {isCurrentEmailVerified ? (
+                                <span className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-emerald-950/70 border border-emerald-500/40 text-emerald-300 font-semibold whitespace-nowrap">
+                                  <CheckCircle2 className="w-3.5 h-3.5" />
+                                  Verified
+                                </span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  disabled={sendingOtp || otpCooldown > 0 || !customerEmail.trim()}
+                                  onClick={handleSendEmailOtp}
+                                  className="px-3.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-emerald-300 font-semibold border border-emerald-500/30 whitespace-nowrap inline-flex items-center gap-1.5"
+                                >
+                                  <Mail className="w-3.5 h-3.5" />
+                                  <span>
+                                    {sendingOtp
+                                      ? 'Sending...'
+                                      : otpCooldown > 0
+                                      ? `Resend (${otpCooldown}s)`
+                                      : otpSentToEmail === normalizedCustomerEmail
+                                      ? 'Resend Code'
+                                      : 'Send Code'}
+                                  </span>
+                                </button>
+                              )}
+                            </div>
+
+                            {!isCurrentEmailVerified &&
+                              otpSentToEmail &&
+                              otpSentToEmail === normalizedCustomerEmail && (
+                                <div className="mt-2.5 bg-slate-950 border border-emerald-500/30 rounded-lg p-3 space-y-2">
+                                  <div className="text-[11px] text-slate-300">
+                                    Enter the 6-digit verification code sent to{' '}
+                                    <span className="font-mono text-emerald-300">
+                                      {otpSentToEmail}
+                                    </span>
+                                  </div>
+                                  <div className="flex gap-2">
+                                    <input
+                                      type="text"
+                                      inputMode="numeric"
+                                      maxLength={6}
+                                      value={otpCodeInput}
+                                      onChange={(e) =>
+                                        setOtpCodeInput(e.target.value.replace(/\D/g, '').slice(0, 6))
+                                      }
+                                      placeholder="6-digit code"
+                                      className="w-40 bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 font-mono text-sm tracking-[0.25em] text-center text-white focus:outline-none focus:border-emerald-500"
+                                    />
+                                    <button
+                                      type="button"
+                                      disabled={verifyingOtp || otpCodeInput.length !== 6}
+                                      onClick={handleVerifyEmailOtp}
+                                      className="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-semibold"
+                                    >
+                                      {verifyingOtp ? 'Verifying...' : 'Verify Email'}
+                                    </button>
+                                  </div>
+                                </div>
+                              )}
+
+                            {otpStatusMessage && !otpErrorMessage && (
+                              <div className="mt-1.5 text-[11px] text-emerald-400">
+                                {otpStatusMessage}
+                              </div>
+                            )}
+                            {otpErrorMessage && (
+                              <div className="mt-1.5 text-[11px] text-rose-400">
+                                {otpErrorMessage}
+                              </div>
+                            )}
                           </div>
                           <div>
                             <label className="block text-slate-400 mb-1">Mobile Number *</label>
@@ -1989,9 +2174,23 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                           </div>
                         )}
 
+                        {!isCurrentEmailVerified && (
+                          <div className="bg-amber-950/35 border border-amber-500/35 rounded-xl px-3.5 py-2.5 text-xs text-amber-200 flex items-center gap-2">
+                            <Mail className="w-4 h-4 text-amber-400 shrink-0" />
+                            <span>
+                              Verify your email address above with the 6-digit code to enable secure payment.
+                            </span>
+                          </div>
+                        )}
+
                         <button
                           type="submit"
-                          disabled={processing || !acceptedTermsAndPrivacy || finalPayablePaise <= 0}
+                          disabled={
+                            processing ||
+                            !acceptedTermsAndPrivacy ||
+                            !isCurrentEmailVerified ||
+                            finalPayablePaise <= 0
+                          }
                           style={{ backgroundColor: accentStyle.hex }}
                           className="w-full py-3 px-5 rounded-xl hover:brightness-110 disabled:opacity-50 text-white font-semibold text-sm flex items-center justify-center gap-2 transition-all"
                         >
@@ -2283,8 +2482,8 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                   No Public Catalogue Products Published Yet
                 </div>
                 <p className="text-xs text-slate-400">
-                  Create a public product in the Admin Portal or use a dedicated{' '}
-                  <span className="font-mono text-emerald-400">/pay/:token</span> private purchase link.
+                  Check back soon or open your direct{' '}
+                  <span className="font-mono text-emerald-400">/pay/:token</span> checkout link.
                 </p>
               </div>
             ) : (
@@ -2569,8 +2768,8 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                           Guest Checkout (No Account Required)
                         </h1>
                         <p className="text-xs text-slate-400">
-                          Enter contact details for Zoho CPaaS email receipt &amp; choose your
-                          payment gateway
+                          Verify your email for instant receipt delivery &amp; choose your payment
+                          gateway
                         </p>
                       </div>
                       <div className="text-xs font-mono text-slate-400">
@@ -2607,17 +2806,92 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                             className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-slate-100 focus:outline-none focus:border-emerald-500"
                           />
                         </div>
-                        <div>
+                        <div className="sm:col-span-2">
                           <label className="block text-xs text-slate-400 mb-1">
-                            Email Address (For Order ID &amp; Receipt) *
+                            Email Address (Verification Required for Order ID &amp; Receipt) *
                           </label>
-                          <input
-                            type="email"
-                            required
-                            value={customerEmail}
-                            onChange={(e) => setCustomerEmail(e.target.value)}
-                            className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-slate-100 focus:outline-none focus:border-emerald-500"
-                          />
+                          <div className="flex flex-wrap sm:flex-nowrap gap-2">
+                            <input
+                              type="email"
+                              required
+                              value={customerEmail}
+                              onChange={(e) => {
+                                setCustomerEmail(e.target.value);
+                                setOtpErrorMessage(null);
+                              }}
+                              placeholder="you@example.com"
+                              className="flex-1 bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-slate-100 focus:outline-none focus:border-emerald-500"
+                            />
+                            {isCurrentEmailVerified ? (
+                              <span className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-emerald-950/70 border border-emerald-500/40 text-xs text-emerald-300 font-semibold whitespace-nowrap">
+                                <CheckCircle2 className="w-3.5 h-3.5" />
+                                Verified
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={sendingOtp || otpCooldown > 0 || !customerEmail.trim()}
+                                onClick={handleSendEmailOtp}
+                                className="px-3.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-xs text-emerald-300 font-semibold border border-emerald-500/30 whitespace-nowrap inline-flex items-center gap-1.5"
+                              >
+                                <Mail className="w-3.5 h-3.5" />
+                                <span>
+                                  {sendingOtp
+                                    ? 'Sending...'
+                                    : otpCooldown > 0
+                                    ? `Resend (${otpCooldown}s)`
+                                    : otpSentToEmail === normalizedCustomerEmail
+                                    ? 'Resend Code'
+                                    : 'Send Code'}
+                                </span>
+                              </button>
+                            )}
+                          </div>
+
+                          {!isCurrentEmailVerified &&
+                            otpSentToEmail &&
+                            otpSentToEmail === normalizedCustomerEmail && (
+                              <div className="mt-2.5 bg-slate-950 border border-emerald-500/30 rounded-lg p-3 space-y-2 text-xs">
+                                <div className="text-[11px] text-slate-300">
+                                  Enter the 6-digit verification code sent to{' '}
+                                  <span className="font-mono text-emerald-300">
+                                    {otpSentToEmail}
+                                  </span>
+                                </div>
+                                <div className="flex gap-2">
+                                  <input
+                                    type="text"
+                                    inputMode="numeric"
+                                    maxLength={6}
+                                    value={otpCodeInput}
+                                    onChange={(e) =>
+                                      setOtpCodeInput(e.target.value.replace(/\D/g, '').slice(0, 6))
+                                    }
+                                    placeholder="6-digit code"
+                                    className="w-40 bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 font-mono text-sm tracking-[0.25em] text-center text-white focus:outline-none focus:border-emerald-500"
+                                  />
+                                  <button
+                                    type="button"
+                                    disabled={verifyingOtp || otpCodeInput.length !== 6}
+                                    onClick={handleVerifyEmailOtp}
+                                    className="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-semibold"
+                                  >
+                                    {verifyingOtp ? 'Verifying...' : 'Verify Email'}
+                                  </button>
+                                </div>
+                              </div>
+                            )}
+
+                          {otpStatusMessage && !otpErrorMessage && (
+                            <div className="mt-1.5 text-[11px] text-emerald-400">
+                              {otpStatusMessage}
+                            </div>
+                          )}
+                          {otpErrorMessage && (
+                            <div className="mt-1.5 text-[11px] text-rose-400">
+                              {otpErrorMessage}
+                            </div>
+                          )}
                         </div>
                         <div>
                           <label className="block text-xs text-slate-400 mb-1">
@@ -2839,9 +3113,18 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                       </div>
                     )}
 
+                    {!isCurrentEmailVerified && (
+                      <div className="bg-amber-950/35 border border-amber-500/35 rounded-xl px-3.5 py-2.5 text-xs text-amber-200 flex items-center gap-2">
+                        <Mail className="w-4 h-4 text-amber-400 shrink-0" />
+                        <span>
+                          Verify your email address above with the 6-digit code to enable secure payment.
+                        </span>
+                      </div>
+                    )}
+
                     <button
                       type="submit"
-                      disabled={processing || !acceptedTermsAndPrivacy}
+                      disabled={processing || !acceptedTermsAndPrivacy || !isCurrentEmailVerified}
                       className="w-full py-3 px-5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-semibold text-sm flex items-center justify-center gap-2 transition-colors"
                     >
                       <Lock className="w-4 h-4" />

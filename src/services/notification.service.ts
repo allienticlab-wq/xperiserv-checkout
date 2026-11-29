@@ -28,7 +28,9 @@ export interface TransactionalEmailInput {
     | 'refund.failed'
     | 'payment.pending'
     | 'webhook.failure'
-    | 'security.alert';
+    | 'security.alert'
+    | 'email.verification'
+    | 'admin.login_otp';
   recipientEmail: string;
   customerName: string;
   orderNumber: string;
@@ -145,6 +147,15 @@ function cleanEnczApiKey(raw?: string): string {
   return String(raw || '')
     .replace(/^Zoho-enczapikey\s+/i, '')
     .trim();
+}
+
+function escapeHtml(raw?: string | null): string {
+  return String(raw || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
 
 function readSmtpResponse(
@@ -658,9 +669,27 @@ export class NotificationService {
         color: '#ef4444',
         template: 'security_alert_v1',
       },
+      'email.verification': {
+        subject: `Your Checkout Email Verification Code`,
+        badge: 'Email Verification',
+        color: '#10b981',
+        template: 'email_verification_otp_v1',
+      },
+      'admin.login_otp': {
+        subject: `Your Admin Sign-In Verification Code`,
+        badge: 'Admin Security Verification',
+        color: '#10b981',
+        template: 'admin_login_otp_v1',
+      },
     };
 
     const meta = titleMap[input.eventType];
+    const safeName = escapeHtml(input.customerName || 'Customer');
+    const safeAmount = escapeHtml(input.amountFormatted);
+    const safeOrderNumber = escapeHtml(input.orderNumber);
+    const safeTx = input.transactionId ? escapeHtml(input.transactionId) : '';
+    const safeGateway = input.gatewayName ? escapeHtml(input.gatewayName) : '';
+    const safeExtraNote = input.extraNote ? escapeHtml(input.extraNote) : '';
 
     const html = `<!DOCTYPE html>
 <html>
@@ -680,15 +709,15 @@ export class NotificationService {
   <div class="card">
     <div class="brand">Allientic Lab Technologies · Checkout</div>
     <div class="status">${meta.badge}</div>
-    <p style="font-size: 14px; color: #cbd5e1; margin: 0 0 12px;">Hello ${input.customerName},</p>
-    <div class="amount">${input.amountFormatted}</div>
-    <div class="row"><span>Order Reference</span><strong style="color:#f8fafc;">${input.orderNumber}</strong></div>
-    ${input.transactionId ? `<div class="row"><span>Transaction ID</span><strong style="color:#f8fafc;">${input.transactionId}</strong></div>` : ''}
-    ${input.gatewayName ? `<div class="row"><span>Payment Gateway</span><strong style="color:#f8fafc;">${input.gatewayName}</strong></div>` : ''}
-    ${input.extraNote ? `<p style="font-size: 13px; color: #94a3b8; margin-top: 16px;">${input.extraNote}</p>` : ''}
+    <p style="font-size: 14px; color: #cbd5e1; margin: 0 0 12px;">Hello ${safeName},</p>
+    <div class="amount">${safeAmount}</div>
+    <div class="row"><span>Order Reference</span><strong style="color:#f8fafc;">${safeOrderNumber}</strong></div>
+    ${safeTx ? `<div class="row"><span>Transaction ID</span><strong style="color:#f8fafc;">${safeTx}</strong></div>` : ''}
+    ${safeGateway ? `<div class="row"><span>Payment Gateway</span><strong style="color:#f8fafc;">${safeGateway}</strong></div>` : ''}
+    ${safeExtraNote ? `<p style="font-size: 13px; color: #94a3b8; margin-top: 16px;">${safeExtraNote}</p>` : ''}
     <div class="footer">
-      Allientic Lab Technologies · Zoho CPaaS Transactional Mailer<br/>
-      https://checkout.xperiserv.in · Automated Transactional Receipt
+      Allientic Lab Technologies · Official Transactional Notification<br/>
+      https://checkout.xperiserv.in · Automated Receipt &amp; Order Confirmation
     </div>
   </div>
 </body>
@@ -697,13 +726,163 @@ export class NotificationService {
     return { subject: meta.subject, html, templateName: meta.template };
   }
 
+  /**
+   * Sends a white-labeled 6-digit verification OTP (Checkout Email or Admin Portal Login)
+   * via the configured backend mail channel without revealing the underlying provider.
+   */
+  static async sendVerificationOtpEmail(input: {
+    email: string;
+    customerName?: string;
+    otp: string;
+    expiresInMinutes?: number;
+    purpose?: 'checkout' | 'admin_login';
+  }): Promise<{ dispatched: boolean; notConfigured?: boolean; error?: string }> {
+    const expiresMin = input.expiresInMinutes ?? 10;
+    const isAdminLogin = input.purpose === 'admin_login';
+    const config = await this.getSavedZohoCpaasConfig();
+    const ep = getZohoCpaasEndpoints(config.zohoRegion);
+    const brandName = (config.fromName || 'Allientic Checkout').trim();
+    const safeBrand = escapeHtml(brandName);
+    const safeName = escapeHtml(
+      input.customerName?.trim() || (isAdminLogin ? 'Administrator' : 'Customer')
+    );
+    const safeOtp = escapeHtml(input.otp);
+
+    const badgeLabel = isAdminLogin
+      ? 'Admin Portal Sign-In Verification'
+      : 'Checkout Email Verification';
+    const introCopy = isAdminLogin
+      ? 'Use the 6-digit verification code below to complete your Admin Portal sign-in:'
+      : 'Use the 6-digit verification code below to confirm your email address and continue with your secure checkout:';
+    const footerSubtitle = isAdminLogin
+      ? 'Admin Portal Security Verification'
+      : 'Secure Checkout Verification';
+    const logEventType: TransactionalEmailInput['eventType'] = isAdminLogin
+      ? 'admin.login_otp'
+      : 'email.verification';
+    const logTemplateName = isAdminLogin
+      ? 'admin_login_otp_v1'
+      : 'email_verification_otp_v1';
+
+    const buildOtpHtml = (displayCode: string) => `<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Plus Jakarta Sans', sans-serif; background: #090d16; color: #f8fafc; margin: 0; padding: 24px; }
+    .card { max-width: 520px; margin: 0 auto; background: #0f172a; border: 1px solid #1e293b; border-radius: 14px; padding: 32px; }
+    .brand { font-size: 18px; font-weight: 700; color: #f8fafc; letter-spacing: -0.02em; margin-bottom: 18px; }
+    .badge { display: inline-block; font-size: 11px; font-weight: 600; color: #10b981; text-transform: uppercase; letter-spacing: 0.08em; margin-bottom: 12px; }
+    .otp-box { background: #020617; border: 1px solid #10b981; border-radius: 12px; padding: 20px; text-align: center; margin: 22px 0; }
+    .otp-code { font-family: 'IBM Plex Mono', monospace; font-size: 34px; font-weight: 700; letter-spacing: 0.28em; color: #ffffff; margin: 0; }
+    .footer { margin-top: 26px; padding-top: 16px; border-top: 1px solid #1e293b; font-size: 12px; color: #64748b; line-height: 1.5; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="brand">${safeBrand}</div>
+    <div class="badge">${badgeLabel}</div>
+    <p style="font-size: 14px; color: #cbd5e1; margin: 0 0 10px;">Hello ${safeName},</p>
+    <p style="font-size: 13px; color: #94a3b8; line-height: 1.6; margin: 0;">
+      ${introCopy}
+    </p>
+    <div class="otp-box">
+      <div class="otp-code">${displayCode}</div>
+    </div>
+    <p style="font-size: 12px; color: #94a3b8; line-height: 1.6; margin: 0;">
+      This code expires in <strong style="color:#f8fafc;">${expiresMin} minutes</strong>. Never share this verification code with anyone. If you did not request this code, you can safely ignore this email.
+    </p>
+    <div class="footer">
+      ${safeBrand} · ${footerSubtitle}<br/>
+      https://checkout.xperiserv.in
+    </div>
+  </div>
+</body>
+</html>`;
+
+    const subject = isAdminLogin
+      ? `Your Admin Sign-In Verification Code — ${brandName}`
+      : `Your Checkout Verification Code — ${brandName}`;
+    const liveHtml = buildOtpHtml(safeOtp);
+    const maskedPreviewHtml = buildOtpHtml('••••••');
+
+    if (!config.sendMailToken && !config.smtpPassword) {
+      try {
+        await db.insert(notificationLogs).values({
+          eventType: logEventType,
+          recipientEmail: input.email,
+          subject,
+          status: 'Failed (Mail Provider Not Configured)',
+          smtpHost: ep.restHost,
+          templateName: logTemplateName,
+          previewHtml: maskedPreviewHtml,
+        });
+      } catch {
+        // ignore log error
+      }
+      return {
+        dispatched: false,
+        notConfigured: true,
+        error: isAdminLogin
+          ? 'Email delivery is not configured for OTP sign-in. Please verify your mail settings and try again.'
+          : 'Email verification service is temporarily unavailable. Please contact support.',
+      };
+    }
+
+    try {
+      const diag = await this.runLiveDiagnostics({
+        config,
+        sendTestEmailTo: input.email,
+        subject,
+        htmlBody: liveHtml,
+      });
+
+      const deliveryStatus = diag.emailDispatched
+        ? diag.apiWorking
+          ? 'Delivered (Live REST API)'
+          : 'Delivered (Live SMTP 250 OK)'
+        : 'Failed (Delivery Rejected)';
+
+      try {
+        await db.insert(notificationLogs).values({
+          eventType: logEventType,
+          recipientEmail: input.email,
+          subject,
+          status: deliveryStatus,
+          smtpHost: ep.restHost,
+          templateName: logTemplateName,
+          previewHtml: maskedPreviewHtml,
+        });
+      } catch {
+        // ignore log error
+      }
+
+      if (diag.emailDispatched) {
+        return { dispatched: true };
+      }
+      return {
+        dispatched: false,
+        error: isAdminLogin
+          ? 'We could not deliver the sign-in verification email right now. Please try again in a moment.'
+          : 'We could not deliver the verification email right now. Please double-check your email address and try again.',
+      };
+    } catch {
+      return {
+        dispatched: false,
+        error: isAdminLogin
+          ? 'We could not deliver the sign-in verification email right now. Please try again in a moment.'
+          : 'We could not deliver the verification email right now. Please try again in a moment.',
+      };
+    }
+  }
+
   static async sendAndLog(input: TransactionalEmailInput) {
     try {
       const { subject, html, templateName } = this.buildBrandedHtml(input);
       const config = await this.getSavedZohoCpaasConfig();
       const ep = getZohoCpaasEndpoints(config.zohoRegion);
 
-      let deliveryStatus = input.precomputedStatus || 'Logged (Zoho CPaaS Token Not Set)';
+      let deliveryStatus = input.precomputedStatus || 'Logged (Email Token Not Set)';
       if (!input.precomputedStatus && (config.sendMailToken || config.smtpPassword)) {
         const diag = await this.runLiveDiagnostics({
           config,
@@ -713,11 +892,11 @@ export class NotificationService {
         });
         if (diag.emailDispatched) {
           deliveryStatus = diag.apiWorking
-            ? 'Delivered (Live Zoho CPaaS REST API)'
-            : 'Delivered (Live Zoho CPaaS SMTP 250 OK)';
+            ? 'Delivered (Live REST API)'
+            : 'Delivered (Live SMTP 250 OK)';
         } else {
           const failedStep = diag.steps.find((s) => s.status === 'FAIL');
-          deliveryStatus = `Failed (${failedStep?.step || 'Zoho CPaaS Error'})`;
+          deliveryStatus = `Failed (${failedStep?.step || 'Mail Delivery Error'})`;
         }
       }
 

@@ -156,25 +156,26 @@ export default function App() {
     null
   );
 
-  // Production Admin Credential Session State
+  // Production Admin Credential Session State (kept strictly in memory)
   const [adminSession, setAdminSession] = useState<{
     authenticated: boolean;
     userId: string;
     name: string;
     role: string;
     token: string;
-  } | null>(() => {
-    try {
-      const saved = localStorage.getItem('allientic_admin_session_v1');
-      return saved ? JSON.parse(saved) : null;
-    } catch {
-      return null;
-    }
-  });
+  } | null>(null);
   const [loginUserId, setLoginUserId] = useState<string>('');
   const [loginPassword, setLoginPassword] = useState<string>('');
   const [loginLoading, setLoginLoading] = useState<boolean>(false);
   const [loginError, setLoginError] = useState<string | null>(null);
+  const [adminOtpChallenge, setAdminOtpChallenge] = useState<{
+    challengeId: string;
+    maskedEmail: string;
+  } | null>(null);
+  const [adminOtpInput, setAdminOtpInput] = useState<string>('');
+  const [adminOtpCooldown, setAdminOtpCooldown] = useState<number>(0);
+  const [adminOtpNotice, setAdminOtpNotice] = useState<string | null>(null);
+  const [resendingAdminOtp, setResendingAdminOtp] = useState<boolean>(false);
 
   // Admin credential update & data purge state
   const [credentialUpdateForm, setCredentialUpdateForm] = useState({
@@ -585,9 +586,27 @@ export default function App() {
     setTimeout(() => setActionFeedback(null), 3500);
   };
 
+  useEffect(() => {
+    // Clear any legacy stored session key so admin sessions remain strictly in memory
+    try {
+      localStorage.removeItem('allientic_admin_session_v1');
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  useEffect(() => {
+    if (adminOtpCooldown <= 0) return;
+    const timer = setInterval(() => {
+      setAdminOtpCooldown((prev) => (prev > 1 ? prev - 1 : 0));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [adminOtpCooldown]);
+
   const handleAdminPasswordLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoginError(null);
+    setAdminOtpNotice(null);
     setLoginLoading(true);
     try {
       const res = await fetch('/api/v1/auth/admin-login', {
@@ -599,25 +618,115 @@ export default function App() {
         }),
       });
       const data = await res.json();
-      if (!res.ok || !data.authenticated) {
+      if (!res.ok) {
+        if (data.retryAfterSeconds) {
+          setAdminOtpCooldown(Number(data.retryAfterSeconds));
+        }
         setLoginError(data.error || 'Invalid Admin User ID or Password');
         return;
       }
-      const sessionObj = {
-        authenticated: true,
-        userId: data.admin.userId,
-        name: data.admin.name,
-        role: data.admin.role,
-        token: data.token,
-      };
-      setAdminSession(sessionObj);
-      localStorage.setItem('allientic_admin_session_v1', JSON.stringify(sessionObj));
-      setLoginPassword('');
-      showToast(`Authenticated as ${data.admin.userId}`);
+
+      if (data.otpRequired && data.challengeId) {
+        setAdminOtpChallenge({
+          challengeId: data.challengeId,
+          maskedEmail: data.maskedEmail || 'your registered admin email',
+        });
+        setAdminOtpInput('');
+        setAdminOtpCooldown(Number(data.cooldownSeconds || 30));
+        setAdminOtpNotice(
+          data.message ||
+            `A 6-digit verification code has been sent to ${data.maskedEmail || 'your email'}.`
+        );
+        setLoginPassword('');
+        return;
+      }
+
+      if (data.authenticated && data.admin) {
+        setAdminSession({
+          authenticated: true,
+          userId: data.admin.userId,
+          name: data.admin.name,
+          role: data.admin.role,
+          token: data.token || data.sessionToken,
+        });
+        setLoginPassword('');
+        showToast(`Authenticated as ${data.admin.userId}`);
+        return;
+      }
+
+      setLoginError(data.error || 'Unable to verify credentials');
     } catch (err: any) {
       setLoginError(err.message || 'Authentication failed');
     } finally {
       setLoginLoading(false);
+    }
+  };
+
+  const handleVerifyAdminOtp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!adminOtpChallenge) return;
+    setLoginError(null);
+    setLoginLoading(true);
+    try {
+      const res = await fetch('/api/v1/auth/admin-login/verify-otp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          challengeId: adminOtpChallenge.challengeId,
+          otp: adminOtpInput.trim(),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.authenticated) {
+        setLoginError(data.error || 'Invalid verification code');
+        return;
+      }
+      setAdminSession({
+        authenticated: true,
+        userId: data.admin.userId,
+        name: data.admin.name,
+        role: data.admin.role,
+        token: data.token || data.sessionToken,
+      });
+      setAdminOtpChallenge(null);
+      setAdminOtpInput('');
+      setAdminOtpNotice(null);
+      setAdminOtpCooldown(0);
+      showToast(`Authenticated as ${data.admin.userId}`);
+    } catch (err: any) {
+      setLoginError(err.message || 'OTP verification failed');
+    } finally {
+      setLoginLoading(false);
+    }
+  };
+
+  const handleResendAdminOtp = async () => {
+    if (!adminOtpChallenge || adminOtpCooldown > 0 || resendingAdminOtp) return;
+    setLoginError(null);
+    setResendingAdminOtp(true);
+    try {
+      const res = await fetch('/api/v1/auth/admin-login/resend-otp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ challengeId: adminOtpChallenge.challengeId }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        if (data.retryAfterSeconds) {
+          setAdminOtpCooldown(Number(data.retryAfterSeconds));
+        }
+        setLoginError(data.error || 'Unable to resend verification code');
+        return;
+      }
+      setAdminOtpInput('');
+      setAdminOtpCooldown(Number(data.cooldownSeconds || 30));
+      setAdminOtpNotice(
+        data.message || `A fresh 6-digit code was sent to ${adminOtpChallenge.maskedEmail}.`
+      );
+    } catch (err: any) {
+      setLoginError(err.message || 'Unable to resend verification code');
+    } finally {
+      setResendingAdminOtp(false);
     }
   };
 
@@ -629,7 +738,15 @@ export default function App() {
     }
     setAuthToken(null);
     setAdminSession(null);
-    localStorage.removeItem('allientic_admin_session_v1');
+    setAdminOtpChallenge(null);
+    setAdminOtpInput('');
+    setAdminOtpNotice(null);
+    setAdminOtpCooldown(0);
+    try {
+      localStorage.removeItem('allientic_admin_session_v1');
+    } catch {
+      // ignore
+    }
     showToast('Signed out of Administrator Portal');
   };
 
@@ -829,10 +946,6 @@ export default function App() {
         initialMode={checkoutPortalMode}
         initialTrackOrderId={initialTrackOrderId}
         initialPrivateLinkToken={initialPrivateLinkToken}
-        onBackToAdmin={() => {
-          setIsAdminRoute(true);
-          window.history.pushState({}, '', '/admin');
-        }}
         onPaymentComplete={fetchPlatformData}
         onSwitchSession={(newToken) => setActiveCheckoutToken(newToken)}
       />
@@ -869,44 +982,125 @@ export default function App() {
               </div>
             )}
 
-            <form onSubmit={handleAdminPasswordLogin} className="space-y-4 text-xs">
-              <div>
-                <label className="block text-slate-300 font-medium mb-1.5">
-                  Admin User ID / Email
-                </label>
-                <input
-                  type="text"
-                  required
-                  autoComplete="username"
-                  value={loginUserId}
-                  onChange={(e) => setLoginUserId(e.target.value)}
-                  placeholder="admin@xperiserv.in"
-                  className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3.5 py-2.5 text-slate-100 font-mono focus:outline-none focus:border-emerald-500"
-                />
-              </div>
-              <div>
-                <label className="block text-slate-300 font-medium mb-1.5">
-                  Admin Password
-                </label>
-                <input
-                  type="password"
-                  required
-                  autoComplete="current-password"
-                  value={loginPassword}
-                  onChange={(e) => setLoginPassword(e.target.value)}
-                  placeholder="••••••••••••••••••••"
-                  className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3.5 py-2.5 text-slate-100 font-mono focus:outline-none focus:border-emerald-500"
-                />
-              </div>
-              <button
-                type="submit"
-                disabled={loginLoading}
-                className="w-full py-2.5 px-4 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-semibold rounded-lg flex items-center justify-center gap-2 transition-colors"
-              >
-                <Lock className="w-3.5 h-3.5" />
-                <span>{loginLoading ? 'Verifying Credentials...' : 'Sign In to Admin Portal'}</span>
-              </button>
-            </form>
+            {!adminOtpChallenge ? (
+              <form onSubmit={handleAdminPasswordLogin} className="space-y-4 text-xs">
+                <div>
+                  <label className="block text-slate-300 font-medium mb-1.5">
+                    Admin User ID / Email
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    autoComplete="username"
+                    value={loginUserId}
+                    onChange={(e) => setLoginUserId(e.target.value)}
+                    placeholder="admin@xperiserv.in"
+                    className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3.5 py-2.5 text-slate-100 font-mono focus:outline-none focus:border-emerald-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-slate-300 font-medium mb-1.5">
+                    Admin Password
+                  </label>
+                  <input
+                    type="password"
+                    required
+                    autoComplete="current-password"
+                    value={loginPassword}
+                    onChange={(e) => setLoginPassword(e.target.value)}
+                    placeholder="••••••••••••••••••••"
+                    className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3.5 py-2.5 text-slate-100 font-mono focus:outline-none focus:border-emerald-500"
+                  />
+                </div>
+                <div className="rounded-lg bg-slate-950/80 border border-slate-800 px-3 py-2.5 text-[11px] text-slate-400 flex items-center gap-2">
+                  <Shield className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                  <span>
+                    Two-step verification enabled: a 6-digit OTP will be emailed after password check.
+                  </span>
+                </div>
+                <button
+                  type="submit"
+                  disabled={loginLoading}
+                  className="w-full py-2.5 px-4 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-semibold rounded-lg flex items-center justify-center gap-2 transition-colors"
+                >
+                  <Lock className="w-3.5 h-3.5" />
+                  <span>{loginLoading ? 'Verifying & Sending OTP...' : 'Continue & Send OTP'}</span>
+                </button>
+              </form>
+            ) : (
+              <form onSubmit={handleVerifyAdminOtp} className="space-y-4 text-xs">
+                <div className="bg-emerald-950/40 border border-emerald-500/30 text-emerald-200 rounded-lg p-3.5 space-y-1">
+                  <div className="flex items-center gap-2 font-semibold text-emerald-300">
+                    <Mail className="w-4 h-4 shrink-0" />
+                    <span>Email Verification Required</span>
+                  </div>
+                  <p className="text-[11px] text-emerald-200/90 leading-relaxed">
+                    {adminOtpNotice ||
+                      `Enter the 6-digit verification code sent to ${adminOtpChallenge.maskedEmail}.`}
+                  </p>
+                </div>
+
+                <div>
+                  <label className="block text-slate-300 font-medium mb-1.5">
+                    6-Digit Verification Code
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    maxLength={6}
+                    required
+                    autoFocus
+                    value={adminOtpInput}
+                    onChange={(e) =>
+                      setAdminOtpInput(e.target.value.replace(/\D/g, '').slice(0, 6))
+                    }
+                    placeholder="000000"
+                    className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3.5 py-3 text-center text-xl tracking-[0.4em] text-white font-mono focus:outline-none focus:border-emerald-500"
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={loginLoading || adminOtpInput.length !== 6}
+                  className="w-full py-2.5 px-4 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-semibold rounded-lg flex items-center justify-center gap-2 transition-colors"
+                >
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  <span>{loginLoading ? 'Verifying Code...' : 'Verify & Sign In'}</span>
+                </button>
+
+                <div className="flex items-center justify-between gap-2 pt-1">
+                  <button
+                    type="button"
+                    disabled={adminOtpCooldown > 0 || resendingAdminOtp}
+                    onClick={handleResendAdminOtp}
+                    className="text-emerald-400 hover:text-emerald-300 disabled:text-slate-500 font-medium flex items-center gap-1.5 transition-colors"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${resendingAdminOtp ? 'animate-spin' : ''}`} />
+                    <span>
+                      {resendingAdminOtp
+                        ? 'Resending...'
+                        : adminOtpCooldown > 0
+                        ? `Resend OTP in ${adminOtpCooldown}s`
+                        : 'Resend OTP'}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAdminOtpChallenge(null);
+                      setAdminOtpInput('');
+                      setAdminOtpNotice(null);
+                      setLoginError(null);
+                    }}
+                    className="text-slate-400 hover:text-slate-200 font-medium transition-colors"
+                  >
+                    ← Back to Password
+                  </button>
+                </div>
+              </form>
+            )}
 
             <div className="pt-4 border-t border-slate-800 space-y-2 text-xs">
               <button
