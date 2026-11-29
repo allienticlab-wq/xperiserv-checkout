@@ -17,6 +17,8 @@ import {
   Truck,
   ExternalLink,
   Globe,
+  Repeat,
+  Tag,
 } from 'lucide-react';
 import {
   XperiservPolicyFooter,
@@ -28,6 +30,15 @@ import {
   XPERISERV_POLICY_VERSION,
   XperiservPolicy,
 } from '../data/xperiservPolicies.ts';
+import {
+  ACCENT_STYLES,
+  DEFAULT_GLOBAL_CHECKOUT_BRANDING,
+  GlobalCheckoutBranding,
+  PaymentLinkZohoConfig,
+  normalizeGlobalCheckoutBranding,
+  normalizePaymentLinkZohoConfig,
+  sanitizeSafeHttpUrl,
+} from '../types/zohoCheckout.ts';
 
 interface CheckoutItem {
   productId?: number;
@@ -261,6 +272,22 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
   const [privateQuantity, setPrivateQuantity] = useState<number>(1);
   const [privatePaymentResult, setPrivatePaymentResult] = useState<any | null>(null);
 
+  // Zoho Checkout Parity State: Branding, Customer-Entered Amount, Dynamic Custom Fields, Live Link Coupons & Post-Payment Redirect
+  const [globalBranding, setGlobalBranding] = useState<GlobalCheckoutBranding>({
+    ...DEFAULT_GLOBAL_CHECKOUT_BRANDING,
+  });
+  const [customAmountRupeesInput, setCustomAmountRupeesInput] = useState<string>('');
+  const [customFieldValues, setCustomFieldValues] = useState<Record<string, any>>({});
+  const [linkCouponPreview, setLinkCouponPreview] = useState<{
+    code: string;
+    discountPaise: number;
+    description?: string;
+  } | null>(null);
+  const [linkCouponError, setLinkCouponError] = useState<string | null>(null);
+  const [validatingLinkCoupon, setValidatingLinkCoupon] = useState<boolean>(false);
+  const [redirectCountdown, setRedirectCountdown] = useState<number | null>(null);
+  const [redirectCancelled, setRedirectCancelled] = useState<boolean>(false);
+
   // Public Order Tracking State (/track-order — Direct Order ID lookup, no OTP required)
   const [trackOrderIdInput, setTrackOrderIdInput] = useState<string>(
     initialTrackOrderId || order?.orderNumber || ''
@@ -312,6 +339,15 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
         }
       })
       .catch(() => {});
+
+    fetch('/api/v1/checkout-branding')
+      .then((res) => res.json())
+      .then((data) => {
+        if (data?.branding) {
+          setGlobalBranding(normalizeGlobalCheckoutBranding(data.branding));
+        }
+      })
+      .catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -346,14 +382,43 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
   // Fetch Private Purchase Link details from server (/api/v1/pay/:token)
   const fetchPrivateLinkInfo = async (tokenToLoad: string) => {
     if (!tokenToLoad) return;
+    const urlParams = new URLSearchParams(window.location.search);
+    const hasCallbackTxnid = Boolean(
+      urlParams.get('payu_txnid') ||
+        urlParams.get('payglocal_txnid') ||
+        urlParams.get('zoho_txnid') ||
+        urlParams.get('easebuzz_txnid') ||
+        urlParams.get('paypal_txnid')
+    );
     setPrivateLinkLoading(true);
-    setErrorMessage(null);
-    setPrivatePaymentResult(null);
+    if (!hasCallbackTxnid) {
+      setErrorMessage(null);
+      setPrivatePaymentResult(null);
+    }
     try {
       const res = await fetch(`/api/v1/pay/${encodeURIComponent(tokenToLoad)}`);
       const data = await res.json();
       setPrivateLinkData(data);
       setPrivateQuantity(1);
+      setLinkCouponPreview(null);
+      setLinkCouponError(null);
+      const zCfg = normalizePaymentLinkZohoConfig(data?.zohoConfig);
+      if (data?.checkoutBranding) {
+        setGlobalBranding(normalizeGlobalCheckoutBranding(data.checkoutBranding));
+      }
+      if (zCfg.pricingMode === 'CUSTOMER_AMOUNT') {
+        const defaultAmt =
+          zCfg.suggestedAmountsRupees?.[0] ||
+          Math.max(1, Math.round((data?.product?.unitPricePaise || 50000) / 100));
+        setCustomAmountRupeesInput(String(defaultAmt));
+      } else {
+        setCustomAmountRupeesInput('');
+      }
+      const initialFields: Record<string, any> = {};
+      for (const f of zCfg.customFields || []) {
+        initialFields[f.id] = f.type === 'checkbox' ? false : '';
+      }
+      setCustomFieldValues(initialFields);
     } catch (err: any) {
       setPrivateLinkData({
         valid: false,
@@ -643,20 +708,66 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
       exchangeRate: activeCurrencyMeta.rateFromInr,
     });
 
+    const linkZoho = normalizePaymentLinkZohoConfig(privateLinkData?.zohoConfig);
+    const parsedCustomRupees = Number(customAmountRupeesInput);
+    if (linkZoho.pricingMode === 'CUSTOMER_AMOUNT') {
+      if (!Number.isFinite(parsedCustomRupees) || parsedCustomRupees <= 0) {
+        setErrorMessage('Please enter a valid payment amount in INR.');
+        setProcessing(false);
+        return;
+      }
+      const enteredPaise = Math.round(parsedCustomRupees * 100);
+      if (linkZoho.minAmountPaise && enteredPaise < linkZoho.minAmountPaise) {
+        setErrorMessage(`Minimum allowed amount is ${formatBaseINR(linkZoho.minAmountPaise)}.`);
+        setProcessing(false);
+        return;
+      }
+      if (linkZoho.maxAmountPaise && enteredPaise > linkZoho.maxAmountPaise) {
+        setErrorMessage(`Maximum allowed amount is ${formatBaseINR(linkZoho.maxAmountPaise)}.`);
+        setProcessing(false);
+        return;
+      }
+    }
+
+    // Client-side pre-check for required dynamic custom fields (also strictly enforced on server)
+    for (const f of linkZoho.customFields || []) {
+      const v = customFieldValues[f.id];
+      if (f.required) {
+        if (f.type === 'checkbox' && !v) {
+          setErrorMessage(`Please check the required field: "${f.label}"`);
+          setProcessing(false);
+          return;
+        }
+        if (f.type !== 'checkbox' && !String(v ?? '').trim()) {
+          setErrorMessage(`Please fill in the required field: "${f.label}"`);
+          setProcessing(false);
+          return;
+        }
+      }
+    }
+
     try {
       const res = await fetch(`/api/v1/pay/${encodeURIComponent(privateLinkToken)}/checkout`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          quantity: privateQuantity,
+          quantity: linkZoho.pricingMode === 'CUSTOMER_AMOUNT' ? 1 : privateQuantity,
+          customAmountRupees:
+            linkZoho.pricingMode === 'CUSTOMER_AMOUNT' ? parsedCustomRupees : undefined,
+          customFieldValues,
           customerName,
           customerEmail,
           customerMobile,
-          customerGstin: customerGstin.trim().toUpperCase() || undefined,
-          companyName: companyName.trim() || undefined,
+          customerGstin:
+            linkZoho.collectGstin !== false ? customerGstin.trim().toUpperCase() || undefined : undefined,
+          companyName:
+            linkZoho.collectGstin !== false ? companyName.trim() || undefined : undefined,
           billingAddress: serializedPrivateBillingPayload,
           shippingAddress: shippingAddressText || billingAddressText,
-          couponCode: couponInput.trim() || undefined,
+          couponCode:
+            linkZoho.allowCoupons !== false
+              ? linkCouponPreview?.code || couponInput.trim() || undefined
+              : undefined,
           gatewayCode: selectedGatewayCode,
           acceptedTermsAndPrivacy: true,
           acceptedPolicyVersion: XPERISERV_POLICY_VERSION,
@@ -702,20 +813,150 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
 
   const isAlreadyPaid = session?.status === 'Completed' || order?.paymentStatus === 'Captured';
 
+  // Effective Zoho Checkout Branding & Link Configuration
+  const linkZohoCfg: PaymentLinkZohoConfig = normalizePaymentLinkZohoConfig(
+    privateLinkData?.zohoConfig
+  );
+  const activeBranding: GlobalCheckoutBranding = normalizeGlobalCheckoutBranding(
+    privateLinkData?.checkoutBranding || globalBranding
+  );
+  const effectiveThemeMode =
+    portalMode === 'PRIVATE_LINK' && linkZohoCfg.themeMode
+      ? linkZohoCfg.themeMode
+      : activeBranding.themeMode || 'DARK';
+  const effectiveAccentColor =
+    portalMode === 'PRIVATE_LINK' && linkZohoCfg.accentColor
+      ? linkZohoCfg.accentColor
+      : activeBranding.accentColor || 'emerald';
+  const accentStyle = ACCENT_STYLES[effectiveAccentColor] || ACCENT_STYLES.emerald;
+  const isLightTheme = effectiveThemeMode === 'LIGHT';
+
+  const effectiveThankYouTitle =
+    (portalMode === 'PRIVATE_LINK' && linkZohoCfg.thankYouTitle) ||
+    activeBranding.defaultThankYouTitle ||
+    'Payment Verified & Order Confirmed';
+  const effectiveThankYouMessage =
+    (portalMode === 'PRIVATE_LINK' && linkZohoCfg.thankYouMessage) ||
+    activeBranding.defaultThankYouMessage ||
+    '';
+  const effectiveRedirectUrl = sanitizeSafeHttpUrl(
+    (portalMode === 'PRIVATE_LINK' && linkZohoCfg.redirectUrl) ||
+      activeBranding.defaultRedirectUrl ||
+      ''
+  );
+  const effectiveRedirectDelay = Math.max(
+    1,
+    Number(
+      (portalMode === 'PRIVATE_LINK' && linkZohoCfg.redirectDelaySeconds) ||
+        activeBranding.redirectDelaySeconds ||
+        5
+    )
+  );
+  const effectiveBrandLogo = sanitizeSafeHttpUrl(activeBranding.logoUrl || '');
+  const effectiveHeaderTagline = activeBranding.headerTagline || 'checkout.xperiserv.in';
+
+  // Post-payment auto-redirect countdown timer (only when safe http/https URL is configured)
+  useEffect(() => {
+    const activeSuccess = Boolean(privatePaymentResult || paymentResult);
+    if (!activeSuccess || !effectiveRedirectUrl || redirectCancelled) {
+      setRedirectCountdown(null);
+      return;
+    }
+    setRedirectCountdown(effectiveRedirectDelay);
+  }, [privatePaymentResult, paymentResult, effectiveRedirectUrl, effectiveRedirectDelay, redirectCancelled]);
+
+  useEffect(() => {
+    if (redirectCountdown === null || redirectCancelled || !effectiveRedirectUrl) return;
+    if (redirectCountdown <= 0) {
+      window.location.assign(effectiveRedirectUrl);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setRedirectCountdown((prev) => (prev === null ? null : prev - 1));
+    }, 1000);
+    return () => window.clearTimeout(timer);
+  }, [redirectCountdown, redirectCancelled, effectiveRedirectUrl]);
+
+  // Live Coupon Validation for /pay/:slug links
+  const handleValidateLinkCoupon = async (subtotalPaise: number) => {
+    const code = couponInput.trim().toUpperCase();
+    if (!code) {
+      setLinkCouponPreview(null);
+      setLinkCouponError(null);
+      return;
+    }
+    setValidatingLinkCoupon(true);
+    setLinkCouponError(null);
+    try {
+      const res = await fetch('/api/v1/coupons/validate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code, subtotalPaise }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.valid) {
+        setLinkCouponPreview(null);
+        setLinkCouponError(data.error || 'Invalid or expired coupon code');
+      } else {
+        setLinkCouponPreview({
+          code: data.coupon.code,
+          discountPaise: data.discountPaise || 0,
+          description: data.coupon.description || '',
+        });
+        setLinkCouponError(null);
+      }
+    } catch {
+      setLinkCouponPreview(null);
+      setLinkCouponError('Unable to validate coupon right now');
+    } finally {
+      setValidatingLinkCoupon(false);
+    }
+  };
+
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col">
+    <div
+      className={`min-h-screen flex flex-col ${
+        isLightTheme ? 'bg-slate-100 text-slate-900' : 'bg-slate-950 text-slate-100'
+      }`}
+    >
       {/* Top Bar Contract: 3 Zones */}
-      <header className="flex flex-wrap items-center justify-between gap-4 px-6 py-4 border-b border-slate-800 bg-slate-900/80 backdrop-blur">
+      <header
+        className={`flex flex-wrap items-center justify-between gap-4 px-6 py-4 border-b backdrop-blur ${
+          isLightTheme
+            ? 'border-slate-200 bg-white/95 text-slate-900'
+            : 'border-slate-800 bg-slate-900/80 text-slate-100'
+        }`}
+      >
         <div className="flex items-center gap-3 shrink-0">
-          <div className="w-7 h-7 rounded-md bg-emerald-500/15 border border-emerald-500/40 flex items-center justify-center text-emerald-400 font-bold text-sm">
-            A
-          </div>
+          {effectiveBrandLogo ? (
+            <img
+              src={effectiveBrandLogo}
+              alt={brandSettings?.companyName || 'Brand Logo'}
+              referrerPolicy="no-referrer"
+              className="h-8 w-auto max-w-[120px] object-contain rounded"
+            />
+          ) : (
+            <div
+              className="w-7 h-7 rounded-md border flex items-center justify-center font-bold text-sm"
+              style={{
+                backgroundColor: `${accentStyle.hex}22`,
+                borderColor: `${accentStyle.hex}66`,
+                color: accentStyle.hex,
+              }}
+            >
+              A
+            </div>
+          )}
           <div>
-            <span className="text-sm font-bold tracking-tight text-white block">
+            <span
+              className={`text-sm font-bold tracking-tight block ${
+                isLightTheme ? 'text-slate-900' : 'text-white'
+              }`}
+            >
               {brandSettings?.companyName || 'Allientic Lab Technologies'}
             </span>
             <span className="text-[11px] font-mono text-slate-400 block">
-              checkout.xperiserv.in
+              {effectiveHeaderTagline}
             </span>
           </div>
         </div>
@@ -786,7 +1027,121 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
       {/* ===================================================================== */}
       {portalMode === 'PRIVATE_LINK' && (
         <main className="flex-1 max-w-6xl w-full mx-auto px-6 py-8 space-y-6">
-          {privateLinkLoading ? (
+          {privatePaymentResult && !privateLinkData?.valid ? (
+            /* Customer just completed payment on a single-use/final-use link: ALWAYS show verified receipt! */
+            <div className="bg-slate-900 border border-emerald-500/40 rounded-2xl p-8 max-w-3xl mx-auto space-y-6 text-slate-100">
+              <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-800 pb-5">
+                <div className="flex items-center gap-3">
+                  <CheckCircle2 className="w-9 h-9 text-emerald-400 shrink-0" />
+                  <div>
+                    <h1 className="text-lg font-bold text-white">{effectiveThankYouTitle}</h1>
+                    <p className="text-xs text-slate-400">
+                      Order ID:{' '}
+                      <span className="font-mono text-emerald-400 font-semibold">
+                        {privatePaymentResult.order?.orderNumber}
+                      </span>{' '}
+                      · Policy Accepted:{' '}
+                      {privatePaymentResult.order?.acceptedPolicyVersion || XPERISERV_POLICY_VERSION}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRedirectCancelled(true);
+                      setTrackOrderIdInput(privatePaymentResult.order?.orderNumber || '');
+                      setTrackedData(null);
+                      setPortalMode('TRACK_ORDER');
+                    }}
+                    className="px-3.5 py-2 text-xs font-semibold bg-emerald-600 text-white rounded-lg hover:bg-emerald-500"
+                  >
+                    Track Order
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRedirectCancelled(true);
+                      setCustomerInvoiceOrder(privatePaymentResult.order);
+                    }}
+                    className="px-3.5 py-2 text-xs font-medium bg-slate-800 text-slate-200 rounded-lg border border-slate-700 hover:bg-slate-700"
+                  >
+                    Download GST Invoice
+                  </button>
+                </div>
+              </div>
+
+              {effectiveThankYouMessage && (
+                <div className="bg-emerald-950/30 border border-emerald-500/30 rounded-lg p-3.5 text-xs text-emerald-100 leading-relaxed">
+                  {effectiveThankYouMessage}
+                </div>
+              )}
+
+              {effectiveRedirectUrl && (
+                <div className="bg-slate-950 border border-emerald-500/40 rounded-lg p-3.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+                  <div className="text-slate-300">
+                    {redirectCancelled ? (
+                      <span>Auto-redirect paused. You can continue anytime:</span>
+                    ) : (
+                      <span>
+                        Redirecting automatically in{' '}
+                        <span className="font-mono font-bold text-emerald-400">
+                          {redirectCountdown ?? effectiveRedirectDelay}s
+                        </span>
+                        ...
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <a
+                      href={effectiveRedirectUrl}
+                      rel="noopener noreferrer"
+                      className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold inline-flex items-center gap-1"
+                    >
+                      Continue Now
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
+                    {!redirectCancelled && (
+                      <button
+                        type="button"
+                        onClick={() => setRedirectCancelled(true)}
+                        className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300"
+                      >
+                        Stay on Receipt
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs bg-slate-950 border border-slate-800 rounded-lg p-4">
+                <div>
+                  <span className="text-slate-500 block">Order ID</span>
+                  <span className="font-mono text-emerald-400 font-bold text-sm">
+                    {privatePaymentResult.order?.orderNumber}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-slate-500 block">Gateway Transaction ID</span>
+                  <span className="font-mono text-white">
+                    {privatePaymentResult.payment?.transactionId}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-slate-500 block">Payment Gateway</span>
+                  <span className="font-mono text-slate-200">
+                    {privatePaymentResult.payment?.gatewayCode || 'Verified Gateway'}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-slate-500 block">Amount Verified</span>
+                  <span className="font-mono text-emerald-400 font-bold">
+                    {formatINR(privatePaymentResult.order?.totalAmountPaise)}
+                  </span>
+                </div>
+              </div>
+            </div>
+          ) : privateLinkLoading ? (
             <div className="bg-slate-900 border border-slate-800 rounded-xl p-12 text-center text-xs text-slate-400">
               Validating cryptographic purchase token with checkout.xperiserv.in...
             </div>
@@ -801,11 +1156,11 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                   Link Status: {privateLinkData?.reason || 'UNAVAILABLE'}
                 </div>
                 <h1 className="text-xl font-bold text-white">
-                  Private Purchase Link Unavailable or Expired
+                  Purchase Link Unavailable or Limit Reached
                 </h1>
                 <p className="text-xs text-slate-400 max-w-lg mx-auto leading-relaxed">
                   {privateLinkData?.message ||
-                    'This private purchase link has expired, reached its maximum allowed purchase limit, or been revoked by an Allientic Lab Technologies administrator.'}
+                    'This purchase link has expired, reached its maximum allowed purchase limit, or been revoked by an administrator.'}
                 </p>
               </div>
               <div className="bg-slate-950 border border-slate-800 rounded-xl p-4 text-xs text-slate-400 space-y-1">
@@ -835,26 +1190,59 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
               const isPrivateProduct = pProd.isPrivate !== false;
               const isUnlimitedUses =
                 Boolean(pLink.isUnlimited) || Number(pLink.maxPurchases || 0) >= 99999;
-              const unitPaise = Number(pProd.unitPricePaise || 0);
-              const subPaise = unitPaise * privateQuantity;
-              const gstPaise = Math.round((subPaise * Number(pProd.taxRatePercent || 18)) / 100);
+              const isCustomerAmountMode = linkZohoCfg.pricingMode === 'CUSTOMER_AMOUNT';
+              const isRecurringMode = linkZohoCfg.pricingMode === 'RECURRING';
+              const customRupeesVal = Number(customAmountRupeesInput);
+              const effectiveQty = isCustomerAmountMode ? 1 : privateQuantity;
+              const unitPaise = isCustomerAmountMode
+                ? Math.max(0, Math.round((Number.isFinite(customRupeesVal) ? customRupeesVal : 0) * 100))
+                : Number(pProd.unitPricePaise || 0);
+              const setupFeePaise =
+                isRecurringMode && Number(linkZohoCfg.setupFeePaise || 0) > 0
+                  ? Number(linkZohoCfg.setupFeePaise)
+                  : 0;
+              const baseLinePaise = unitPaise * effectiveQty;
+              const subPaise = baseLinePaise + setupFeePaise;
+              const discountPaise =
+                linkZohoCfg.allowCoupons !== false && linkCouponPreview
+                  ? Math.min(subPaise, Number(linkCouponPreview.discountPaise || 0))
+                  : 0;
+              const taxablePaise = Math.max(0, subPaise - discountPaise);
+              const gstPaise = Math.round((taxablePaise * Number(pProd.taxRatePercent || 18)) / 100);
               const shipPaise = Number(pProd.shippingChargesPaise || 0);
-              const finalPayablePaise = subPaise + gstPaise + shipPaise;
+              const finalPayablePaise = taxablePaise + gstPaise + shipPaise;
+              const recurringIntervalLabel =
+                linkZohoCfg.billingFrequency === 'WEEKLY'
+                  ? 'week'
+                  : linkZohoCfg.billingFrequency === 'QUARTERLY'
+                  ? 'quarter'
+                  : linkZohoCfg.billingFrequency === 'YEARLY'
+                  ? 'year'
+                  : 'month';
+              const effectiveCtaLabel =
+                linkZohoCfg.buttonLabel || activeBranding.defaultButtonLabel || '';
 
               return (
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
                   {/* Left Column: Dedicated Single-Product Summary */}
-                  <section className="lg:col-span-5 bg-slate-900 border border-slate-800 rounded-xl p-6 space-y-5">
-                    <div className="flex items-center justify-between border-b border-slate-800 pb-4">
+                  <section className="lg:col-span-5 bg-slate-900 border border-slate-800 rounded-xl p-6 space-y-5 text-slate-100">
+                    <div className="flex items-center justify-between border-b border-slate-800 pb-4 gap-2">
                       <div>
-                        <span className="text-[11px] font-mono text-emerald-400 uppercase">
-                          {isPrivateProduct
+                        <span
+                          className="text-[11px] font-mono uppercase font-semibold"
+                          style={{ color: accentStyle.hex }}
+                        >
+                          {isCustomerAmountMode
+                            ? 'Flexible Payment / Donation'
+                            : isRecurringMode
+                            ? `Recurring Plan · Billed Every ${recurringIntervalLabel}`
+                            : isPrivateProduct
                             ? 'Dedicated Private Product Checkout'
                             : 'Direct Product Custom Link Checkout'}
                         </span>
                         <h2 className="text-base font-bold text-white mt-0.5">{pProd.name}</h2>
                       </div>
-                      <span className="px-2.5 py-1 rounded bg-slate-950 border border-slate-800 text-[11px] font-mono text-slate-300">
+                      <span className="px-2.5 py-1 rounded bg-slate-950 border border-slate-800 text-[11px] font-mono text-slate-300 shrink-0">
                         {pProd.sku}
                       </span>
                     </div>
@@ -872,9 +1260,100 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
 
                     <p className="text-xs text-slate-300 leading-relaxed">{pProd.description}</p>
 
+                    {/* Zoho Checkout Pricing Mode: Customer-Entered Amount / Donations */}
+                    {isCustomerAmountMode && (
+                      <div className="bg-slate-950 border border-slate-700 rounded-xl p-4 space-y-3">
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="font-semibold text-white">Enter Amount (INR)</span>
+                          <span className="text-[11px] font-mono text-slate-400">
+                            Min {formatBaseINR(linkZohoCfg.minAmountPaise || 1000)}
+                            {linkZohoCfg.maxAmountPaise
+                              ? ` · Max ${formatBaseINR(linkZohoCfg.maxAmountPaise)}`
+                              : ''}
+                          </span>
+                        </div>
+                        {Array.isArray(linkZohoCfg.suggestedAmountsRupees) &&
+                          linkZohoCfg.suggestedAmountsRupees.length > 0 && (
+                            <div className="flex flex-wrap gap-2">
+                              {linkZohoCfg.suggestedAmountsRupees.map((amt) => {
+                                const activeChip = Number(customAmountRupeesInput) === amt;
+                                return (
+                                  <button
+                                    key={amt}
+                                    type="button"
+                                    onClick={() => {
+                                      setCustomAmountRupeesInput(String(amt));
+                                      setLinkCouponPreview(null);
+                                    }}
+                                    className={`px-3 py-1.5 rounded-lg text-xs font-mono font-semibold border transition-colors ${
+                                      activeChip
+                                        ? 'text-white border-transparent'
+                                        : 'bg-slate-900 border-slate-800 text-slate-300 hover:text-white'
+                                    }`}
+                                    style={
+                                      activeChip ? { backgroundColor: accentStyle.hex } : undefined
+                                    }
+                                  >
+                                    ₹{amt.toLocaleString('en-IN')}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          )}
+                        <div className="flex items-center bg-slate-900 border border-slate-700 rounded-lg overflow-hidden">
+                          <span className="px-3 py-2 text-sm font-mono font-bold text-slate-400 border-r border-slate-800">
+                            ₹
+                          </span>
+                          <input
+                            type="number"
+                            min={Math.max(1, Math.round((linkZohoCfg.minAmountPaise || 1000) / 100))}
+                            max={
+                              linkZohoCfg.maxAmountPaise
+                                ? Math.round(linkZohoCfg.maxAmountPaise / 100)
+                                : undefined
+                            }
+                            step="1"
+                            value={customAmountRupeesInput}
+                            onChange={(e) => {
+                              setCustomAmountRupeesInput(e.target.value);
+                              setLinkCouponPreview(null);
+                            }}
+                            placeholder="Enter custom INR amount"
+                            className="flex-1 bg-transparent px-3 py-2 text-sm font-mono font-bold text-white focus:outline-none"
+                          />
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Zoho Checkout Pricing Mode: Recurring Plan Summary */}
+                    {isRecurringMode && (
+                      <div className="bg-slate-950 border border-indigo-500/40 rounded-xl p-3.5 space-y-1.5 text-xs">
+                        <div className="flex items-center gap-2 font-semibold text-indigo-300">
+                          <Repeat className="w-3.5 h-3.5" />
+                          <span>
+                            Recurring Subscription · {formatINR(unitPaise)} / {recurringIntervalLabel}
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-slate-400">
+                          {linkZohoCfg.billingCycles && linkZohoCfg.billingCycles > 0
+                            ? `Billed for ${linkZohoCfg.billingCycles} billing cycles.`
+                            : 'Auto-renews until cancelled.'}
+                          {setupFeePaise > 0
+                            ? ` Includes one-time setup fee of ${formatINR(setupFeePaise)}.`
+                            : ''}
+                        </div>
+                      </div>
+                    )}
+
                     <div className="bg-slate-950 border border-slate-800 rounded-lg p-3.5 space-y-2 text-xs">
                       <div className="flex justify-between">
-                        <span className="text-slate-400">Unit Price</span>
+                        <span className="text-slate-400">
+                          {isCustomerAmountMode
+                            ? 'Selected Contribution'
+                            : isRecurringMode
+                            ? `Plan Price (per ${recurringIntervalLabel})`
+                            : 'Unit Price'}
+                        </span>
                         <span className="font-mono font-semibold text-white">
                           {formatINR(unitPaise)}
                         </span>
@@ -901,49 +1380,72 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                       </div>
                     </div>
 
-                    {/* Quantity Selector (if permitted by private product / link) */}
-                    {pLink.allowQuantity ? (
-                      <div className="flex items-center justify-between pt-2 border-t border-slate-800 text-xs">
-                        <span className="text-slate-300 font-medium">
-                          Select Quantity (Max {pProd.maxQuantityPerOrder})
-                        </span>
-                        <div className="flex items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => setPrivateQuantity((q) => Math.max(1, q - 1))}
-                            className="w-7 h-7 rounded bg-slate-950 border border-slate-800 text-white font-bold"
-                          >
-                            -
-                          </button>
-                          <span className="font-mono text-sm font-bold text-white w-8 text-center">
-                            {privateQuantity}
+                    {/* Quantity Selector (hidden for Customer-Entered Amount mode) */}
+                    {!isCustomerAmountMode &&
+                      (pLink.allowQuantity ? (
+                        <div className="flex items-center justify-between pt-2 border-t border-slate-800 text-xs">
+                          <span className="text-slate-300 font-medium">
+                            Select Quantity (Max {pProd.maxQuantityPerOrder})
                           </span>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setPrivateQuantity((q) =>
-                                Math.min(pProd.maxQuantityPerOrder || 5, q + 1)
-                              )
-                            }
-                            className="w-7 h-7 rounded bg-slate-950 border border-slate-800 text-white font-bold"
-                          >
-                            +
-                          </button>
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setPrivateQuantity((q) => Math.max(1, q - 1));
+                                setLinkCouponPreview(null);
+                              }}
+                              className="w-7 h-7 rounded bg-slate-950 border border-slate-800 text-white font-bold"
+                            >
+                              -
+                            </button>
+                            <span className="font-mono text-sm font-bold text-white w-8 text-center">
+                              {privateQuantity}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setPrivateQuantity((q) =>
+                                  Math.min(pProd.maxQuantityPerOrder || 5, q + 1)
+                                );
+                                setLinkCouponPreview(null);
+                              }}
+                              className="w-7 h-7 rounded bg-slate-950 border border-slate-800 text-white font-bold"
+                            >
+                              +
+                            </button>
+                          </div>
                         </div>
-                      </div>
-                    ) : (
-                      <div className="text-xs text-slate-400 pt-2 border-t border-slate-800">
-                        Quantity fixed to <span className="font-mono text-white">1 unit</span> by
-                        administrator link policy.
-                      </div>
-                    )}
+                      ) : (
+                        <div className="text-xs text-slate-400 pt-2 border-t border-slate-800">
+                          Quantity fixed to <span className="font-mono text-white">1 unit</span> by
+                          administrator link policy.
+                        </div>
+                      ))}
 
-                    {/* Price, GST & Shipping Breakdown */}
+                    {/* Price, Setup Fee, Coupon Discount, GST & Shipping Breakdown */}
                     <div className="space-y-2 pt-3 border-t border-slate-800 text-xs">
                       <div className="flex justify-between text-slate-400">
-                        <span>Subtotal ({privateQuantity} × {formatINR(unitPaise)})</span>
-                        <span className="font-mono text-slate-200">{formatINR(subPaise)}</span>
+                        <span>
+                          {isCustomerAmountMode
+                            ? 'Amount'
+                            : `Subtotal (${effectiveQty} × ${formatINR(unitPaise)})`}
+                        </span>
+                        <span className="font-mono text-slate-200">{formatINR(baseLinePaise)}</span>
                       </div>
+                      {setupFeePaise > 0 && (
+                        <div className="flex justify-between text-slate-400">
+                          <span>One-Time Setup / Onboarding Fee</span>
+                          <span className="font-mono text-slate-200">{formatINR(setupFeePaise)}</span>
+                        </div>
+                      )}
+                      {discountPaise > 0 && linkCouponPreview && (
+                        <div className="flex justify-between text-emerald-400">
+                          <span>Coupon ({linkCouponPreview.code})</span>
+                          <span className="font-mono font-semibold">
+                            -{formatINR(discountPaise)}
+                          </span>
+                        </div>
+                      )}
                       <div className="flex justify-between text-slate-400">
                         <span>GST ({pProd.taxRatePercent || 18}%)</span>
                         <span className="font-mono text-slate-200">{formatINR(gstPaise)}</span>
@@ -956,7 +1458,7 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                       </div>
                       <div className="flex justify-between text-sm font-bold text-white pt-2 border-t border-slate-800">
                         <span>Final Payable Amount</span>
-                        <span className="font-mono text-base text-emerald-400">
+                        <span className="font-mono text-base" style={{ color: accentStyle.hex }}>
                           {formatINR(finalPayablePaise)}
                         </span>
                       </div>
@@ -964,7 +1466,7 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                   </section>
 
                   {/* Right Column: Private Product Billing, Policy Acceptance & Gateway Payment */}
-                  <section className="lg:col-span-7 bg-slate-900 border border-slate-800 rounded-xl p-6 space-y-6">
+                  <section className="lg:col-span-7 bg-slate-900 border border-slate-800 rounded-xl p-6 space-y-6 text-slate-100">
                     {privatePaymentResult ? (
                       <div className="space-y-6">
                         <div className="flex items-start justify-between gap-4 border-b border-slate-800 pb-5">
@@ -972,9 +1474,7 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                             <CheckCircle2 className="w-8 h-8 text-emerald-400 shrink-0" />
                             <div>
                               <h2 className="text-lg font-bold text-white">
-                                {isPrivateProduct
-                                  ? 'Private Link Order Confirmed & Verified'
-                                  : 'Order Confirmed & Verified'}
+                                {effectiveThankYouTitle}
                               </h2>
                               <p className="text-xs text-slate-400">
                                 Order ID:{' '}
@@ -989,6 +1489,7 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                             <button
                               type="button"
                               onClick={() => {
+                                setRedirectCancelled(true);
                                 setTrackOrderIdInput(privatePaymentResult.order?.orderNumber);
                                 setTrackedData(null);
                                 setPortalMode('TRACK_ORDER');
@@ -999,13 +1500,59 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                             </button>
                             <button
                               type="button"
-                              onClick={() => setCustomerInvoiceOrder(privatePaymentResult.order)}
+                              onClick={() => {
+                                setRedirectCancelled(true);
+                                setCustomerInvoiceOrder(privatePaymentResult.order);
+                              }}
                               className="px-3 py-2 text-xs font-medium bg-slate-800 text-slate-200 rounded-lg border border-slate-700 hover:bg-slate-700"
                             >
                               Download GST Invoice
                             </button>
                           </div>
                         </div>
+
+                        {effectiveThankYouMessage && (
+                          <div className="bg-emerald-950/30 border border-emerald-500/30 rounded-lg p-3.5 text-xs text-emerald-100 leading-relaxed">
+                            {effectiveThankYouMessage}
+                          </div>
+                        )}
+
+                        {effectiveRedirectUrl && (
+                          <div className="bg-slate-950 border border-emerald-500/40 rounded-lg p-3.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+                            <div className="text-slate-300">
+                              {redirectCancelled ? (
+                                <span>Auto-redirect paused. Continue anytime:</span>
+                              ) : (
+                                <span>
+                                  Redirecting automatically in{' '}
+                                  <span className="font-mono font-bold text-emerald-400">
+                                    {redirectCountdown ?? effectiveRedirectDelay}s
+                                  </span>
+                                  ...
+                                </span>
+                              )}
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <a
+                                href={effectiveRedirectUrl}
+                                rel="noopener noreferrer"
+                                className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold inline-flex items-center gap-1"
+                              >
+                                Continue Now
+                                <ExternalLink className="w-3 h-3" />
+                              </a>
+                              {!redirectCancelled && (
+                                <button
+                                  type="button"
+                                  onClick={() => setRedirectCancelled(true)}
+                                  className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300"
+                                >
+                                  Stay on Receipt
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        )}
 
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs bg-slate-950 border border-slate-800 rounded-lg p-4">
                           <div>
@@ -1086,43 +1633,76 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                               className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 font-mono text-slate-100"
                             />
                           </div>
-                          <div>
-                            <label className="block text-slate-400 mb-1">
-                              Customer GSTIN (Optional — 15-Digit GST No.)
-                            </label>
-                            <input
-                              type="text"
-                              maxLength={15}
-                              value={customerGstin}
-                              onChange={(e) => setCustomerGstin(e.target.value.toUpperCase())}
-                              placeholder="15-character GSTIN"
-                              className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 font-mono text-slate-100 uppercase"
-                            />
-                          </div>
-                          <div>
-                            <label className="block text-slate-400 mb-1">
-                              Company / Legal Entity Name (Optional)
-                            </label>
-                            <input
-                              type="text"
-                              value={companyName}
-                              onChange={(e) => setCompanyName(e.target.value)}
-                              placeholder="Company or Organization"
-                              className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-slate-100"
-                            />
-                          </div>
-                          <div>
-                            <label className="block text-slate-400 mb-1">
-                              Promo / Partner Coupon (Optional)
-                            </label>
-                            <input
-                              type="text"
-                              value={couponInput}
-                              onChange={(e) => setCouponInput(e.target.value.toUpperCase())}
-                              placeholder="Enter promo code"
-                              className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 font-mono text-slate-100"
-                            />
-                          </div>
+                          {linkZohoCfg.collectGstin !== false && (
+                            <>
+                              <div>
+                                <label className="block text-slate-400 mb-1">
+                                  Customer GSTIN (Optional — 15-Digit GST No.)
+                                </label>
+                                <input
+                                  type="text"
+                                  maxLength={15}
+                                  value={customerGstin}
+                                  onChange={(e) => setCustomerGstin(e.target.value.toUpperCase())}
+                                  placeholder="15-character GSTIN"
+                                  className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 font-mono text-slate-100 uppercase"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-slate-400 mb-1">
+                                  Company / Legal Entity Name (Optional)
+                                </label>
+                                <input
+                                  type="text"
+                                  value={companyName}
+                                  onChange={(e) => setCompanyName(e.target.value)}
+                                  placeholder="Company or Organization"
+                                  className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-slate-100"
+                                />
+                              </div>
+                            </>
+                          )}
+                          {linkZohoCfg.allowCoupons !== false && (
+                            <div>
+                              <label className="block text-slate-400 mb-1">
+                                Promo / Discount Coupon (Optional)
+                              </label>
+                              <div className="flex gap-1.5">
+                                <input
+                                  type="text"
+                                  value={couponInput}
+                                  onChange={(e) => {
+                                    setCouponInput(e.target.value.toUpperCase());
+                                    if (linkCouponPreview) setLinkCouponPreview(null);
+                                    if (linkCouponError) setLinkCouponError(null);
+                                  }}
+                                  placeholder="Enter promo code"
+                                  className="flex-1 bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 font-mono text-slate-100"
+                                />
+                                <button
+                                  type="button"
+                                  disabled={validatingLinkCoupon || !couponInput.trim()}
+                                  onClick={() => handleValidateLinkCoupon(subPaise)}
+                                  className="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-emerald-300 font-semibold border border-slate-700 whitespace-nowrap"
+                                >
+                                  {validatingLinkCoupon ? '...' : 'Apply'}
+                                </button>
+                              </div>
+                              {linkCouponPreview && (
+                                <div className="mt-1 text-[11px] text-emerald-400 flex items-center gap-1">
+                                  <Tag className="w-3 h-3" />
+                                  <span>
+                                    Applied {linkCouponPreview.code}: -{formatINR(discountPaise)}
+                                  </span>
+                                </div>
+                              )}
+                              {linkCouponError && (
+                                <div className="mt-1 text-[11px] text-rose-400">
+                                  {linkCouponError}
+                                </div>
+                              )}
+                            </div>
+                          )}
                           <div>
                             <label className="block text-slate-400 mb-1">Billing Address *</label>
                             <input
@@ -1133,10 +1713,10 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                               className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-slate-100"
                             />
                           </div>
-                          {shipPaise > 0 && (
+                          {(shipPaise > 0 || linkZohoCfg.collectShippingAddress) && (
                             <div className="sm:col-span-2">
                               <label className="block text-slate-400 mb-1">
-                                Shipping Address (Hardware Delivery) *
+                                Shipping / Delivery Address *
                               </label>
                               <input
                                 type="text"
@@ -1148,6 +1728,97 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                             </div>
                           )}
                         </div>
+
+                        {/* Zoho Checkout Dynamic Custom Form Fields */}
+                        {Array.isArray(linkZohoCfg.customFields) &&
+                          linkZohoCfg.customFields.length > 0 && (
+                            <div className="bg-slate-950 border border-slate-800 rounded-xl p-4 space-y-3 text-xs">
+                              <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                                Additional Details
+                              </div>
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                {linkZohoCfg.customFields.map((field) => {
+                                  const val = customFieldValues[field.id];
+                                  if (field.type === 'checkbox') {
+                                    return (
+                                      <label
+                                        key={field.id}
+                                        className="sm:col-span-2 flex items-center gap-2 text-slate-200 cursor-pointer"
+                                      >
+                                        <input
+                                          type="checkbox"
+                                          required={field.required}
+                                          checked={Boolean(val)}
+                                          onChange={(e) =>
+                                            setCustomFieldValues((prev) => ({
+                                              ...prev,
+                                              [field.id]: e.target.checked,
+                                            }))
+                                          }
+                                          className="rounded border-slate-700 bg-slate-900"
+                                        />
+                                        <span>
+                                          {field.label}
+                                          {field.required ? ' *' : ''}
+                                        </span>
+                                      </label>
+                                    );
+                                  }
+                                  if (field.type === 'select') {
+                                    return (
+                                      <div key={field.id}>
+                                        <label className="block text-slate-400 mb-1">
+                                          {field.label}
+                                          {field.required ? ' *' : ''}
+                                        </label>
+                                        <select
+                                          required={field.required}
+                                          value={String(val ?? '')}
+                                          onChange={(e) =>
+                                            setCustomFieldValues((prev) => ({
+                                              ...prev,
+                                              [field.id]: e.target.value,
+                                            }))
+                                          }
+                                          className="w-full bg-slate-900 border border-slate-800 rounded-lg px-3 py-2 text-slate-100"
+                                        >
+                                          <option value="">
+                                            {field.placeholder || 'Select an option'}
+                                          </option>
+                                          {(field.options || []).map((opt) => (
+                                            <option key={opt} value={opt}>
+                                              {opt}
+                                            </option>
+                                          ))}
+                                        </select>
+                                      </div>
+                                    );
+                                  }
+                                  return (
+                                    <div key={field.id}>
+                                      <label className="block text-slate-400 mb-1">
+                                        {field.label}
+                                        {field.required ? ' *' : ''}
+                                      </label>
+                                      <input
+                                        type={field.type}
+                                        required={field.required}
+                                        value={String(val ?? '')}
+                                        onChange={(e) =>
+                                          setCustomFieldValues((prev) => ({
+                                            ...prev,
+                                            [field.id]: e.target.value,
+                                          }))
+                                        }
+                                        placeholder={field.placeholder || ''}
+                                        className="w-full bg-slate-900 border border-slate-800 rounded-lg px-3 py-2 text-slate-100"
+                                      />
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          )}
 
                         {/* Payment Gateway Selection: PayU India, Easebuzz, Zoho Payments (Domestic India), PayPal, or PayGlocal */}
                         <div className="space-y-2">
@@ -1280,6 +1951,8 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                                 ? 'Zoho Payments'
                                 : selectedGatewayCode === 'EASEBUZZ'
                                 ? 'Easebuzz India'
+                                : selectedGatewayCode === 'PAYPAL'
+                                ? 'PayPal'
                                 : 'PayGlocal'}{' '}
                               Secure Checkout Session Ready
                             </div>
@@ -1289,6 +1962,8 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                                 ? 'Zoho Payments'
                                 : selectedGatewayCode === 'EASEBUZZ'
                                 ? 'Easebuzz India'
+                                : selectedGatewayCode === 'PAYPAL'
+                                ? 'PayPal'
                                 : 'PayGlocal'}
                               &apos;s hosted checkout page securely in the top window:
                             </p>
@@ -1305,6 +1980,8 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                                   ? 'Zoho Payments'
                                   : selectedGatewayCode === 'EASEBUZZ'
                                   ? 'Easebuzz India'
+                                  : selectedGatewayCode === 'PAYPAL'
+                                  ? 'PayPal'
                                   : 'PayGlocal'}{' '}
                                 Payment Page
                               </span>
@@ -1314,13 +1991,16 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
 
                         <button
                           type="submit"
-                          disabled={processing || !acceptedTermsAndPrivacy}
-                          className="w-full py-3 px-5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-semibold text-sm flex items-center justify-center gap-2"
+                          disabled={processing || !acceptedTermsAndPrivacy || finalPayablePaise <= 0}
+                          style={{ backgroundColor: accentStyle.hex }}
+                          className="w-full py-3 px-5 rounded-xl hover:brightness-110 disabled:opacity-50 text-white font-semibold text-sm flex items-center justify-center gap-2 transition-all"
                         >
                           <Lock className="w-4 h-4" />
                           <span>
                             {processing
                               ? 'Verifying Gateway Signature...'
+                              : effectiveCtaLabel
+                              ? `${effectiveCtaLabel} · ${formatINR(finalPayablePaise)}`
                               : `Pay ${formatINR(finalPayablePaise)} via ${
                                   selectedGatewayCode === 'PAYU'
                                     ? 'PayU India'
@@ -2121,6 +2801,8 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                             ? 'Zoho Payments'
                             : selectedGatewayCode === 'EASEBUZZ'
                             ? 'Easebuzz India'
+                            : selectedGatewayCode === 'PAYPAL'
+                            ? 'PayPal'
                             : 'PayGlocal'}{' '}
                           Secure Checkout Session Ready
                         </div>
@@ -2130,6 +2812,8 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                             ? 'Zoho Payments'
                             : selectedGatewayCode === 'EASEBUZZ'
                             ? 'Easebuzz India'
+                            : selectedGatewayCode === 'PAYPAL'
+                            ? 'PayPal'
                             : 'PayGlocal'}
                           &apos;s hosted checkout page securely in the top window:
                         </p>
@@ -2146,6 +2830,8 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                               ? 'Zoho Payments'
                               : selectedGatewayCode === 'EASEBUZZ'
                               ? 'Easebuzz India'
+                              : selectedGatewayCode === 'PAYPAL'
+                              ? 'PayPal'
                               : 'PayGlocal'}{' '}
                             Payment Page
                           </span>

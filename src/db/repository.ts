@@ -46,6 +46,124 @@ import {
   normalizeZohoCpaasRegion,
 } from '../services/notification.service.ts';
 import { XPERISERV_POLICY_VERSION } from '../data/xperiservPolicies.ts';
+import {
+  DEFAULT_GLOBAL_CHECKOUT_BRANDING,
+  DEFAULT_LINK_ZOHO_CONFIG,
+  GlobalCheckoutBranding,
+  PaymentLinkZohoConfig,
+  normalizeGlobalCheckoutBranding,
+  normalizePaymentLinkZohoConfig,
+} from '../types/zohoCheckout.ts';
+
+const LINK_ZOHO_CONFIGS_KEY = 'zoho_checkout_link_configs';
+const GLOBAL_BRANDING_KEY = 'zoho_checkout_page_branding';
+
+export async function getGlobalCheckoutBranding(): Promise<GlobalCheckoutBranding> {
+  await ensureSeeded();
+  const rows = await db
+    .select()
+    .from(systemSettings)
+    .where(eq(systemSettings.settingKey, GLOBAL_BRANDING_KEY));
+  if (!rows[0]) return { ...DEFAULT_GLOBAL_CHECKOUT_BRANDING };
+  try {
+    return normalizeGlobalCheckoutBranding(JSON.parse(rows[0].settingValueJson));
+  } catch {
+    return { ...DEFAULT_GLOBAL_CHECKOUT_BRANDING };
+  }
+}
+
+export async function saveGlobalCheckoutBranding(
+  input: Partial<GlobalCheckoutBranding>,
+  updatedBy = 'admin@xperiserv.in'
+): Promise<GlobalCheckoutBranding> {
+  await ensureSeeded();
+  const current = await getGlobalCheckoutBranding();
+  const next = normalizeGlobalCheckoutBranding({ ...current, ...input });
+  const existing = await db
+    .select()
+    .from(systemSettings)
+    .where(eq(systemSettings.settingKey, GLOBAL_BRANDING_KEY));
+  if (existing[0]) {
+    await db
+      .update(systemSettings)
+      .set({
+        settingValueJson: JSON.stringify(next),
+        updatedBy,
+        updatedAt: new Date(),
+      })
+      .where(eq(systemSettings.id, existing[0].id));
+  } else {
+    await db.insert(systemSettings).values({
+      settingKey: GLOBAL_BRANDING_KEY,
+      settingValueJson: JSON.stringify(next),
+      updatedBy,
+    });
+  }
+  return next;
+}
+
+export async function getAllPaymentLinkZohoConfigs(): Promise<Record<string, PaymentLinkZohoConfig>> {
+  await ensureSeeded();
+  const rows = await db
+    .select()
+    .from(systemSettings)
+    .where(eq(systemSettings.settingKey, LINK_ZOHO_CONFIGS_KEY));
+  if (!rows[0]) return {};
+  try {
+    const parsed = JSON.parse(rows[0].settingValueJson) || {};
+    const out: Record<string, PaymentLinkZohoConfig> = {};
+    for (const [k, v] of Object.entries(parsed)) {
+      out[k] = normalizePaymentLinkZohoConfig(v as any);
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+export async function getPaymentLinkZohoConfig(linkId: number): Promise<PaymentLinkZohoConfig> {
+  const all = await getAllPaymentLinkZohoConfigs();
+  return all[String(linkId)] || { ...DEFAULT_LINK_ZOHO_CONFIG };
+}
+
+export async function savePaymentLinkZohoConfig(
+  linkId: number,
+  partial: Partial<PaymentLinkZohoConfig>,
+  updatedBy = 'admin@xperiserv.in'
+): Promise<PaymentLinkZohoConfig> {
+  await ensureSeeded();
+  const all = await getAllPaymentLinkZohoConfigs();
+  const prev = all[String(linkId)] || { ...DEFAULT_LINK_ZOHO_CONFIG };
+  const merged = normalizePaymentLinkZohoConfig({ ...prev, ...partial });
+  all[String(linkId)] = merged;
+
+  const existing = await db
+    .select()
+    .from(systemSettings)
+    .where(eq(systemSettings.settingKey, LINK_ZOHO_CONFIGS_KEY));
+  if (existing[0]) {
+    await db
+      .update(systemSettings)
+      .set({
+        settingValueJson: JSON.stringify(all),
+        updatedBy,
+        updatedAt: new Date(),
+      })
+      .where(eq(systemSettings.id, existing[0].id));
+  } else {
+    await db.insert(systemSettings).values({
+      settingKey: LINK_ZOHO_CONFIGS_KEY,
+      settingValueJson: JSON.stringify(all),
+      updatedBy,
+    });
+  }
+  return merged;
+}
+
+export async function incrementPaymentLinkViews(linkId: number): Promise<PaymentLinkZohoConfig> {
+  const current = await getPaymentLinkZohoConfig(linkId);
+  return savePaymentLinkZohoConfig(linkId, { viewsCount: (current.viewsCount || 0) + 1 }, 'system');
+}
 
 let isSchemaBootstrapped = false;
 let isSeeded = false;
@@ -860,6 +978,49 @@ export async function getPlatformSnapshot() {
       }
     }
 
+    const brandingRow = allSettings.find((s) => s.settingKey === GLOBAL_BRANDING_KEY);
+    let checkoutBranding: GlobalCheckoutBranding = { ...DEFAULT_GLOBAL_CHECKOUT_BRANDING };
+    if (brandingRow) {
+      try {
+        checkoutBranding = normalizeGlobalCheckoutBranding(JSON.parse(brandingRow.settingValueJson));
+      } catch {
+        checkoutBranding = { ...DEFAULT_GLOBAL_CHECKOUT_BRANDING };
+      }
+    }
+
+    const linkConfigsRow = allSettings.find((s) => s.settingKey === LINK_ZOHO_CONFIGS_KEY);
+    let rawLinkConfigs: Record<string, any> = {};
+    if (linkConfigsRow) {
+      try {
+        rawLinkConfigs = JSON.parse(linkConfigsRow.settingValueJson) || {};
+      } catch {
+        rawLinkConfigs = {};
+      }
+    }
+
+    const enrichedPaymentLinks = allPaymentLinks.map((lnk) => {
+      const zohoConfig = normalizePaymentLinkZohoConfig(rawLinkConfigs[String(lnk.id)]);
+      const paidOrdersForLink = allOrders.filter(
+        (o) =>
+          o.paymentLinkId === lnk.id &&
+          (o.paymentStatus === 'Captured' || o.orderStatus === 'Paid')
+      );
+      const collectedPaise = paidOrdersForLink.reduce(
+        (sum, o) => sum + Number(o.totalAmountPaise || 0),
+        0
+      );
+      const viewsCount = Math.max(zohoConfig.viewsCount || 0, lnk.purchasesCount || 0);
+      const conversionRate =
+        viewsCount > 0 ? Math.min(100, Math.round((lnk.purchasesCount / viewsCount) * 1000) / 10) : 0;
+      return {
+        ...lnk,
+        zohoConfig,
+        viewsCount,
+        conversionRate,
+        collectedPaise,
+      };
+    });
+
     return {
       orders: allOrders,
       payments: allPayments,
@@ -868,7 +1029,8 @@ export async function getPlatformSnapshot() {
       products: publicProducts,
       privateProducts,
       allProductsAdmin: allProducts,
-      paymentLinks: allPaymentLinks,
+      paymentLinks: enrichedPaymentLinks,
+      checkoutBranding,
       coupons: allCoupons,
       checkoutSessions: allSessions,
       gateways: sanitizedGateways,
@@ -931,6 +1093,8 @@ export async function createOrderAndCheckoutSession(input: {
   currency?: string;
   expiryMinutes?: number;
   actorEmail?: string;
+  customFieldValues?: Record<string, any>;
+  internalNotes?: string;
 }) {
   try {
     await ensureSeeded();
@@ -1150,6 +1314,7 @@ export async function createOrderAndCheckoutSession(input: {
         acceptedPolicyVersion: policyVersion,
         acceptedPolicyTimestamp: new Date(),
         invoiceNumber,
+        internalNotes: input.internalNotes || null,
         timelineJson: JSON.stringify(timeline),
       })
       .returning();
@@ -1171,6 +1336,7 @@ export async function createOrderAndCheckoutSession(input: {
           isPrivateLinkOrder: Boolean(input.isPrivateLinkOrder),
           paymentLinkToken: input.paymentLinkToken || null,
           acceptedPolicyVersion: policyVersion,
+          customFieldValues: input.customFieldValues || {},
         }),
         couponCode: order.couponCode,
         idempotencyKey: `idem_${sessionToken}`,

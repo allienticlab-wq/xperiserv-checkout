@@ -26,12 +26,15 @@ import {
 import {
   createOrderAndCheckoutSession,
   ensureSeeded,
+  getGlobalCheckoutBranding,
+  getPaymentLinkZohoConfig,
   getPlatformSnapshot,
   handleEasebuzzCallback,
   handlePayGlocalCallback,
   handlePayPalCallback,
   handlePayUCallback,
   handleZohoCallback,
+  incrementPaymentLinkViews,
   initiateRefund,
   processCheckoutPayment,
   purgeAllTestData,
@@ -41,6 +44,8 @@ import {
   resolvePayUCredentials,
   resolveZohoCredentials,
   sanitizeLegacyMerchantTaxConfig,
+  saveGlobalCheckoutBranding,
+  savePaymentLinkZohoConfig,
 } from './src/db/repository.ts';
 import {
   PayGlocalAdapter,
@@ -1632,6 +1637,10 @@ app.get('/api/v1/pay/:token', async (req, res) => {
     }
 
     const gwRows = await db.select().from(paymentGateways);
+    const [zohoConfig, checkoutBranding] = await Promise.all([
+      incrementPaymentLinkViews(link.id).catch(() => getPaymentLinkZohoConfig(link.id)),
+      getGlobalCheckoutBranding(),
+    ]);
 
     // Return ONLY the single product's public checkout properties — never internal admin IDs or other catalogue products
     res.json({
@@ -1648,6 +1657,8 @@ app.get('/api/v1/pay/:token', async (req, res) => {
         neverExpires: isNeverExpiring,
         status: link.status,
       },
+      zohoConfig,
+      checkoutBranding,
       product: {
         sku: product.sku,
         name: product.name,
@@ -1726,6 +1737,9 @@ app.post('/api/v1/pay/:token/checkout', async (req, res) => {
 
     const {
       quantity,
+      customAmountPaise,
+      customAmountRupees,
+      customFieldValues,
       customerName,
       customerEmail,
       customerMobile,
@@ -1747,7 +1761,39 @@ app.post('/api/v1/pay/:token/checkout', async (req, res) => {
       });
     }
 
-    const requestedQty =
+    const zohoConfig = await getPaymentLinkZohoConfig(link.id);
+
+    // Validate required custom checkout fields server-side
+    const sanitizedCustomFields: Record<string, string | boolean> = {};
+    if (Array.isArray(zohoConfig.customFields) && zohoConfig.customFields.length > 0) {
+      const incomingMap =
+        customFieldValues && typeof customFieldValues === 'object' ? customFieldValues : {};
+      for (const fieldDef of zohoConfig.customFields) {
+        const rawVal = incomingMap[fieldDef.id];
+        if (fieldDef.type === 'checkbox') {
+          const boolVal = Boolean(rawVal);
+          if (fieldDef.required && !boolVal) {
+            return res.status(400).json({
+              error: `Please confirm required field: "${fieldDef.label}".`,
+            });
+          }
+          sanitizedCustomFields[fieldDef.label] = boolVal ? 'Yes' : 'No';
+        } else {
+          const strVal = String(rawVal ?? '').trim().slice(0, 300);
+          if (fieldDef.required && !strVal) {
+            return res.status(400).json({
+              error: `Please fill in required field: "${fieldDef.label}".`,
+            });
+          }
+          if (strVal) {
+            sanitizedCustomFields[fieldDef.label] = strVal;
+          }
+        }
+      }
+    }
+
+    let effectiveUnitPricePaise = product.unitPricePaise;
+    let requestedQty =
       link.allowQuantity && product.allowQuantitySelection
         ? Math.max(
             1,
@@ -1759,7 +1805,89 @@ app.post('/api/v1/pay/:token/checkout', async (req, res) => {
           )
         : 1;
 
+    if (zohoConfig.pricingMode === 'CUSTOMER_AMOUNT') {
+      const parsedPaise =
+        customAmountPaise !== undefined && customAmountPaise !== null
+          ? Math.round(Number(customAmountPaise))
+          : customAmountRupees !== undefined && customAmountRupees !== null
+          ? Math.round(Number(customAmountRupees) * 100)
+          : product.unitPricePaise;
+
+      if (!Number.isFinite(parsedPaise) || parsedPaise < zohoConfig.minAmountPaise) {
+        return res.status(400).json({
+          error: `Minimum allowed amount is ₹${(zohoConfig.minAmountPaise / 100).toFixed(2)}.`,
+        });
+      }
+      if (parsedPaise > zohoConfig.maxAmountPaise) {
+        return res.status(400).json({
+          error: `Maximum allowed amount is ₹${(zohoConfig.maxAmountPaise / 100).toFixed(2)}.`,
+        });
+      }
+      effectiveUnitPricePaise = parsedPaise;
+      requestedQty = 1;
+    }
+
     const isPrivateProd = Boolean(product.isPrivate);
+    const freqLabelMap: Record<string, string> = {
+      WEEKLY: 'Weekly',
+      MONTHLY: 'Monthly',
+      QUARTERLY: 'Quarterly',
+      YEARLY: 'Yearly',
+    };
+    const recurringLabel =
+      zohoConfig.pricingMode === 'RECURRING'
+        ? `${freqLabelMap[zohoConfig.billingFrequency] || 'Monthly'} Plan${
+            zohoConfig.billingCycles > 0
+              ? ` (${zohoConfig.billingCycles} cycles)`
+              : ' (Auto-Renew)'
+          }`
+        : '';
+
+    const orderItems: Array<{
+      productId?: number;
+      sku: string;
+      name: string;
+      description: string;
+      quantity: number;
+      unitPricePaise: number;
+      taxRatePercent: number;
+    }> = [
+      {
+        productId: product.id,
+        sku: product.sku,
+        name: recurringLabel ? `${product.name} — ${recurringLabel}` : product.name,
+        description: product.description,
+        quantity: requestedQty,
+        unitPricePaise: effectiveUnitPricePaise,
+        taxRatePercent: product.taxRatePercent || 18,
+      },
+    ];
+
+    if (zohoConfig.pricingMode === 'RECURRING' && zohoConfig.setupFeePaise > 0) {
+      orderItems.push({
+        sku: `${product.sku}-SETUP`,
+        name: `${product.name} — One-Time Setup Fee`,
+        description: 'Initial onboarding & plan activation fee',
+        quantity: 1,
+        unitPricePaise: zohoConfig.setupFeePaise,
+        taxRatePercent: product.taxRatePercent || 18,
+      });
+    }
+
+    const notesParts: string[] = [];
+    if (zohoConfig.pricingMode === 'CUSTOMER_AMOUNT') {
+      notesParts.push(
+        `Customer-Entered Amount: ₹${(effectiveUnitPricePaise / 100).toFixed(2)}`
+      );
+    } else if (recurringLabel) {
+      notesParts.push(`Recurring Subscription: ${recurringLabel}`);
+    }
+    const cfEntries = Object.entries(sanitizedCustomFields);
+    if (cfEntries.length > 0) {
+      notesParts.push(
+        `Custom Fields: ${cfEntries.map(([k, v]) => `${k}=${v}`).join(' | ')}`
+      );
+    }
 
     // Server-side authoritative order creation restricted strictly to link.productId
     const created = await createOrderAndCheckoutSession({
@@ -1776,19 +1904,11 @@ app.post('/api/v1/pay/:token/checkout', async (req, res) => {
       paymentLinkId: link.id,
       paymentLinkToken: link.linkToken,
       acceptedPolicyVersion: acceptedPolicyVersion || XPERISERV_POLICY_VERSION,
-      couponCode,
+      couponCode: zohoConfig.allowCoupons ? couponCode : undefined,
       selectedGateway: gatewayCode || 'PAYU',
-      items: [
-        {
-          productId: product.id,
-          sku: product.sku,
-          name: product.name,
-          description: product.description,
-          quantity: requestedQty,
-          unitPricePaise: product.unitPricePaise,
-          taxRatePercent: product.taxRatePercent || 18,
-        },
-      ],
+      items: orderItems,
+      customFieldValues: sanitizedCustomFields,
+      internalNotes: notesParts.length > 0 ? notesParts.join(' · ') : undefined,
       actorEmail: `${isPrivateProd ? 'Private' : 'Public'} Link (/pay/${link.linkToken.slice(0, 20)})`,
     });
 
@@ -3701,6 +3821,7 @@ app.post('/api/v1/payment-links', optionalAuth, async (req: AuthRequest, res) =>
       neverExpires,
       notes,
       notifyEmail,
+      zohoConfig,
     } = req.body;
 
     const prodRows = await db
@@ -3734,8 +3855,6 @@ app.post('/api/v1/payment-links', optionalAuth, async (req: AuthRequest, res) =>
         ? 999999
         : maxPurchases !== undefined && String(maxPurchases).trim() !== ''
         ? Math.max(1, Number(maxPurchases))
-        : product.isPrivate
-        ? 1
         : 999999;
 
     const inserted = await db
@@ -3757,6 +3876,14 @@ app.post('/api/v1/payment-links', optionalAuth, async (req: AuthRequest, res) =>
       })
       .returning();
 
+    const savedZohoCfg = zohoConfig
+      ? await savePaymentLinkZohoConfig(
+          inserted[0].id,
+          zohoConfig,
+          req.dbUser?.email || 'swayamsiddhantn@gmail.com'
+        )
+      : await getPaymentLinkZohoConfig(inserted[0].id);
+
     await db.insert(auditLogs).values({
       actorEmail: req.dbUser?.email || 'swayamsiddhantn@gmail.com',
       actorRole: 'Super Administrator',
@@ -3768,6 +3895,7 @@ app.post('/api/v1/payment-links', optionalAuth, async (req: AuthRequest, res) =>
         productSku: product.sku,
         isPrivateProduct: Boolean(product.isPrivate),
         maxPurchases: inserted[0].maxPurchases,
+        pricingMode: savedZohoCfg.pricingMode,
         expiresAt: resolvedExpiresAt.toISOString(),
         neverExpires: isIndefinite,
       }),
@@ -3785,7 +3913,7 @@ app.post('/api/v1/payment-links', optionalAuth, async (req: AuthRequest, res) =>
     }
 
     res.status(201).json({
-      paymentLink: inserted[0],
+      paymentLink: { ...inserted[0], zohoConfig: savedZohoCfg },
       purchaseUrl: `https://checkout.xperiserv.in/pay/${linkToken}`,
     });
   } catch (error: any) {
@@ -3808,6 +3936,7 @@ app.patch('/api/v1/payment-links/:id', optionalAuth, async (req: AuthRequest, re
       expiryHours,
       neverExpires,
       notes,
+      zohoConfig,
     } = req.body;
     const found = await db.select().from(paymentLinks).where(eq(paymentLinks.id, id));
     if (!found[0]) {
@@ -3819,6 +3948,7 @@ app.patch('/api/v1/payment-links/:id', optionalAuth, async (req: AuthRequest, re
     let nextHash = current.tokenHash;
     let nextStatus = status || current.status;
     let nextExpiresAt = current.expiresAt;
+    let nextPurchasesCount = current.purchasesCount;
     let nextMaxPurchases =
       unlimitedUses === true
         ? 999999
@@ -3830,8 +3960,17 @@ app.patch('/api/v1/payment-links/:id', optionalAuth, async (req: AuthRequest, re
       nextStatus = 'Revoked';
     } else if (action === 'DEACTIVATE') {
       nextStatus = 'Disabled';
+    } else if (action === 'RESET_USES') {
+      nextPurchasesCount = 0;
+      nextStatus = 'Active';
+      if (new Date(current.expiresAt).getFullYear() < 2090 && new Date(current.expiresAt).getTime() < Date.now()) {
+        nextExpiresAt = new Date(Date.now() + 7 * 86400000);
+      }
     } else if (action === 'ACTIVATE') {
       nextStatus = 'Active';
+      if (nextMaxPurchases < 99999 && nextPurchasesCount >= nextMaxPurchases) {
+        nextPurchasesCount = 0;
+      }
       if (new Date(current.expiresAt).getFullYear() < 2090 && new Date(current.expiresAt).getTime() < Date.now()) {
         nextExpiresAt = new Date(Date.now() + 7 * 86400000);
       }
@@ -3845,6 +3984,9 @@ app.patch('/api/v1/payment-links/:id', optionalAuth, async (req: AuthRequest, re
     } else if (action === 'SET_UNLIMITED') {
       nextStatus = 'Active';
       nextMaxPurchases = 999999;
+      if (new Date(current.expiresAt).getFullYear() < 2090 && new Date(current.expiresAt).getTime() < Date.now()) {
+        nextExpiresAt = new Date(Date.now() + 7 * 86400000);
+      }
     } else if (action === 'SET_CUSTOM_SLUG' || (customSlug !== undefined && String(customSlug).trim() !== '')) {
       nextToken = await resolveUniqueLinkToken(String(customSlug || ''), '', id);
       nextHash = crypto.createHash('sha256').update(nextToken).digest('hex');
@@ -3852,11 +3994,17 @@ app.patch('/api/v1/payment-links/:id', optionalAuth, async (req: AuthRequest, re
       nextToken = `plk_live_${crypto.randomBytes(14).toString('hex')}`;
       nextHash = crypto.createHash('sha256').update(nextToken).digest('hex');
       nextStatus = 'Active';
+      nextPurchasesCount = 0;
       if (neverExpires || Number(expiryHours) === 0) {
         nextExpiresAt = new Date('2099-12-31T23:59:59Z');
       } else {
         nextExpiresAt = new Date(Date.now() + Number(expiryHours || 168) * 3600 * 1000);
       }
+    } else if (
+      nextStatus === 'Exhausted' &&
+      (nextMaxPurchases >= 99999 || nextPurchasesCount < nextMaxPurchases)
+    ) {
+      nextStatus = 'Active';
     }
 
     const updated = await db
@@ -3868,6 +4016,7 @@ app.patch('/api/v1/payment-links/:id', optionalAuth, async (req: AuthRequest, re
         allowQuantity: allowQuantity !== undefined ? Boolean(allowQuantity) : current.allowQuantity,
         notes: notes !== undefined ? notes : current.notes,
         status: nextStatus,
+        purchasesCount: nextPurchasesCount,
         maxPurchases: nextMaxPurchases,
         expiresAt: nextExpiresAt,
         updatedAt: new Date(),
@@ -3886,14 +4035,227 @@ app.patch('/api/v1/payment-links/:id', optionalAuth, async (req: AuthRequest, re
         previousToken: current.linkToken,
         newToken: updated[0].linkToken,
         status: updated[0].status,
+        purchasesCount: updated[0].purchasesCount,
         maxPurchases: updated[0].maxPurchases,
         expiresAt: updated[0].expiresAt,
       }),
     });
 
-    res.json({ paymentLink: updated[0] });
+    const savedZohoCfg =
+      zohoConfig && typeof zohoConfig === 'object'
+        ? await savePaymentLinkZohoConfig(
+            id,
+            zohoConfig,
+            req.dbUser?.email || 'swayamsiddhantn@gmail.com'
+          )
+        : await getPaymentLinkZohoConfig(id);
+
+    res.json({ paymentLink: { ...updated[0], zohoConfig: savedZohoCfg } });
   } catch (error: any) {
     res.status(400).json({ error: error.message || 'Failed to update payment link' });
+  }
+});
+
+// Global Zoho Checkout Page Branding & Theme Settings
+app.get('/api/v1/checkout-branding', async (_req, res) => {
+  try {
+    const branding = await getGlobalCheckoutBranding();
+    res.json({ branding });
+  } catch (error: any) {
+    res.status(500).json({ error: error.message || 'Failed to load checkout branding' });
+  }
+});
+
+app.put('/api/v1/checkout-branding', optionalAuth, async (req: AuthRequest, res) => {
+  try {
+    const branding = await saveGlobalCheckoutBranding(
+      req.body || {},
+      req.dbUser?.email || 'swayamsiddhantn@gmail.com'
+    );
+    await db.insert(auditLogs).values({
+      actorEmail: req.dbUser?.email || 'swayamsiddhantn@gmail.com',
+      actorRole: 'Super Administrator',
+      action: 'CHECKOUT_BRANDING_UPDATED',
+      resourceType: 'system_setting',
+      resourceId: 'zoho_checkout_page_branding',
+      severity: 'INFO',
+      detailsJson: JSON.stringify({
+        themeMode: branding.themeMode,
+        accentColor: branding.accentColor,
+        hasLogo: Boolean(branding.logoUrl),
+        hasDefaultRedirectUrl: Boolean(branding.defaultRedirectUrl),
+      }),
+    });
+    res.json({ branding });
+  } catch (error: any) {
+    res.status(400).json({ error: error.message || 'Failed to save checkout branding' });
+  }
+});
+
+// Coupons & Discount Codes Management (Full CRUD + Public Live Validation)
+app.get('/api/v1/coupons', optionalAuth, async (_req, res) => {
+  try {
+    await ensureSeeded();
+    const list = await db.select().from(coupons);
+    res.json({ data: list });
+  } catch (error: any) {
+    res.status(500).json({ error: error.message || 'Failed to load coupons' });
+  }
+});
+
+app.post('/api/v1/coupons', optionalAuth, async (req: AuthRequest, res) => {
+  try {
+    await ensureSeeded();
+    const {
+      code,
+      description,
+      discountType,
+      discountValue,
+      maxDiscountPaise,
+      minOrderPaise,
+      usageLimit,
+      expiresAt,
+      active,
+    } = req.body || {};
+
+    const cleanCode = String(code || '')
+      .trim()
+      .toUpperCase()
+      .replace(/[^A-Z0-9_-]/g, '');
+    if (cleanCode.length < 3 || cleanCode.length > 32) {
+      return res
+        .status(400)
+        .json({ error: 'Coupon code must be 3–32 alphanumeric characters (e.g. SAVE20).' });
+    }
+
+    const type = discountType === 'FLAT' ? 'FLAT' : 'PERCENTAGE';
+    const valNum = Math.round(Number(discountValue || 0));
+    if (!Number.isFinite(valNum) || valNum <= 0) {
+      return res.status(400).json({ error: 'Discount value must be greater than 0.' });
+    }
+    if (type === 'PERCENTAGE' && valNum > 100) {
+      return res.status(400).json({ error: 'Percentage discount cannot exceed 100%.' });
+    }
+
+    const inserted = await db
+      .insert(coupons)
+      .values({
+        code: cleanCode,
+        description: String(description || '').trim() || `${cleanCode} promotional discount`,
+        discountType: type,
+        discountValue: valNum,
+        maxDiscountPaise:
+          maxDiscountPaise !== undefined && maxDiscountPaise !== '' && maxDiscountPaise !== null
+            ? Math.max(0, Math.round(Number(maxDiscountPaise)))
+            : null,
+        minOrderPaise: Math.max(0, Math.round(Number(minOrderPaise || 0))),
+        usageLimit: Math.max(1, Math.round(Number(usageLimit || 100))),
+        usedCount: 0,
+        active: active !== false,
+        expiresAt: expiresAt ? new Date(expiresAt) : null,
+      })
+      .returning();
+
+    res.status(201).json({ coupon: inserted[0] });
+  } catch (error: any) {
+    if (String(error.message || '').toLowerCase().includes('unique')) {
+      return res.status(400).json({ error: 'A coupon with this code already exists.' });
+    }
+    res.status(400).json({ error: error.message || 'Failed to create coupon' });
+  }
+});
+
+app.patch('/api/v1/coupons/:id', optionalAuth, async (req: AuthRequest, res) => {
+  try {
+    const id = Number(req.params.id);
+    const existing = await db.select().from(coupons).where(eq(coupons.id, id));
+    if (!existing[0]) {
+      return res.status(404).json({ error: 'Coupon not found' });
+    }
+    const { active, description, usageLimit, expiresAt } = req.body || {};
+    const updated = await db
+      .update(coupons)
+      .set({
+        active: active !== undefined ? Boolean(active) : existing[0].active,
+        description: description !== undefined ? String(description).trim() : existing[0].description,
+        usageLimit:
+          usageLimit !== undefined ? Math.max(1, Math.round(Number(usageLimit))) : existing[0].usageLimit,
+        expiresAt:
+          expiresAt === null || expiresAt === ''
+            ? null
+            : expiresAt !== undefined
+            ? new Date(expiresAt)
+            : existing[0].expiresAt,
+      })
+      .where(eq(coupons.id, id))
+      .returning();
+    res.json({ coupon: updated[0] });
+  } catch (error: any) {
+    res.status(400).json({ error: error.message || 'Failed to update coupon' });
+  }
+});
+
+app.delete('/api/v1/coupons/:id', optionalAuth, async (req: AuthRequest, res) => {
+  try {
+    const id = Number(req.params.id);
+    const existing = await db.select().from(coupons).where(eq(coupons.id, id));
+    if (!existing[0]) {
+      return res.status(404).json({ error: 'Coupon not found' });
+    }
+    await db.delete(coupons).where(eq(coupons.id, id));
+    res.json({ deleted: true, id });
+  } catch (error: any) {
+    res.status(400).json({ error: error.message || 'Failed to delete coupon' });
+  }
+});
+
+// Public coupon preview validator for /pay/:slug & storefront checkout
+app.post('/api/v1/coupons/validate', async (req, res) => {
+  try {
+    await ensureSeeded();
+    const cleanCode = String(req.body?.code || '').trim().toUpperCase();
+    const subtotalPaise = Math.max(0, Math.round(Number(req.body?.subtotalPaise || 0)));
+    if (!cleanCode) {
+      return res.status(400).json({ valid: false, error: 'Enter a coupon code first.' });
+    }
+
+    const found = await db.select().from(coupons).where(eq(coupons.code, cleanCode));
+    const c = found[0];
+    if (!c || !c.active) {
+      return res.status(404).json({ valid: false, error: 'Coupon code is invalid or inactive.' });
+    }
+    if (c.expiresAt && new Date(c.expiresAt).getTime() < Date.now()) {
+      return res.status(400).json({ valid: false, error: 'This coupon has expired.' });
+    }
+    if (c.usedCount >= c.usageLimit) {
+      return res.status(400).json({ valid: false, error: 'This coupon has reached its redemption limit.' });
+    }
+    if (subtotalPaise < c.minOrderPaise) {
+      return res.status(400).json({
+        valid: false,
+        error: `Minimum order of ₹${(c.minOrderPaise / 100).toFixed(2)} required for ${c.code}.`,
+      });
+    }
+
+    let discountPaise =
+      c.discountType === 'PERCENTAGE'
+        ? Math.round((subtotalPaise * c.discountValue) / 100)
+        : c.discountValue;
+    if (c.maxDiscountPaise && discountPaise > c.maxDiscountPaise) {
+      discountPaise = c.maxDiscountPaise;
+    }
+    discountPaise = Math.min(subtotalPaise, Math.max(0, discountPaise));
+
+    res.json({
+      valid: true,
+      code: c.code,
+      description: c.description,
+      discountType: c.discountType,
+      discountValue: c.discountValue,
+      discountPaise,
+    });
+  } catch (error: any) {
+    res.status(400).json({ valid: false, error: error.message || 'Coupon validation failed' });
   }
 });
 

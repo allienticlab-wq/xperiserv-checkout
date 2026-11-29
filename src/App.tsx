@@ -23,6 +23,10 @@ import { BusinessGstInvoiceEditor } from './components/BusinessGstInvoiceEditor.
 import { ZohoEasySetupCard } from './components/ZohoEasySetupCard.tsx';
 import { PayGlocalEasySetupCard } from './components/PayGlocalEasySetupCard.tsx';
 import { PayPalEasySetupCard } from './components/PayPalEasySetupCard.tsx';
+import { ShareEmbedLinkModal } from './components/ShareEmbedLinkModal.tsx';
+import { LinkPageCustomizerModal } from './components/LinkPageCustomizerModal.tsx';
+import { ZohoCheckoutSuitePanel } from './components/ZohoCheckoutSuitePanel.tsx';
+import { ZohoAccentColor } from './types/zohoCheckout.ts';
 import {
   XPERISERV_POLICIES,
   XPERISERV_POLICY_VERSION,
@@ -63,6 +67,8 @@ import {
   Trash2,
   ArrowLeft,
   Upload,
+  QrCode,
+  Sparkles,
 } from 'lucide-react';
 
 type AdminSection =
@@ -70,6 +76,7 @@ type AdminSection =
   | 'products'
   | 'private-products'
   | 'payment-links'
+  | 'checkout-builder'
   | 'orders'
   | 'business-gst'
   | 'payments'
@@ -93,6 +100,7 @@ const SIDEBAR_ITEMS: Array<{ id: AdminSection; label: string; icon: React.Compon
   { id: 'products', label: '2. Products (Public)', icon: Package },
   { id: 'private-products', label: '3. Private Products', icon: Lock },
   { id: 'payment-links', label: '4. Payment Links', icon: Link2 },
+  { id: 'checkout-builder', label: 'Checkout Builder & Coupons', icon: Sparkles },
   { id: 'orders', label: '5. Orders', icon: ShoppingBag },
   { id: 'business-gst', label: 'Business Info & GST', icon: FileText },
   { id: 'payments', label: '6. Transactions', icon: CreditCard },
@@ -204,6 +212,14 @@ export default function App() {
   const [generatedKeyResult, setGeneratedKeyResult] = useState<any | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [actionFeedback, setActionFeedback] = useState<string | null>(null);
+  const [shareModalData, setShareModalData] = useState<{
+    title: string;
+    productName: string;
+    linkUrl: string;
+    priceLabel?: string;
+    accentColor?: ZohoAccentColor;
+  } | null>(null);
+  const [customizerLink, setCustomizerLink] = useState<any | null>(null);
 
   // Clean Production Forms for Public Product, Private Product, and Payment Link creation
   const [newProductForm, setNewProductForm] = useState({
@@ -241,7 +257,8 @@ export default function App() {
     allowQuantitySelection: true,
     maxQuantityPerOrder: '5',
     customSlug: '',
-    linkMaxPurchases: '1',
+    linkUnlimitedUses: true,
+    linkMaxPurchases: '10',
     linkExpiryHours: '168',
     neverExpires: true,
   });
@@ -251,8 +268,8 @@ export default function App() {
     title: '',
     customSlug: '',
     allowQuantity: true,
-    maxPurchases: '1',
-    unlimitedUses: false,
+    maxPurchases: '10',
+    unlimitedUses: true,
     expiryHours: '168',
     neverExpires: true,
     notifyEmail: '',
@@ -926,6 +943,7 @@ export default function App() {
   const privateProductsList = snapshot?.privateProducts || []; // Private products only
   const allProductsAdminList = snapshot?.allProductsAdmin || [...productsList, ...privateProductsList];
   const paymentLinksList = snapshot?.paymentLinks || [];
+  const couponsList = snapshot?.coupons || [];
   const sessionsList = snapshot?.checkoutSessions || [];
   const gatewaysList = snapshot?.gateways || [];
   const apiKeysList = snapshot?.apiKeys || [];
@@ -1265,7 +1283,10 @@ export default function App() {
         maxQuantityPerOrder: Number(newPrivateProductForm.maxQuantityPerOrder || 5),
         generateInitialLink: true,
         customSlug: newPrivateProductForm.customSlug.trim() || undefined,
-        linkMaxPurchases: Number(newPrivateProductForm.linkMaxPurchases || 1),
+        linkUnlimitedUses: Boolean(newPrivateProductForm.linkUnlimitedUses),
+        linkMaxPurchases: newPrivateProductForm.linkUnlimitedUses
+          ? 999999
+          : Number(newPrivateProductForm.linkMaxPurchases || 1),
         linkExpiryHours: newPrivateProductForm.neverExpires ? 0 : Number(newPrivateProductForm.linkExpiryHours || 168),
         neverExpires: Boolean(newPrivateProductForm.neverExpires),
       }),
@@ -1459,6 +1480,7 @@ export default function App() {
       | 'NEVER_EXPIRE'
       | 'EXTEND_7_DAYS'
       | 'SET_UNLIMITED'
+      | 'RESET_USES'
   ) => {
     const res = await fetch(`/api/v1/payment-links/${linkId}`, {
       method: 'PATCH',
@@ -1472,10 +1494,11 @@ export default function App() {
         NEVER_EXPIRE: 'set to Never Expire',
         EXTEND_7_DAYS: 'extended by 7 days',
         SET_UNLIMITED: 'set to Unlimited Uses',
+        RESET_USES: 'usage counter reset to 0 & reactivated',
         ACTIVATE: 'activated',
         DEACTIVATE: 'deactivated',
         REVOKE: 'revoked',
-        REGENERATE: 'regenerated',
+        REGENERATE: 'regenerated (usage reset to 0)',
       };
       showToast(`Payment link ${actionLabels[action] || action.toLowerCase()}`);
     } else {
@@ -2715,6 +2738,16 @@ export default function App() {
                           Close
                         </button>
                       </div>
+                      {selectedOrderDetail.internalNotes && (
+                        <div className="bg-slate-950 border border-emerald-500/30 rounded-lg p-3 text-xs space-y-1">
+                          <div className="text-[10px] font-mono uppercase tracking-wider text-emerald-400 font-semibold">
+                            Captured Checkout Fields &amp; Order Notes
+                          </div>
+                          <div className="text-slate-200 whitespace-pre-wrap leading-relaxed">
+                            {selectedOrderDetail.internalNotes}
+                          </div>
+                        </div>
+                      )}
                       <div className="space-y-2.5">
                         {(() => {
                           try {
@@ -3137,6 +3170,25 @@ export default function App() {
                                             className="px-2 py-1 text-[11px] font-medium bg-slate-800 hover:bg-slate-700 text-emerald-300 border border-emerald-500/30 rounded whitespace-nowrap"
                                           >
                                             Copy URL
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              setShareModalData({
+                                                title: activeLink.title || p.name,
+                                                productName: p.name,
+                                                linkUrl: `${liveOrigin}/pay/${activeLink.linkToken}`,
+                                                priceLabel: formatINR(p.unitPricePaise),
+                                                accentColor:
+                                                  activeLink.zohoConfig?.accentColor ||
+                                                  snapshot?.checkoutBranding?.accentColor ||
+                                                  'emerald',
+                                              })
+                                            }
+                                            className="px-2 py-1 text-[11px] font-medium bg-indigo-950/70 hover:bg-indigo-900/60 text-indigo-300 border border-indigo-500/30 rounded whitespace-nowrap inline-flex items-center gap-1"
+                                          >
+                                            <QrCode className="w-3 h-3" />
+                                            QR / Embed
                                           </button>
                                         </>
                                       ) : (
@@ -5893,6 +5945,25 @@ export default function App() {
                                             >
                                               Copy URL
                                             </button>
+                                            <button
+                                              type="button"
+                                              onClick={() =>
+                                                setShareModalData({
+                                                  title: activeLink.title || prod.name,
+                                                  productName: prod.name,
+                                                  linkUrl: `${window.location.origin}/pay/${activeLink.linkToken}`,
+                                                  priceLabel: formatINR(prod.unitPricePaise),
+                                                  accentColor:
+                                                    activeLink.zohoConfig?.accentColor ||
+                                                    snapshot?.checkoutBranding?.accentColor ||
+                                                    'amber',
+                                                })
+                                              }
+                                              className="px-2 py-1 text-[11px] font-medium bg-indigo-950/70 text-indigo-300 border border-indigo-500/30 rounded hover:bg-indigo-900/60 whitespace-nowrap inline-flex items-center gap-1"
+                                            >
+                                              <QrCode className="w-3 h-3" />
+                                              QR / Embed
+                                            </button>
                                           </>
                                         )}
                                         <button
@@ -6165,17 +6236,42 @@ export default function App() {
                           />
                         </div>
                         <div>
-                          <label className="text-slate-400 block mb-1">Link Max Uses</label>
+                          <div className="flex items-center justify-between mb-1">
+                            <label className="text-slate-400">
+                              Link Max Uses {newPrivateProductForm.linkUnlimitedUses ? '(∞)' : ''}
+                            </label>
+                            <label className="inline-flex items-center gap-1 text-[10px] text-emerald-400 cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={newPrivateProductForm.linkUnlimitedUses}
+                                onChange={(e) =>
+                                  setNewPrivateProductForm({
+                                    ...newPrivateProductForm,
+                                    linkUnlimitedUses: e.target.checked,
+                                  })
+                                }
+                                className="rounded border-slate-700"
+                              />
+                              Unlimited
+                            </label>
+                          </div>
                           <input
                             type="number"
-                            value={newPrivateProductForm.linkMaxPurchases}
+                            min={1}
+                            disabled={newPrivateProductForm.linkUnlimitedUses}
+                            value={
+                              newPrivateProductForm.linkUnlimitedUses
+                                ? ''
+                                : newPrivateProductForm.linkMaxPurchases
+                            }
+                            placeholder={newPrivateProductForm.linkUnlimitedUses ? 'Unlimited (∞)' : '10'}
                             onChange={(e) =>
                               setNewPrivateProductForm({
                                 ...newPrivateProductForm,
                                 linkMaxPurchases: e.target.value,
                               })
                             }
-                            className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white font-mono"
+                            className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white font-mono disabled:opacity-50"
                           />
                         </div>
                         <div>
@@ -6410,6 +6506,29 @@ export default function App() {
                                       <div className="text-[11px] text-slate-400 mt-0.5">
                                         {lnk.title}
                                       </div>
+                                      <div className="flex items-center gap-1.5 flex-wrap mt-1">
+                                        <span
+                                          className={`px-1.5 py-0.5 text-[9px] font-mono rounded border ${
+                                            lnk.zohoConfig?.pricingMode === 'CUSTOMER_AMOUNT'
+                                              ? 'bg-sky-950 text-sky-300 border-sky-500/30'
+                                              : lnk.zohoConfig?.pricingMode === 'RECURRING'
+                                              ? 'bg-indigo-950 text-indigo-300 border-indigo-500/30'
+                                              : 'bg-slate-950 text-slate-400 border-slate-800'
+                                          }`}
+                                        >
+                                          {lnk.zohoConfig?.pricingMode === 'CUSTOMER_AMOUNT'
+                                            ? 'Custom ₹ / Donation'
+                                            : lnk.zohoConfig?.pricingMode === 'RECURRING'
+                                            ? `Recurring (${lnk.zohoConfig?.billingFrequency || 'MONTHLY'})`
+                                            : 'Fixed Price'}
+                                        </span>
+                                        {Array.isArray(lnk.zohoConfig?.customFields) &&
+                                          lnk.zohoConfig.customFields.length > 0 && (
+                                            <span className="px-1.5 py-0.5 text-[9px] font-mono rounded bg-emerald-950/70 text-emerald-300 border border-emerald-500/30">
+                                              +{lnk.zohoConfig.customFields.length} Custom Fields
+                                            </span>
+                                          )}
+                                      </div>
                                     </td>
                                     <td className="py-3.5 px-4">
                                       <div className="flex items-center gap-1.5 flex-wrap">
@@ -6438,11 +6557,10 @@ export default function App() {
                                           : `${lnk.purchasesCount} / ${lnk.maxPurchases} used`}
                                       </div>
                                       <div className="text-[10px] text-slate-400">
-                                        {isUnlimited
-                                          ? 'Unlimited Uses'
-                                          : lnk.maxPurchases === 1
-                                          ? 'Single-Use Link'
-                                          : 'Multi-Use Link'}
+                                        {lnk.viewsCount || 0} views · {lnk.conversionRate || 0}% conv
+                                      </div>
+                                      <div className="text-[10px] text-emerald-400">
+                                        {formatINR(lnk.collectedPaise || 0)} collected
                                       </div>
                                     </td>
                                     <td className="py-3.5 px-4">
@@ -6487,6 +6605,38 @@ export default function App() {
                                         </button>
                                         <button
                                           type="button"
+                                          onClick={() => setCustomizerLink(lnk)}
+                                          className="px-2 py-1 text-[11px] bg-emerald-950/70 text-emerald-300 border border-emerald-500/30 rounded hover:bg-emerald-900/60 inline-flex items-center gap-1"
+                                        >
+                                          <Sliders className="w-3 h-3" />
+                                          Customize Page
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            setShareModalData({
+                                              title: lnk.title || lnk.product?.name || 'Payment Link',
+                                              productName: lnk.product?.name || 'Product',
+                                              linkUrl: fullUrl,
+                                              priceLabel:
+                                                lnk.zohoConfig?.pricingMode === 'CUSTOMER_AMOUNT'
+                                                  ? 'Custom Amount'
+                                                  : lnk.product
+                                                  ? formatINR(lnk.product.unitPricePaise)
+                                                  : undefined,
+                                              accentColor:
+                                                lnk.zohoConfig?.accentColor ||
+                                                snapshot?.checkoutBranding?.accentColor ||
+                                                'emerald',
+                                            })
+                                          }
+                                          className="px-2 py-1 text-[11px] bg-indigo-950/70 text-indigo-300 border border-indigo-500/30 rounded hover:bg-indigo-900/60 inline-flex items-center gap-1"
+                                        >
+                                          <QrCode className="w-3 h-3" />
+                                          QR / Embed
+                                        </button>
+                                        <button
+                                          type="button"
                                           onClick={() => {
                                             setEditingLinkSlugId(lnk.id);
                                             setEditingLinkSlugValue(lnk.linkToken);
@@ -6510,6 +6660,15 @@ export default function App() {
                                             className="px-2 py-0.5 text-[10px] bg-emerald-950/70 text-emerald-300 border border-emerald-500/30 rounded hover:bg-emerald-900/60"
                                           >
                                             Activate
+                                          </button>
+                                        )}
+                                        {!isUnlimited && lnk.purchasesCount > 0 && (
+                                          <button
+                                            onClick={() => handleUpdatePaymentLink(lnk.id, 'RESET_USES')}
+                                            className="px-2 py-0.5 text-[10px] bg-blue-950/70 text-blue-300 border border-blue-500/30 rounded hover:bg-blue-900/60"
+                                            title="Reset usage counter to 0 and reactivate link"
+                                          >
+                                            Reset Uses
                                           </button>
                                         )}
                                         {!isUnlimited && (
@@ -6757,6 +6916,16 @@ export default function App() {
                 </div>
               )}
 
+              {/* ZOHO CHECKOUT SUITE: COUPONS MANAGER & GLOBAL CHECKOUT BRANDING / THEMES */}
+              {activeSection === 'checkout-builder' && (
+                <ZohoCheckoutSuitePanel
+                  couponsList={couponsList}
+                  checkoutBranding={snapshot?.checkoutBranding}
+                  onRefresh={fetchPlatformData}
+                  showToast={showToast}
+                />
+              )}
+
               {/* 20. OFFICIAL XPERISERV.IN POLICIES & LEGAL COMPLIANCE MODULE */}
               {activeSection === 'policies' && (
                 <div className="space-y-6">
@@ -6905,6 +7074,26 @@ export default function App() {
           }}
         />
       )}
+
+      <ShareEmbedLinkModal
+        open={Boolean(shareModalData)}
+        onClose={() => setShareModalData(null)}
+        title={shareModalData?.title || ''}
+        productName={shareModalData?.productName || ''}
+        linkUrl={shareModalData?.linkUrl || ''}
+        priceLabel={shareModalData?.priceLabel}
+        accentColor={shareModalData?.accentColor}
+        showToast={showToast}
+      />
+
+      <LinkPageCustomizerModal
+        open={Boolean(customizerLink)}
+        onClose={() => setCustomizerLink(null)}
+        link={customizerLink}
+        productName={customizerLink?.product?.name || 'Payment Link'}
+        onSaved={fetchPlatformData}
+        showToast={showToast}
+      />
 
       {/* Custom In-App Confirmation Modal for Delete Order & Reset Stats */}
       {confirmDialog && (
