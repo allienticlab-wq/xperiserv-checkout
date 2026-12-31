@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { adminFetch } from '../lib/adminAuthClient.ts';
 import {
   CheckCircle2,
   Copy,
@@ -86,7 +87,7 @@ export const ZohoEasySetupCard: React.FC<ZohoEasySetupCardProps> = ({
   const apiConsoleUrl = 'https://api-console.zoho.in/add?client_type=ORG';
   const clientAppName = 'Allientic Checkout';
   const origin =
-    typeof window !== 'undefined' ? window.location.origin : 'https://checkout.xperiserv.in';
+    typeof window !== 'undefined' ? window.location.origin : 'https://allienticlab.in';
   const redirectUri = `${origin}/api/v1/oauth/zoho/callback`;
   const paymentCallbackUrl = `${origin}/api/v1/callbacks/zoho`;
   const webhookUrl = `${origin}/api/v1/webhooks/zoho`;
@@ -221,7 +222,7 @@ export const ZohoEasySetupCard: React.FC<ZohoEasySetupCardProps> = ({
 
     setPreparingConnect(true);
     try {
-      await fetch('/api/v1/gateways/ZOHO_PAYMENTS', {
+      await adminFetch('/api/v1/gateways/ZOHO_PAYMENTS', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -236,7 +237,7 @@ export const ZohoEasySetupCard: React.FC<ZohoEasySetupCardProps> = ({
         }),
       });
 
-      const res = await fetch('/api/v1/gateways/ZOHO_PAYMENTS/oauth-url', {
+      const res = await adminFetch('/api/v1/gateways/ZOHO_PAYMENTS/oauth-url', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -280,7 +281,7 @@ export const ZohoEasySetupCard: React.FC<ZohoEasySetupCardProps> = ({
 
     setExchangingCode(true);
     try {
-      const res = await fetch('/api/v1/gateways/ZOHO_PAYMENTS/exchange-code', {
+      const res = await adminFetch('/api/v1/gateways/ZOHO_PAYMENTS/exchange-code', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -334,35 +335,35 @@ export const ZohoEasySetupCard: React.FC<ZohoEasySetupCardProps> = ({
 
   return (
     <div
-      className={`bg-slate-900 border rounded-xl p-6 space-y-5 flex flex-col justify-between transition-colors ${
-        gw.enabled ? 'border-slate-800' : 'border-slate-800/60 opacity-85'
+      className={`bg-slate-50 border rounded-xl p-6 space-y-5 flex flex-col justify-between transition-colors ${
+        gw.enabled ? 'border-slate-200' : 'border-slate-200/75 opacity-85'
       }`}
     >
       <div className="space-y-4">
         {/* Card Header */}
-        <div className="flex items-start justify-between border-b border-slate-800 pb-4 gap-3">
+        <div className="flex items-start justify-between border-b border-slate-200 pb-4 gap-3">
           <div>
             <div className="flex items-center gap-2 flex-wrap">
-              <h3 className="text-sm font-bold text-white">Zoho Payments India</h3>
-              <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-950 border border-slate-800 text-emerald-400">
+              <h3 className="text-sm font-bold text-slate-900">Zoho Payments India</h3>
+              <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-50 border border-slate-200 text-emerald-600">
                 DOMESTIC INR ONLY
               </span>
               <span
                 className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${
                   isConnected
-                    ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
-                    : 'bg-amber-500/15 border-amber-500/40 text-amber-300'
+                    ? 'bg-emerald-50 border-emerald-300 text-emerald-700'
+                    : 'bg-amber-50 border-amber-300 text-amber-800'
                 }`}
               >
                 {isConnected ? 'Connected ✓' : 'Easy 3-Step Setup'}
               </span>
               {gw.isDefault && (
-                <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-950/70 border border-emerald-500/40 text-emerald-300">
+                <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-50 border border-emerald-300 text-emerald-700">
                   DEFAULT
                 </span>
               )}
             </div>
-            <p className="text-xs text-slate-400 mt-1">
+            <p className="text-xs text-slate-500 mt-1">
               {isConnected
                 ? `Account ${accountId || gw.merchantId} · India (zoho.in · INR Only) · ${
                     draft.environment === 'SANDBOX' ? 'Test Mode' : 'Live Mode'
@@ -372,10 +373,10 @@ export const ZohoEasySetupCard: React.FC<ZohoEasySetupCardProps> = ({
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            <div className="flex items-center gap-2 bg-slate-950 border border-slate-800 px-2.5 py-1.5 rounded-lg">
+            <div className="flex items-center gap-2 bg-slate-50 border border-slate-200 px-2.5 py-1.5 rounded-lg">
               <span
                 className={`text-[11px] font-mono font-bold ${
-                  gw.enabled ? 'text-emerald-400' : 'text-slate-500'
+                  gw.enabled ? 'text-emerald-600' : 'text-slate-500'
                 }`}
               >
                 {gw.enabled ? 'ON' : 'OFF'}
@@ -386,7 +387,7 @@ export const ZohoEasySetupCard: React.FC<ZohoEasySetupCardProps> = ({
                 aria-checked={Boolean(gw.enabled)}
                 onClick={onToggleEnabled}
                 className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
-                  gw.enabled ? 'bg-emerald-500' : 'bg-slate-700'
+                  gw.enabled ? 'bg-emerald-500' : 'bg-slate-200'
                 }`}
               >
                 <span
@@ -401,7 +402,7 @@ export const ZohoEasySetupCard: React.FC<ZohoEasySetupCardProps> = ({
               <button
                 type="button"
                 onClick={onSetDefault}
-                className="text-[11px] px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700"
+                className="text-[11px] px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300"
               >
                 Set Default
               </button>
@@ -411,15 +412,15 @@ export const ZohoEasySetupCard: React.FC<ZohoEasySetupCardProps> = ({
 
         {/* CONNECTED VIEW */}
         {isConnected && !editingConnected ? (
-          <div className="bg-emerald-950/30 border border-emerald-500/30 rounded-xl p-4 space-y-3">
+          <div className="bg-emerald-50/80 border border-emerald-200 rounded-xl p-4 space-y-3">
             <div className="flex items-start gap-3">
-              <ShieldCheck className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
+              <ShieldCheck className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
               <div className="space-y-1">
-                <div className="text-sm font-semibold text-emerald-200">
+                <div className="text-sm font-semibold text-emerald-800">
                   Zoho Payments India is Connected (Domestic INR Only)
                 </div>
-                <p className="text-xs text-slate-300 leading-relaxed">
-                  Automatically shown to customers paying in <strong className="text-white">INR (India)</strong>. International orders automatically route to PayGlocal / PayPal.
+                <p className="text-xs text-slate-700 leading-relaxed">
+                  Automatically shown to customers paying in <strong className="text-slate-900">INR (India)</strong>. International orders automatically route to PayGlocal / PayPal.
                 </p>
               </div>
             </div>
@@ -428,7 +429,7 @@ export const ZohoEasySetupCard: React.FC<ZohoEasySetupCardProps> = ({
                 type="button"
                 disabled={verifying}
                 onClick={onVerify}
-                className="px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center gap-1.5"
+                className="px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center gap-1.5"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${verifying ? 'animate-spin' : ''}`} />
                 <span>{verifying ? 'Testing...' : 'Test Connection'}</span>
@@ -436,7 +437,7 @@ export const ZohoEasySetupCard: React.FC<ZohoEasySetupCardProps> = ({
               <button
                 type="button"
                 onClick={() => setEditingConnected(true)}
-                className="px-3.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-medium"
+                className="px-3.5 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300 text-xs font-medium"
               >
                 Change Keys / Reconnect
               </button>
@@ -449,8 +450,8 @@ export const ZohoEasySetupCard: React.FC<ZohoEasySetupCardProps> = ({
             <div
               className={`rounded-xl border p-3.5 space-y-2.5 transition-colors ${
                 step1Done
-                  ? 'bg-slate-950/80 border-emerald-500/30'
-                  : 'bg-slate-950 border-slate-800'
+                  ? 'bg-slate-50/90 border-emerald-200'
+                  : 'bg-slate-50 border-slate-200'
               }`}
             >
               <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -458,23 +459,23 @@ export const ZohoEasySetupCard: React.FC<ZohoEasySetupCardProps> = ({
                   <span
                     className={`w-5 h-5 rounded-full flex items-center justify-center text-[11px] font-bold ${
                       step1Done
-                        ? 'bg-emerald-500 text-slate-950'
-                        : 'bg-slate-800 text-slate-200 border border-slate-700'
+                        ? 'bg-emerald-600 text-white'
+                        : 'bg-slate-100 text-slate-800 border border-slate-300'
                     }`}
                   >
                     {step1Done ? '✓' : '1'}
                   </span>
-                  <span className="font-semibold text-white">Enter Zoho India Account ID</span>
+                  <span className="font-semibold text-slate-900">Enter Zoho India Account ID</span>
                 </div>
                 <div className="flex items-center gap-1.5">
-                  <div className="inline-flex rounded-lg bg-slate-900 border border-slate-800 p-0.5 text-[10px] font-semibold">
+                  <div className="inline-flex rounded-lg bg-white border border-slate-200 p-0.5 text-[10px] font-semibold">
                     <button
                       type="button"
                       onClick={() => updateZohoDraft({ environment: 'PRODUCTION' })}
                       className={`px-2 py-0.5 rounded-md transition-colors ${
                         environment === 'PRODUCTION'
-                          ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
-                          : 'text-slate-400 hover:text-slate-200'
+                          ? 'bg-emerald-100/80 text-emerald-700 border border-emerald-300'
+                          : 'text-slate-500 hover:text-slate-900'
                       }`}
                     >
                       Live
@@ -484,8 +485,8 @@ export const ZohoEasySetupCard: React.FC<ZohoEasySetupCardProps> = ({
                       onClick={() => updateZohoDraft({ environment: 'SANDBOX' })}
                       className={`px-2 py-0.5 rounded-md transition-colors ${
                         environment === 'SANDBOX'
-                          ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
-                          : 'text-slate-400 hover:text-slate-200'
+                          ? 'bg-amber-100/80 text-amber-800 border border-amber-300'
+                          : 'text-slate-500 hover:text-slate-900'
                       }`}
                     >
                       Sandbox
@@ -495,7 +496,7 @@ export const ZohoEasySetupCard: React.FC<ZohoEasySetupCardProps> = ({
                     <button
                       type="button"
                       onClick={() => setEditingConnected(false)}
-                      className="text-[11px] text-slate-400 hover:text-white ml-1"
+                      className="text-[11px] text-slate-500 hover:text-slate-900 ml-1"
                     >
                       Cancel
                     </button>
@@ -504,7 +505,7 @@ export const ZohoEasySetupCard: React.FC<ZohoEasySetupCardProps> = ({
               </div>
 
               <div>
-                <label className="text-[11px] text-slate-400 block mb-1">
+                <label className="text-[11px] text-slate-500 block mb-1">
                   Zoho Payments Account ID ({environment === 'SANDBOX' ? 'Sandbox' : 'Live'}) *
                 </label>
                 <input
@@ -518,12 +519,12 @@ export const ZohoEasySetupCard: React.FC<ZohoEasySetupCardProps> = ({
                     })
                   }
                   placeholder="e.g. 60029481920"
-                  className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 font-mono text-slate-100 focus:outline-none focus:border-emerald-500"
+                  className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 font-mono text-slate-900 focus:outline-none focus:border-emerald-500"
                 />
               </div>
 
-              <p className="text-[11px] text-slate-400">
-                Open <strong className="text-slate-200">Zoho Payments India → Settings → Account Details</strong> and copy your numeric <strong className="text-slate-200">Account ID</strong>.
+              <p className="text-[11px] text-slate-500">
+                Open <strong className="text-slate-800">Zoho Payments India → Settings → Account Details</strong> and copy your numeric <strong className="text-slate-800">Account ID</strong>.
               </p>
             </div>
 
@@ -531,8 +532,8 @@ export const ZohoEasySetupCard: React.FC<ZohoEasySetupCardProps> = ({
             <div
               className={`rounded-xl border p-3.5 space-y-3 transition-colors ${
                 step2Done
-                  ? 'bg-slate-950/80 border-emerald-500/30'
-                  : 'bg-slate-950 border-slate-800'
+                  ? 'bg-slate-50/90 border-emerald-200'
+                  : 'bg-slate-50 border-slate-200'
               }`}
             >
               <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -540,13 +541,13 @@ export const ZohoEasySetupCard: React.FC<ZohoEasySetupCardProps> = ({
                   <span
                     className={`w-5 h-5 rounded-full flex items-center justify-center text-[11px] font-bold ${
                       step2Done
-                        ? 'bg-emerald-500 text-slate-950'
-                        : 'bg-slate-800 text-slate-200 border border-slate-700'
+                        ? 'bg-emerald-600 text-white'
+                        : 'bg-slate-100 text-slate-800 border border-slate-300'
                     }`}
                   >
                     {step2Done ? '✓' : '2'}
                   </span>
-                  <span className="font-semibold text-white">Create Zoho India App &amp; Paste Keys</span>
+                  <span className="font-semibold text-slate-900">Create Zoho India App &amp; Paste Keys</span>
                 </div>
 
                 <input
@@ -559,24 +560,24 @@ export const ZohoEasySetupCard: React.FC<ZohoEasySetupCardProps> = ({
                 <button
                   type="button"
                   onClick={() => jsonFileInputRef.current?.click()}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-emerald-300 font-medium text-[11px] transition-colors"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 border border-slate-300 text-emerald-700 font-medium text-[11px] transition-colors"
                 >
                   <Upload className="w-3 h-3" />
                   <span>Upload Zoho JSON</span>
                 </button>
               </div>
 
-              <div className="bg-slate-900/90 border border-slate-800 rounded-lg p-3 space-y-2.5">
+              <div className="bg-white/95 border border-slate-200 rounded-lg p-3 space-y-2.5">
                 <div className="flex items-center justify-between gap-2 flex-wrap">
-                  <p className="text-[11px] text-slate-300 leading-relaxed">
+                  <p className="text-[11px] text-slate-700 leading-relaxed">
                     Open Zoho Console → choose{' '}
-                    <strong className="text-emerald-300">Server-based Applications</strong> → paste these 3 exact values:
+                    <strong className="text-emerald-700">Server-based Applications</strong> → paste these 3 exact values:
                   </p>
                   <a
                     href={apiConsoleUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-emerald-300 font-semibold text-[11px] transition-colors shrink-0"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-300 text-emerald-700 font-semibold text-[11px] transition-colors shrink-0"
                   >
                     <span>Open Zoho India Console</span>
                     <ExternalLink className="w-3 h-3" />
@@ -592,27 +593,27 @@ export const ZohoEasySetupCard: React.FC<ZohoEasySetupCardProps> = ({
                   ].map((item) => (
                     <div
                       key={item.key}
-                      className="flex items-center justify-between gap-2 bg-slate-950 px-2.5 py-1.5 rounded border border-slate-800"
+                      className="flex items-center justify-between gap-2 bg-slate-50 px-2.5 py-1.5 rounded border border-slate-200"
                     >
                       <div className="min-w-0 flex-1">
-                        <div className="text-[10px] text-slate-400">{item.label}</div>
-                        <div className="text-[11px] font-mono text-slate-200 truncate">
+                        <div className="text-[10px] text-slate-500">{item.label}</div>
+                        <div className="text-[11px] font-mono text-slate-800 truncate">
                           {item.value}
                         </div>
                       </div>
                       <button
                         type="button"
                         onClick={() => copyText(item.key, item.value, item.label)}
-                        className="shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[10px] font-medium text-slate-200"
+                        className="shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-100 hover:bg-slate-200 border border-slate-300 text-[10px] font-medium text-slate-800"
                       >
                         {copiedKey === item.key ? (
                           <>
-                            <Check className="w-3 h-3 text-emerald-400" />
-                            <span className="text-emerald-300">Copied</span>
+                            <Check className="w-3 h-3 text-emerald-600" />
+                            <span className="text-emerald-700">Copied</span>
                           </>
                         ) : (
                           <>
-                            <Copy className="w-3 h-3 text-slate-400" />
+                            <Copy className="w-3 h-3 text-slate-500" />
                             <span>Copy</span>
                           </>
                         )}
@@ -621,29 +622,29 @@ export const ZohoEasySetupCard: React.FC<ZohoEasySetupCardProps> = ({
                   ))}
                 </div>
 
-                <p className="text-[10px] text-slate-400">
+                <p className="text-[10px] text-slate-500">
                   After clicking <strong>Create</strong> in Zoho, copy <strong>Client ID</strong> &amp; <strong>Client Secret</strong> below (or click <em>Download Client JSON</em> in Zoho and upload it above).
                 </p>
               </div>
 
               <div className="space-y-2.5">
                 <div>
-                  <label className="text-[11px] text-slate-300 font-medium block mb-1">
-                    Client ID (starts with <span className="font-mono text-emerald-300">1000.</span>) *
+                  <label className="text-[11px] text-slate-700 font-medium block mb-1">
+                    Client ID (starts with <span className="font-mono text-emerald-700">1000.</span>) *
                   </label>
                   <input
                     type="text"
                     value={draft.publicKeyOrClientId}
                     onChange={(e) => updateZohoDraft({ publicKeyOrClientId: e.target.value })}
                     placeholder="1000.XXXXXXXXXXXXXXXXXXXXXXXXXXXXXX"
-                    className={`w-full bg-slate-900 border rounded-lg px-3 py-2 font-mono text-slate-100 focus:outline-none ${
+                    className={`w-full bg-slate-50 border rounded-lg px-3 py-2 font-mono text-slate-800 focus:outline-none ${
                       isWidgetKeyMistake
                         ? 'border-rose-500 focus:border-rose-400'
-                        : 'border-slate-700 focus:border-emerald-500'
+                        : 'border-slate-300 focus:border-emerald-500'
                     }`}
                   />
                   {isWidgetKeyMistake && (
-                    <div className="mt-1.5 flex items-start gap-1.5 text-[11px] text-rose-300 bg-rose-950/40 border border-rose-500/30 rounded p-2">
+                    <div className="mt-1.5 flex items-start gap-1.5 text-[11px] text-rose-700 bg-rose-50/90 border border-rose-200 rounded p-2">
                       <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
                       <span>
                         Keys starting with <span className="font-mono font-bold">1003.</span> are Widget API Keys from Developer Space. Please paste the <span className="font-mono font-bold">1000.</span> Client ID from <strong>Zoho API Console (api-console.zoho.in)</strong> instead.
@@ -654,13 +655,13 @@ export const ZohoEasySetupCard: React.FC<ZohoEasySetupCardProps> = ({
 
                 <div>
                   <div className="flex items-center justify-between mb-1">
-                    <label className="text-[11px] text-slate-300 font-medium">
+                    <label className="text-[11px] text-slate-700 font-medium">
                       Client Secret *
                     </label>
                     <button
                       type="button"
                       onClick={() => setShowSecret((prev) => !prev)}
-                      className="text-[11px] font-mono text-emerald-400 hover:underline"
+                      className="text-[11px] font-mono text-emerald-600 hover:underline"
                     >
                       {showSecret ? 'Hide' : 'Show'}
                     </button>
@@ -674,14 +675,14 @@ export const ZohoEasySetupCard: React.FC<ZohoEasySetupCardProps> = ({
                         ? '•••••••••••••••• (Saved — paste to replace)'
                         : 'Paste Client Secret from Zoho API Console'
                     }
-                    className={`w-full bg-slate-900 border rounded-lg px-3 py-2 font-mono text-slate-100 focus:outline-none ${
+                    className={`w-full bg-slate-50 border rounded-lg px-3 py-2 font-mono text-slate-800 focus:outline-none ${
                       isSwappedMistake
                         ? 'border-rose-500 focus:border-rose-400'
-                        : 'border-slate-700 focus:border-emerald-500'
+                        : 'border-slate-300 focus:border-emerald-500'
                     }`}
                   />
                   {isSwappedMistake && (
-                    <div className="mt-1.5 flex items-start gap-1.5 text-[11px] text-rose-300 bg-rose-950/40 border border-rose-500/30 rounded p-2">
+                    <div className="mt-1.5 flex items-start gap-1.5 text-[11px] text-rose-700 bg-rose-50/90 border border-rose-200 rounded p-2">
                       <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
                       <span>
                         Your Client Secret starts with <span className="font-mono font-bold">1000.</span> — your Client ID and Client Secret appear swapped!
@@ -693,21 +694,21 @@ export const ZohoEasySetupCard: React.FC<ZohoEasySetupCardProps> = ({
             </div>
 
             {/* STEP 3 */}
-            <div className="rounded-xl border border-emerald-500/30 bg-emerald-950/15 p-3.5 space-y-3">
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3.5 space-y-3">
               <div className="flex items-center gap-2">
-                <span className="w-5 h-5 rounded-full flex items-center justify-center text-[11px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
+                <span className="w-5 h-5 rounded-full flex items-center justify-center text-[11px] font-bold bg-emerald-100/80 text-emerald-700 border border-emerald-300">
                   3
                 </span>
-                <span className="font-semibold text-white">One-Click Connect to Zoho India</span>
+                <span className="font-semibold text-slate-900">One-Click Connect to Zoho India</span>
               </div>
 
-              <p className="text-[11px] text-slate-300 leading-relaxed">
+              <p className="text-[11px] text-slate-700 leading-relaxed">
                 Click below to save your keys and open Zoho India&apos;s approval screen ({environment === 'SANDBOX' ? 'Sandbox' : 'Live'}):
               </p>
 
               {inlineError && (
-                <div className="flex items-start gap-2 text-[11px] text-amber-200 bg-amber-950/50 border border-amber-500/40 rounded-lg p-2.5">
-                  <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-amber-400" />
+                <div className="flex items-start gap-2 text-[11px] text-amber-900 bg-amber-50 border border-amber-300 rounded-lg p-2.5">
+                  <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-amber-600" />
                   <span>{inlineError}</span>
                 </div>
               )}
@@ -719,8 +720,8 @@ export const ZohoEasySetupCard: React.FC<ZohoEasySetupCardProps> = ({
                   onClick={handlePrepareConnect}
                   className={`w-full py-2.5 px-4 rounded-lg font-semibold text-xs transition-colors flex items-center justify-center gap-2 ${
                     step1Done && step2Done
-                      ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
-                      : 'bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700'
+                      ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                      : 'bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300'
                   }`}
                 >
                   <Sparkles className="w-4 h-4" />
@@ -735,8 +736,8 @@ export const ZohoEasySetupCard: React.FC<ZohoEasySetupCardProps> = ({
                   </span>
                 </button>
               ) : (
-                <div className="space-y-2.5 bg-slate-950 border border-emerald-500/40 rounded-lg p-3">
-                  <div className="text-[11px] text-emerald-300 font-medium flex items-center gap-1.5">
+                <div className="space-y-2.5 bg-slate-50 border border-emerald-300 rounded-lg p-3">
+                  <div className="text-[11px] text-emerald-700 font-medium flex items-center gap-1.5">
                     <CheckCircle2 className="w-3.5 h-3.5" />
                     <span>Keys saved! Click below and press &quot;Accept&quot; in Zoho India:</span>
                   </div>
@@ -746,7 +747,7 @@ export const ZohoEasySetupCard: React.FC<ZohoEasySetupCardProps> = ({
                       target="_blank"
                       rel="noopener noreferrer"
                       onClick={() => setAwaitingApproval(true)}
-                      className="flex-1 py-2.5 px-4 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs text-center inline-flex items-center justify-center gap-1.5 transition-colors"
+                      className="flex-1 py-2.5 px-4 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs text-center inline-flex items-center justify-center gap-1.5 transition-colors"
                     >
                       <span>Approve in Zoho India (Opens New Tab)</span>
                       <ExternalLink className="w-3.5 h-3.5" />
@@ -755,27 +756,27 @@ export const ZohoEasySetupCard: React.FC<ZohoEasySetupCardProps> = ({
                       type="button"
                       onClick={() => onVerify()}
                       disabled={verifying}
-                      className="py-2.5 px-3 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-medium"
+                      className="py-2.5 px-3 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300 text-xs font-medium"
                     >
                       {verifying ? 'Checking...' : 'I Approved — Check Now'}
                     </button>
                   </div>
                   {standardAuthorizeUrl && (
-                    <div className="text-[10px] text-slate-400 flex items-center justify-between gap-2 pt-0.5">
+                    <div className="text-[10px] text-slate-500 flex items-center justify-between gap-2 pt-0.5">
                       <span>Did Zoho show an error on the ORG page?</span>
                       <a
                         href={standardAuthorizeUrl}
                         target="_blank"
                         rel="noopener noreferrer"
                         onClick={() => setAwaitingApproval(true)}
-                        className="text-emerald-400 hover:underline font-medium shrink-0"
+                        className="text-emerald-600 hover:underline font-medium shrink-0"
                       >
                         Try Standard Zoho Auth Link →
                       </a>
                     </div>
                   )}
                   {awaitingApproval && (
-                    <div className="text-[10px] text-slate-400">
+                    <div className="text-[10px] text-slate-500">
                       Waiting for Zoho approval… Once you click Accept in the Zoho tab, this card will automatically turn green.
                     </div>
                   )}
@@ -787,7 +788,7 @@ export const ZohoEasySetupCard: React.FC<ZohoEasySetupCardProps> = ({
                 <button
                   type="button"
                   onClick={() => setShowManualCode((prev) => !prev)}
-                  className="text-[11px] text-slate-400 hover:text-emerald-300 underline"
+                  className="text-[11px] text-slate-500 hover:text-emerald-700 underline"
                 >
                   {showManualCode
                     ? 'Hide manual code paste'
@@ -801,20 +802,20 @@ export const ZohoEasySetupCard: React.FC<ZohoEasySetupCardProps> = ({
                         value={manualInput}
                         onChange={(e) => setManualInput(e.target.value)}
                         placeholder="Paste redirected URL (?code=1000...) or Self-Client Grant Code"
-                        className="flex-1 bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 font-mono text-[11px] text-slate-100 focus:outline-none focus:border-emerald-500"
+                        className="flex-1 bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 font-mono text-[11px] text-slate-900 focus:outline-none focus:border-emerald-500"
                       />
                       <button
                         type="button"
                         disabled={exchangingCode}
                         onClick={handleExchangeCode}
-                        className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-[11px] font-semibold"
+                        className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-[11px] font-semibold"
                       >
                         {exchangingCode ? 'Connecting...' : 'Connect'}
                       </button>
                     </div>
-                    <p className="text-[10px] text-slate-400">
+                    <p className="text-[10px] text-slate-500">
                       Works with both Server-based redirect URLs and Zoho Self-Client generated codes (scopes:{' '}
-                      <span className="font-mono text-slate-300">
+                      <span className="font-mono text-slate-700">
                         {environment === 'SANDBOX'
                           ? 'ZohoPaySandbox.payments.CREATE,ZohoPaySandbox.payments.READ,ZohoPaySandbox.refunds.CREATE,ZohoPaySandbox.refunds.READ'
                           : 'ZohoPay.payments.CREATE,ZohoPay.payments.READ,ZohoPay.refunds.CREATE,ZohoPay.refunds.READ'}
@@ -833,8 +834,8 @@ export const ZohoEasySetupCard: React.FC<ZohoEasySetupCardProps> = ({
           <div
             className={`rounded-lg p-3 border text-xs space-y-1 ${
               verifyResult.verified
-                ? 'bg-emerald-950/40 border-emerald-500/40 text-emerald-200'
-                : 'bg-rose-950/40 border-rose-500/40 text-rose-200'
+                ? 'bg-emerald-50/90 border-emerald-300 text-emerald-800'
+                : 'bg-rose-50/90 border-rose-300 text-rose-800'
             }`}
           >
             <div className="font-semibold flex items-center justify-between">
@@ -850,11 +851,11 @@ export const ZohoEasySetupCard: React.FC<ZohoEasySetupCardProps> = ({
         )}
 
         {/* Collapsible Advanced Settings (Hidden by Default) */}
-        <div className="border-t border-slate-800/80 pt-3">
+        <div className="border-t border-slate-200/90 pt-3">
           <button
             type="button"
             onClick={() => setShowAdvanced((prev) => !prev)}
-            className="w-full flex items-center justify-between text-[11px] font-medium text-slate-400 hover:text-slate-200"
+            className="w-full flex items-center justify-between text-[11px] font-medium text-slate-500 hover:text-slate-900"
           >
             <span>Advanced Settings (Sandbox Mode, Webhooks, Manual Token)</span>
             {showAdvanced ? (
@@ -865,13 +866,13 @@ export const ZohoEasySetupCard: React.FC<ZohoEasySetupCardProps> = ({
           </button>
 
           {showAdvanced && (
-            <div className="mt-3 space-y-3 text-xs bg-slate-950 border border-slate-800 rounded-lg p-3.5">
+            <div className="mt-3 space-y-3 text-xs bg-slate-50 border border-slate-200 rounded-lg p-3.5">
               <div>
-                <label className="text-slate-400 block mb-1">Environment Mode</label>
+                <label className="text-slate-500 block mb-1">Environment Mode</label>
                 <select
                   value={draft.environment || 'PRODUCTION'}
                   onChange={(e) => updateZohoDraft({ environment: e.target.value })}
-                  className="w-full bg-slate-900 border border-slate-800 rounded-lg px-3 py-2 font-mono text-slate-100"
+                  className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 font-mono text-slate-900"
                 >
                   <option value="PRODUCTION">PRODUCTION (Live India Payments)</option>
                   <option value="SANDBOX">SANDBOX (Test / UAT)</option>
@@ -879,7 +880,7 @@ export const ZohoEasySetupCard: React.FC<ZohoEasySetupCardProps> = ({
               </div>
 
               <div>
-                <label className="text-slate-400 block mb-1">
+                <label className="text-slate-500 block mb-1">
                   Manual Refresh Token (Auto-filled by Step 3)
                 </label>
                 <input
@@ -891,12 +892,12 @@ export const ZohoEasySetupCard: React.FC<ZohoEasySetupCardProps> = ({
                       ? '1000.•••••••• (Saved)'
                       : 'Auto-saved after clicking Connect in Step 3'
                   }
-                  className="w-full bg-slate-900 border border-slate-800 rounded-lg px-3 py-2 font-mono text-slate-100"
+                  className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 font-mono text-slate-900"
                 />
               </div>
 
               <div>
-                <label className="text-slate-400 block mb-1">
+                <label className="text-slate-500 block mb-1">
                   Webhook Signing Secret (Optional)
                 </label>
                 <input
@@ -908,37 +909,40 @@ export const ZohoEasySetupCard: React.FC<ZohoEasySetupCardProps> = ({
                       ? '•••••••••••• (Saved)'
                       : 'Optional webhook secret from Zoho Developer Space'
                   }
-                  className="w-full bg-slate-900 border border-slate-800 rounded-lg px-3 py-2 font-mono text-slate-100"
+                  className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 font-mono text-slate-900"
                 />
               </div>
 
-              <div className="space-y-1.5 text-[11px] bg-slate-900/80 border border-slate-800 rounded p-2.5">
+              <div className="space-y-1.5 text-[11px] bg-white/90 border border-slate-200 rounded p-2.5">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-slate-400 shrink-0">Payment Callback URL:</span>
+                  <span className="text-slate-500 shrink-0">Payment Callback URL:</span>
                   <button
                     type="button"
                     onClick={() => copyText('cb', paymentCallbackUrl, 'Payment Callback URL')}
-                    className="font-mono text-emerald-400 hover:underline truncate"
+                    className="font-mono text-emerald-600 hover:underline truncate"
                   >
                     {paymentCallbackUrl} (Copy)
                   </button>
                 </div>
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-slate-400 shrink-0">Webhook URL:</span>
+                  <span className="text-slate-500 shrink-0">Webhook URL:</span>
                   <button
                     type="button"
                     onClick={() => copyText('wh', webhookUrl, 'Webhook URL')}
-                    className="font-mono text-emerald-400 hover:underline truncate"
+                    className="font-mono text-emerald-600 hover:underline truncate"
                   >
                     {webhookUrl} (Copy)
                   </button>
+                </div>
+                <div className="text-[10px] text-slate-500 pt-1 border-t border-slate-200/90">
+                  Supports one-time payments &amp; <strong className="text-emerald-700">UPI AutoPay</strong> events (<span className="font-mono">mandate_activated</span>, <span className="font-mono">mandate_paused</span>, <span className="font-mono">mandate_revoked</span>, <span className="font-mono">mandate_notification_sent</span>).
                 </div>
               </div>
 
               <div className="grid grid-cols-2 gap-2.5">
                 <div>
                   <label className="text-slate-500 block mb-1">Currency Restriction</label>
-                  <div className="w-full bg-slate-900/70 border border-slate-800 rounded-lg px-2.5 py-1.5 font-mono text-emerald-300">
+                  <div className="w-full bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 font-mono text-emerald-700">
                     INR (India Domestic Only)
                   </div>
                 </div>
@@ -948,7 +952,7 @@ export const ZohoEasySetupCard: React.FC<ZohoEasySetupCardProps> = ({
                     type="text"
                     value={draft.supportedMethods}
                     onChange={(e) => onChangeDraft({ supportedMethods: e.target.value })}
-                    className="w-full bg-slate-900 border border-slate-800 rounded-lg px-2.5 py-1.5 font-mono text-slate-200"
+                    className="w-full bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 font-mono text-slate-800"
                   />
                 </div>
               </div>
@@ -958,12 +962,12 @@ export const ZohoEasySetupCard: React.FC<ZohoEasySetupCardProps> = ({
       </div>
 
       {/* Bottom Save & Test Bar */}
-      <div className="pt-3 border-t border-slate-800 flex items-center gap-2">
+      <div className="pt-3 border-t border-slate-200 flex items-center gap-2">
         <button
           type="button"
           disabled={saving}
           onClick={onSave}
-          className="flex-1 py-2.5 px-3 bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-white border border-slate-700 text-xs font-semibold rounded-lg transition-colors"
+          className="flex-1 py-2.5 px-3 bg-slate-100 hover:bg-slate-200 disabled:opacity-50 text-slate-900 border border-slate-300 text-xs font-semibold rounded-lg transition-colors"
         >
           {saving ? 'Saving...' : 'Save Settings'}
         </button>
@@ -971,7 +975,7 @@ export const ZohoEasySetupCard: React.FC<ZohoEasySetupCardProps> = ({
           type="button"
           disabled={verifying}
           onClick={onVerify}
-          className="py-2.5 px-3.5 bg-emerald-600/20 hover:bg-emerald-600/30 disabled:opacity-50 text-emerald-300 border border-emerald-500/40 text-xs font-semibold rounded-lg transition-colors"
+          className="py-2.5 px-3.5 bg-emerald-600/20 hover:bg-emerald-600/30 disabled:opacity-50 text-emerald-700 border border-emerald-300 text-xs font-semibold rounded-lg transition-colors"
         >
           {verifying ? 'Testing...' : 'Test Connection'}
         </button>

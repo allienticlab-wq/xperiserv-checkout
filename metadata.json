@@ -1,6 +1,6 @@
 {
   "name": "Allientic Checkout",
-  "description": "Production-grade self-hosted payment checkout, multi-gateway orchestration (PayU India & Zoho Payments), order management, and financial reconciliation platform for Allientic Lab Technologies.",
+  "description": "Official SaaS pricing, multi-gateway checkout, order tracking, and managed digital services platform owned and operated by Allientic Global Internet Services under a unified GSTIN. All rights reserved.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

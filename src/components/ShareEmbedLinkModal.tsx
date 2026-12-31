@@ -104,30 +104,30 @@ export const ShareEmbedLinkModal: React.FC<ShareEmbedLinkModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-2xl overflow-hidden shadow-2xl">
+    <div className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-sm flex items-center justify-center p-4">
+      <div className="bg-white border border-slate-300 rounded-2xl w-full max-w-2xl overflow-hidden shadow-2xl">
         {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-800">
+        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200">
           <div>
-            <h3 className="text-sm font-bold text-white flex items-center gap-2">
-              <Share2 className="w-4 h-4 text-emerald-400" />
+            <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+              <Share2 className="w-4 h-4 text-emerald-600" />
               Share, QR Code &amp; Website Embed
             </h3>
-            <p className="text-[11px] text-slate-400 mt-0.5 truncate max-w-md">
+            <p className="text-[11px] text-slate-500 mt-0.5 truncate max-w-md">
               {productName} · {title}
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800"
+            className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
         {/* Mode Tabs */}
-        <div className="flex border-b border-slate-800 bg-slate-950/50 px-6 gap-2 pt-3">
+        <div className="flex border-b border-slate-200 bg-slate-50/75 px-6 gap-2 pt-3">
           {[
             { id: 'QR_SHARE', label: 'QR Code & Social Share', icon: QrCode },
             { id: 'BUTTON', label: 'Embed Pay Button', icon: Code2 },
@@ -142,8 +142,8 @@ export const ShareEmbedLinkModal: React.FC<ShareEmbedLinkModalProps> = ({
                 onClick={() => setTab(t.id as any)}
                 className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-t-lg border-b-2 transition-colors ${
                   active
-                    ? 'border-emerald-500 text-emerald-400 bg-slate-900'
-                    : 'border-transparent text-slate-400 hover:text-white'
+                    ? 'border-emerald-500 text-emerald-600 bg-white'
+                    : 'border-transparent text-slate-500 hover:text-slate-900'
                 }`}
               >
                 <Icon className="w-3.5 h-3.5" />
@@ -157,7 +157,7 @@ export const ShareEmbedLinkModal: React.FC<ShareEmbedLinkModalProps> = ({
           {tab === 'QR_SHARE' && (
             <div className="grid grid-cols-1 sm:grid-cols-12 gap-6 items-center">
               {/* Scannable QR */}
-              <div className="sm:col-span-5 flex flex-col items-center gap-3 bg-slate-950 border border-slate-800 rounded-xl p-4">
+              <div className="sm:col-span-5 flex flex-col items-center gap-3 bg-slate-50 border border-slate-200 rounded-xl p-4">
                 {qrDataUrl ? (
                   <img
                     src={qrDataUrl}
@@ -165,7 +165,7 @@ export const ShareEmbedLinkModal: React.FC<ShareEmbedLinkModalProps> = ({
                     className="w-44 h-44 rounded-lg bg-white p-2"
                   />
                 ) : (
-                  <div className="w-44 h-44 rounded-lg bg-slate-900 border border-slate-800 flex items-center justify-center text-xs text-slate-500">
+                  <div className="w-44 h-44 rounded-lg bg-white border border-slate-200 flex items-center justify-center text-xs text-slate-500">
                     Generating QR...
                   </div>
                 )}
@@ -173,7 +173,7 @@ export const ShareEmbedLinkModal: React.FC<ShareEmbedLinkModalProps> = ({
                   type="button"
                   onClick={handleDownloadQr}
                   disabled={!qrDataUrl}
-                  className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg disabled:opacity-50"
+                  className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg disabled:opacity-50"
                 >
                   <Download className="w-3.5 h-3.5" />
                   Download QR PNG
@@ -183,7 +183,7 @@ export const ShareEmbedLinkModal: React.FC<ShareEmbedLinkModalProps> = ({
               {/* Direct URL + 1-Click Share */}
               <div className="sm:col-span-7 space-y-4">
                 <div>
-                  <label className="block text-[11px] font-semibold text-slate-400 mb-1.5">
+                  <label className="block text-[11px] font-semibold text-slate-500 mb-1.5">
                     Direct Hosted Checkout URL
                   </label>
                   <div className="flex items-center gap-2">
@@ -191,15 +191,15 @@ export const ShareEmbedLinkModal: React.FC<ShareEmbedLinkModalProps> = ({
                       type="text"
                       readOnly
                       value={linkUrl}
-                      className="flex-1 bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs font-mono text-emerald-300"
+                      className="flex-1 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-xs font-mono text-emerald-700"
                     />
                     <button
                       type="button"
                       onClick={() => copyText(linkUrl, 'url', 'Checkout URL')}
-                      className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-white rounded-lg border border-slate-700"
+                      className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-900 rounded-lg border border-slate-300"
                     >
                       {copiedKey === 'url' ? (
-                        <Check className="w-3.5 h-3.5 text-emerald-400" />
+                        <Check className="w-3.5 h-3.5 text-emerald-600" />
                       ) : (
                         <Copy className="w-3.5 h-3.5" />
                       )}
@@ -209,7 +209,7 @@ export const ShareEmbedLinkModal: React.FC<ShareEmbedLinkModalProps> = ({
                 </div>
 
                 <div>
-                  <label className="block text-[11px] font-semibold text-slate-400 mb-2">
+                  <label className="block text-[11px] font-semibold text-slate-500 mb-2">
                     Share Instantly With Customers
                   </label>
                   <div className="grid grid-cols-2 gap-2.5">
@@ -217,14 +217,14 @@ export const ShareEmbedLinkModal: React.FC<ShareEmbedLinkModalProps> = ({
                       href={whatsappUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex items-center justify-center gap-2 px-3 py-2.5 rounded-lg bg-emerald-950/60 hover:bg-emerald-900/60 border border-emerald-500/35 text-emerald-300 text-xs font-semibold"
+                      className="inline-flex items-center justify-center gap-2 px-3 py-2.5 rounded-lg bg-emerald-50 hover:bg-emerald-50 border border-emerald-300/80 text-emerald-700 text-xs font-semibold"
                     >
                       <MessageCircle className="w-3.5 h-3.5" />
                       WhatsApp
                     </a>
                     <a
                       href={emailUrl}
-                      className="inline-flex items-center justify-center gap-2 px-3 py-2.5 rounded-lg bg-blue-950/60 hover:bg-blue-900/60 border border-blue-500/35 text-blue-300 text-xs font-semibold"
+                      className="inline-flex items-center justify-center gap-2 px-3 py-2.5 rounded-lg bg-blue-50 hover:bg-blue-50 border border-blue-500/35 text-blue-700 text-xs font-semibold"
                     >
                       <Mail className="w-3.5 h-3.5" />
                       Email Customer
@@ -233,7 +233,7 @@ export const ShareEmbedLinkModal: React.FC<ShareEmbedLinkModalProps> = ({
                       href={twitterUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex items-center justify-center gap-2 px-3 py-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-semibold"
+                      className="inline-flex items-center justify-center gap-2 px-3 py-2.5 rounded-lg bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-800 text-xs font-semibold"
                     >
                       Share on X
                     </a>
@@ -241,7 +241,7 @@ export const ShareEmbedLinkModal: React.FC<ShareEmbedLinkModalProps> = ({
                       href={linkedinUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex items-center justify-center gap-2 px-3 py-2.5 rounded-lg bg-sky-950/60 hover:bg-sky-900/60 border border-sky-500/35 text-sky-300 text-xs font-semibold"
+                      className="inline-flex items-center justify-center gap-2 px-3 py-2.5 rounded-lg bg-sky-50 hover:bg-sky-50 border border-sky-500/35 text-sky-700 text-xs font-semibold"
                     >
                       LinkedIn
                     </a>
@@ -259,37 +259,37 @@ export const ShareEmbedLinkModal: React.FC<ShareEmbedLinkModalProps> = ({
             <div className="space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
                 <div>
-                  <label className="block text-slate-400 mb-1">Button Label</label>
+                  <label className="block text-slate-500 mb-1">Button Label</label>
                   <input
                     type="text"
                     value={btnLabel}
                     onChange={(e) => setBtnLabel(e.target.value)}
-                    className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white"
+                    className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-900"
                   />
                 </div>
                 <div>
-                  <label className="block text-slate-400 mb-1">Button Color</label>
+                  <label className="block text-slate-500 mb-1">Button Color</label>
                   <div className="flex items-center gap-2">
                     <input
                       type="color"
                       value={btnColor}
                       onChange={(e) => setBtnColor(e.target.value)}
-                      className="w-10 h-9 rounded bg-slate-950 border border-slate-800 cursor-pointer"
+                      className="w-10 h-9 rounded bg-slate-50 border border-slate-200 cursor-pointer"
                     />
                     <input
                       type="text"
                       value={btnColor}
                       onChange={(e) => setBtnColor(e.target.value)}
-                      className="flex-1 bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-2 text-white font-mono"
+                      className="flex-1 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-2 text-slate-900 font-mono"
                     />
                   </div>
                 </div>
                 <div>
-                  <label className="block text-slate-400 mb-1">Corner Style</label>
+                  <label className="block text-slate-500 mb-1">Corner Style</label>
                   <select
                     value={btnRadius}
                     onChange={(e) => setBtnRadius(e.target.value as any)}
-                    className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white"
+                    className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-900"
                   >
                     <option value="6px">Subtle Rounded</option>
                     <option value="10px">Modern Rounded</option>
@@ -299,7 +299,7 @@ export const ShareEmbedLinkModal: React.FC<ShareEmbedLinkModalProps> = ({
               </div>
 
               {/* Live Preview */}
-              <div className="bg-slate-950 border border-slate-800 rounded-xl p-6 flex flex-col items-center justify-center gap-2">
+              <div className="bg-slate-50 border border-slate-200 rounded-xl p-6 flex flex-col items-center justify-center gap-2">
                 <span className="text-[10px] font-mono uppercase tracking-wider text-slate-500">
                   Live Button Preview
                 </span>
@@ -311,7 +311,7 @@ export const ShareEmbedLinkModal: React.FC<ShareEmbedLinkModalProps> = ({
                     backgroundColor: safeBtnColor,
                     borderRadius: btnRadius,
                   }}
-                  className="inline-flex items-center justify-center px-6 py-3 text-sm font-bold text-white shadow-lg"
+                  className="inline-flex items-center justify-center px-6 py-3 text-sm font-bold text-slate-900 shadow-lg"
                 >
                   {btnLabel || 'Pay Now'}
                 </a>
@@ -319,13 +319,13 @@ export const ShareEmbedLinkModal: React.FC<ShareEmbedLinkModalProps> = ({
 
               <div>
                 <div className="flex items-center justify-between mb-1.5">
-                  <label className="text-[11px] font-semibold text-slate-400">
+                  <label className="text-[11px] font-semibold text-slate-500">
                     Copy &amp; Paste HTML Snippet (Works on WordPress, Webflow, Wix, Shopify, HTML)
                   </label>
                   <button
                     type="button"
                     onClick={() => copyText(buttonHtmlSnippet, 'btnHtml', 'Pay Button HTML')}
-                    className="inline-flex items-center gap-1.5 px-3 py-1 text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white rounded-md"
+                    className="inline-flex items-center gap-1.5 px-3 py-1 text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white rounded-md"
                   >
                     {copiedKey === 'btnHtml' ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
                     Copy HTML
@@ -335,7 +335,7 @@ export const ShareEmbedLinkModal: React.FC<ShareEmbedLinkModalProps> = ({
                   readOnly
                   rows={4}
                   value={buttonHtmlSnippet}
-                  className="w-full bg-slate-950 border border-slate-800 rounded-lg p-3 text-[11px] font-mono text-emerald-300"
+                  className="w-full bg-slate-50 border border-slate-200 rounded-lg p-3 text-[11px] font-mono text-emerald-700"
                 />
               </div>
             </div>
@@ -344,26 +344,26 @@ export const ShareEmbedLinkModal: React.FC<ShareEmbedLinkModalProps> = ({
           {tab === 'IFRAME' && (
             <div className="space-y-4">
               <div className="flex items-center gap-3 text-xs">
-                <label className="text-slate-400">Embed Height (px):</label>
+                <label className="text-slate-500">Embed Height (px):</label>
                 <input
                   type="number"
                   min={480}
                   max={1600}
                   value={iframeHeight}
                   onChange={(e) => setIframeHeight(e.target.value)}
-                  className="w-28 bg-slate-950 border border-slate-800 rounded-lg px-3 py-1.5 text-white font-mono"
+                  className="w-28 bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5 text-slate-900 font-mono"
                 />
               </div>
 
               <div>
                 <div className="flex items-center justify-between mb-1.5">
-                  <label className="text-[11px] font-semibold text-slate-400">
+                  <label className="text-[11px] font-semibold text-slate-500">
                     Responsive Checkout Iframe Embed Code
                   </label>
                   <button
                     type="button"
                     onClick={() => copyText(iframeSnippet, 'iframe', 'Iframe Embed Code')}
-                    className="inline-flex items-center gap-1.5 px-3 py-1 text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white rounded-md"
+                    className="inline-flex items-center gap-1.5 px-3 py-1 text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white rounded-md"
                   >
                     {copiedKey === 'iframe' ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
                     Copy Embed Code
@@ -373,11 +373,11 @@ export const ShareEmbedLinkModal: React.FC<ShareEmbedLinkModalProps> = ({
                   readOnly
                   rows={4}
                   value={iframeSnippet}
-                  className="w-full bg-slate-950 border border-slate-800 rounded-lg p-3 text-[11px] font-mono text-sky-300"
+                  className="w-full bg-slate-50 border border-slate-200 rounded-lg p-3 text-[11px] font-mono text-sky-700"
                 />
               </div>
 
-              <p className="text-[11px] text-slate-400 bg-slate-950 border border-slate-800 rounded-lg p-3">
+              <p className="text-[11px] text-slate-500 bg-slate-50 border border-slate-200 rounded-lg p-3">
                 Paste this iframe anywhere on your website to display the full checkout page inline. Redirect-based gateways automatically open top-level checkout when needed.
               </p>
             </div>

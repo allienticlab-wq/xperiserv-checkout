@@ -1,0 +1,983 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  Mail,
+  ShieldCheck,
+  RefreshCw,
+  LogOut,
+  FileText,
+  ArrowUpRight,
+  PauseCircle,
+  PlayCircle,
+  XCircle,
+  CheckCircle2,
+  Clock,
+  Wrench,
+  CreditCard,
+  Layers,
+  X,
+  ArrowRight,
+  AlertCircle,
+  KeyRound,
+  QrCode,
+  Users,
+  Moon,
+  Sun,
+} from 'lucide-react';
+import { InvoicePreviewModal } from './AdminModals.tsx';
+import { MerchantConnectPanel } from './MerchantConnectPanel.tsx';
+import { MerchantPaymentPagesPanel } from './MerchantPaymentPagesPanel.tsx';
+import { MerchantTeamWebhooksPanel } from './MerchantTeamWebhooksPanel.tsx';
+import { COMPANY_LEGAL_NAME } from '../data/xperiservPolicies.ts';
+
+interface CustomerAccountPortalProps {
+  formatINR: (paise: number) => string;
+  onNavigate: (path: string) => void;
+  onSwitchSession: (sessionToken: string) => void;
+}
+
+const SERVICE_STAGES = ['Queued', 'Provisioning', 'Active', 'Completed'];
+
+function getServiceProgressIndex(status: string): number {
+  if (status === 'Paused') return 1;
+  const idx = SERVICE_STAGES.indexOf(status);
+  return idx >= 0 ? idx : 0;
+}
+
+function safeHref(url?: string | null): string | null {
+  if (!url) return null;
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:' ? parsed.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
+export const CustomerAccountPortal: React.FC<CustomerAccountPortalProps> = ({
+  formatINR,
+  onNavigate,
+  onSwitchSession,
+}) => {
+  // Keep customer bearer token strictly in memory (never localStorage)
+  const [customerToken, setCustomerToken] = useState<string | null>(null);
+  const [emailInput, setEmailInput] = useState('');
+  const [otpInput, setOtpInput] = useState('');
+  const [otpSent, setOtpSent] = useState(false);
+  const [authBusy, setAuthBusy] = useState(false);
+  const [authMessage, setAuthMessage] = useState<string | null>(null);
+  const [authError, setAuthError] = useState<string | null>(null);
+
+  const [overview, setOverview] = useState<any>(null);
+  const [loading, setLoading] = useState(false);
+  const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [activeTab, setActiveTab] = useState<
+    'subscriptions' | 'connect' | 'pages' | 'team' | 'services' | 'billing'
+  >('pages');
+  const [darkMode, setDarkMode] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem('allientic_portal_theme') === 'dark';
+    } catch {
+      return false;
+    }
+  });
+  const toggleDarkMode = () => {
+    setDarkMode((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem('allientic_portal_theme', next ? 'dark' : 'light');
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  };
+
+  // Action modals (zero window.confirm)
+  const [actionModal, setActionModal] = useState<{
+    sub: any;
+    action: 'UPGRADE' | 'PAUSE' | 'RESUME' | 'CANCEL';
+  } | null>(null);
+  const [targetPlanId, setTargetPlanId] = useState<number | ''>('');
+  const [targetCycle, setTargetCycle] = useState<'MONTHLY' | 'YEARLY'>('MONTHLY');
+  const [actionReason, setActionReason] = useState('');
+  const [actionBusy, setActionBusy] = useState(false);
+
+  const [invoiceOrder, setInvoiceOrder] = useState<any>(null);
+
+  const loadOverview = useCallback(async (token: string) => {
+    setLoading(true);
+    try {
+      const res = await fetch('/api/v1/account/overview', {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (res.status === 401) {
+        setCustomerToken(null);
+        setOverview(null);
+        setOtpSent(false);
+        setAuthError('Your session expired. Please verify your email again.');
+        return;
+      }
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Could not load account details');
+      setOverview(data);
+    } catch (err: any) {
+      setFeedback({ type: 'err', text: err.message || 'Unable to load account details' });
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (customerToken) {
+      loadOverview(customerToken);
+    }
+  }, [customerToken, loadOverview]);
+
+  const handleSendOtp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAuthBusy(true);
+    setAuthError(null);
+    setAuthMessage(null);
+    try {
+      const res = await fetch('/api/v1/account/auth/send-otp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: emailInput.trim() }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setAuthError(data.error || 'Could not send sign-in code.');
+      } else {
+        setOtpSent(true);
+        setAuthMessage(data.message || 'Verification code sent to your email.');
+      }
+    } catch {
+      setAuthError('Network error sending verification code.');
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleVerifyOtp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAuthBusy(true);
+    setAuthError(null);
+    try {
+      const res = await fetch('/api/v1/account/auth/verify-otp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: emailInput.trim(), otp: otpInput.trim() }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setAuthError(data.error || 'Invalid verification code.');
+      } else {
+        setCustomerToken(data.sessionToken);
+        setOtpInput('');
+        setAuthMessage(null);
+      }
+    } catch {
+      setAuthError('Network error verifying code.');
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleSignOut = async () => {
+    if (customerToken) {
+      fetch('/api/v1/account/auth/logout', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${customerToken}` },
+      }).catch(() => {});
+    }
+    setCustomerToken(null);
+    setOverview(null);
+    setOtpSent(false);
+    setOtpInput('');
+    setFeedback(null);
+  };
+
+  const handleSubmitAction = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!actionModal || !customerToken) return;
+    setActionBusy(true);
+    setFeedback(null);
+    try {
+      const res = await fetch(`/api/v1/account/subscriptions/${actionModal.sub.id}/action`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${customerToken}`,
+        },
+        body: JSON.stringify({
+          action: actionModal.action,
+          targetPlanId: actionModal.action === 'UPGRADE' ? Number(targetPlanId) : undefined,
+          billingCycle: targetCycle,
+          reason: actionReason.trim() || undefined,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setFeedback({ type: 'err', text: data.error || 'Could not update subscription.' });
+      } else if (actionModal.action === 'UPGRADE' && data.checkoutSession?.sessionToken) {
+        setActionModal(null);
+        onSwitchSession(data.checkoutSession.sessionToken);
+        onNavigate(`/checkout/${data.checkoutSession.sessionToken}`);
+      } else {
+        setFeedback({ type: 'ok', text: data.message || 'Subscription updated.' });
+        setActionModal(null);
+        setActionReason('');
+        await loadOverview(customerToken);
+      }
+    } catch {
+      setFeedback({ type: 'err', text: 'Network error submitting request.' });
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
+  // Unauthenticated: Clean Light Futuristic Email OTP Sign-In
+  if (!customerToken) {
+    return (
+      <div className="max-w-lg mx-auto py-8 lg:py-14 space-y-6 animate-fade-up">
+        <div className="relative rounded-3xl overflow-hidden border border-slate-200/90 bg-white shadow-[0_24px_56px_-28px_rgba(15,23,42,0.18)] p-8 md:p-10 space-y-6">
+          <div className="space-y-2 text-center">
+            <div className="w-11 h-11 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-700 mx-auto">
+              <ShieldCheck className="w-5 h-5" />
+            </div>
+            <p className="text-xs font-semibold text-emerald-700 tracking-wide">
+              {COMPANY_LEGAL_NAME}
+            </p>
+            <h1 className="font-display text-2xl font-semibold text-slate-900 tracking-tight">
+              Customer Subscription Portal
+            </h1>
+            <p className="text-[13px] text-slate-500 leading-relaxed">
+              Sign in with a one-time email code to manage active SaaS plans, track service delivery, and download GST invoices.
+            </p>
+          </div>
+
+          {authError && (
+            <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-700 flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>{authError}</span>
+            </div>
+          )}
+
+          {authMessage && (
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs text-emerald-800 flex items-start gap-2">
+              <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>{authMessage}</span>
+            </div>
+          )}
+
+          {!otpSent ? (
+            <form onSubmit={handleSendOtp} className="space-y-4">
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                  Billing / Subscription Email
+                </label>
+                <div className="relative">
+                  <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="email"
+                    required
+                    value={emailInput}
+                    onChange={(e) => setEmailInput(e.target.value)}
+                    placeholder="you@company.com"
+                    className="w-full pl-10 pr-4 py-3 rounded-xl border border-slate-200 bg-slate-50/70 text-sm text-slate-900 focus:outline-none focus:border-emerald-500 focus:bg-white transition-colors"
+                  />
+                </div>
+              </div>
+              <button
+                type="submit"
+                disabled={authBusy}
+                className="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-sm font-semibold flex items-center justify-center gap-2 transition-colors shadow-[0_8px_18px_-8px_rgba(5,150,105,0.55)]"
+              >
+                <span>{authBusy ? 'Sending code...' : 'Send Sign-In Code'}</span>
+                <ArrowRight className="w-4 h-4" />
+              </button>
+            </form>
+          ) : (
+            <form onSubmit={handleVerifyOtp} className="space-y-4">
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="text-xs font-medium text-slate-700">
+                    6-Digit Verification Code
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOtpSent(false);
+                      setOtpInput('');
+                      setAuthError(null);
+                    }}
+                    className="text-xs font-medium text-emerald-700 hover:underline"
+                  >
+                    Change email
+                  </button>
+                </div>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={6}
+                  required
+                  value={otpInput}
+                  onChange={(e) => setOtpInput(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                  placeholder="000000"
+                  className="w-full px-4 py-3 rounded-xl border border-slate-200 bg-slate-50/70 font-mono text-center text-xl tracking-[0.3em] text-slate-900 focus:outline-none focus:border-emerald-500 focus:bg-white"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={authBusy || otpInput.length !== 6}
+                className="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-sm font-semibold transition-colors"
+              >
+                {authBusy ? 'Verifying...' : 'Verify & Open Portal'}
+              </button>
+              <button
+                type="button"
+                disabled={authBusy}
+                onClick={handleSendOtp}
+                className="w-full py-2 text-xs font-medium text-slate-500 hover:text-emerald-700 transition-colors"
+              >
+                Resend verification code
+              </button>
+            </form>
+          )}
+
+          <div className="pt-4 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
+            <a
+              href="/"
+              onClick={(e) => {
+                e.preventDefault();
+                onNavigate('/');
+              }}
+              className="hover:text-emerald-700 transition-colors"
+            >
+              ← View Pricing Plans
+            </a>
+            <a
+              href="/track-order"
+              onClick={(e) => {
+                e.preventDefault();
+                onNavigate('/track-order');
+              }}
+              className="hover:text-emerald-700 transition-colors"
+            >
+              Track Single Order
+            </a>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const subscriptions: any[] = overview?.subscriptions || [];
+  const services: any[] = overview?.services || [];
+  const myOrders: any[] = overview?.orders || [];
+  const myPayments: any[] = overview?.payments || [];
+  const availablePlans: any[] = overview?.availablePlans || [];
+  const activeSubsCount = subscriptions.filter((s) => s.status === 'Active').length;
+  const activeServicesCount = services.filter(
+    (s) => s.status === 'Active' || s.status === 'Completed'
+  ).length;
+
+  return (
+    <div
+      className={`space-y-8 animate-fade-up rounded-3xl transition-colors ${
+        darkMode ? 'dark bg-slate-950 text-slate-100 p-6 md:p-8 border border-slate-800' : ''
+      }`}
+    >
+      {/* Header */}
+      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-slate-200 dark:border-slate-800 pb-5">
+        <div className="space-y-1">
+          <p className="text-xs font-semibold text-blue-600 dark:text-blue-400 tracking-wide">
+            Allientic Checkout · {COMPANY_LEGAL_NAME}
+          </p>
+          <h1 className="font-display text-2xl md:text-3xl font-semibold text-slate-900 dark:text-slate-100 tracking-tight">
+            Merchant Console &amp; Account
+          </h1>
+          <p className="text-xs font-mono text-slate-500 dark:text-slate-400">
+            Signed in as {overview?.email || emailInput}
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2.5">
+          <button
+            type="button"
+            onClick={toggleDarkMode}
+            aria-label="Toggle dark mode"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+          >
+            {darkMode ? <Sun className="w-3.5 h-3.5 text-amber-400" /> : <Moon className="w-3.5 h-3.5 text-slate-600" />}
+            <span>{darkMode ? 'Light' : 'Dark'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => customerToken && loadOverview(customerToken)}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-medium bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+            <span>Refresh</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleSignOut}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-medium bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:text-rose-700 hover:border-rose-200"
+          >
+            <LogOut className="w-3.5 h-3.5" />
+            <span>Sign Out</span>
+          </button>
+        </div>
+      </div>
+
+      {feedback && (
+        <div
+          className={`rounded-xl border px-4 py-3 text-xs flex items-center justify-between gap-3 ${
+            feedback.type === 'ok'
+              ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+              : 'border-rose-200 bg-rose-50 text-rose-700'
+          }`}
+        >
+          <span>{feedback.text}</span>
+          <button
+            type="button"
+            onClick={() => setFeedback(null)}
+            className="font-semibold hover:underline"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      {/* Compact KPI Row */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="surface-card rounded-2xl p-5 space-y-1">
+          <div className="text-[11px] font-mono uppercase tracking-wider text-slate-400">
+            Active Plans
+          </div>
+          <div className="font-display text-2xl font-semibold tabular-nums text-slate-900">
+            {activeSubsCount}
+          </div>
+        </div>
+        <div className="surface-card rounded-2xl p-5 space-y-1">
+          <div className="text-[11px] font-mono uppercase tracking-wider text-slate-400">
+            Total Subscriptions
+          </div>
+          <div className="font-display text-2xl font-semibold tabular-nums text-slate-900">
+            {subscriptions.length}
+          </div>
+        </div>
+        <div className="surface-card rounded-2xl p-5 space-y-1">
+          <div className="text-[11px] font-mono uppercase tracking-wider text-slate-400">
+            Services Live
+          </div>
+          <div className="font-display text-2xl font-semibold tabular-nums text-emerald-700">
+            {activeServicesCount} / {services.length}
+          </div>
+        </div>
+        <div className="surface-card rounded-2xl p-5 space-y-1">
+          <div className="text-[11px] font-mono uppercase tracking-wider text-slate-400">
+            Invoices &amp; Orders
+          </div>
+          <div className="font-display text-2xl font-semibold tabular-nums text-slate-900">
+            {myOrders.length}
+          </div>
+        </div>
+      </div>
+
+      {/* Section Tabs */}
+      <div className="flex items-center gap-2 border-b border-slate-200 dark:border-slate-800 overflow-x-auto">
+        {[
+          { id: 'pages', label: 'Payment Pages', icon: QrCode },
+          { id: 'connect', label: 'API Keys & Domain', icon: KeyRound },
+          { id: 'team', label: 'Team & Webhooks', icon: Users },
+          { id: 'subscriptions', label: `Subscriptions (${subscriptions.length})`, icon: Layers },
+          { id: 'services', label: `Service Delivery (${services.length})`, icon: Wrench },
+          { id: 'billing', label: `Invoices & Payments (${myOrders.length})`, icon: CreditCard },
+        ].map((t) => {
+          const Icon = t.icon;
+          const active = activeTab === t.id;
+          return (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => setActiveTab(t.id as any)}
+              className={`px-4 py-3 text-[13px] font-medium whitespace-nowrap flex items-center gap-2 border-b-2 transition-colors ${
+                active
+                  ? 'border-blue-600 text-slate-900 dark:text-white font-semibold'
+                  : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+              }`}
+            >
+              <Icon className="w-4 h-4" />
+              <span>{t.label}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* TAB: Reusable Merchant Payment Pages (Links, QR, Embeds, Coupons, Custom Fields) */}
+      {activeTab === 'pages' && customerToken && (
+        <MerchantPaymentPagesPanel customerToken={customerToken} />
+      )}
+
+      {/* TAB: Merchant BYO API Keys, Integration & White-Label Domain */}
+      {activeTab === 'connect' && customerToken && (
+        <MerchantConnectPanel customerToken={customerToken} onNavigate={onNavigate} />
+      )}
+
+      {/* TAB: Team Roles & Signed Webhook Logs */}
+      {activeTab === 'team' && customerToken && (
+        <MerchantTeamWebhooksPanel customerToken={customerToken} />
+      )}
+
+      {/* TAB 1: Subscriptions */}
+      {activeTab === 'subscriptions' && (
+        <div className="space-y-4">
+          {subscriptions.length === 0 ? (
+            <div className="surface-card rounded-2xl p-12 text-center space-y-3">
+              <Layers className="w-7 h-7 text-slate-400 mx-auto" />
+              <div className="text-base font-semibold text-slate-900">No subscriptions yet</div>
+              <p className="text-sm text-slate-500 max-w-md mx-auto">
+                Explore our active SaaS plans on the pricing page to start a subscription with automated GST billing and tracked service delivery.
+              </p>
+              <button
+                type="button"
+                onClick={() => onNavigate('/')}
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold"
+              >
+                <span>View Pricing Plans</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+              {subscriptions.map((sub) => {
+                const statusColor =
+                  sub.status === 'Active'
+                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                    : sub.status === 'Paused'
+                    ? 'bg-amber-50 text-amber-800 border-amber-200'
+                    : sub.status === 'Cancelled'
+                    ? 'bg-slate-100 text-slate-600 border-slate-200'
+                    : 'bg-sky-50 text-sky-700 border-sky-200';
+                return (
+                  <div
+                    key={sub.id}
+                    className="surface-card rounded-2xl p-6 flex flex-col justify-between gap-5"
+                  >
+                    <div className="space-y-4">
+                      <div className="flex items-start justify-between gap-3">
+                        <div>
+                          <div className="font-mono text-[11px] text-slate-400">
+                            {sub.subscriptionCode}
+                          </div>
+                          <h3 className="font-display text-xl font-semibold text-slate-900">
+                            {sub.planName}
+                          </h3>
+                        </div>
+                        <span
+                          className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border ${statusColor}`}
+                        >
+                          {sub.status}
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-3 text-xs bg-slate-50 rounded-xl p-3.5 border border-slate-200/70">
+                        <div>
+                          <div className="text-slate-400">Billing</div>
+                          <div className="font-mono font-semibold text-slate-900 mt-0.5">
+                            {formatINR(sub.totalAmountPaise)} / {sub.billingCycle.toLowerCase()}
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-slate-400">Seats Used</div>
+                          <div className="font-mono font-semibold text-slate-900 mt-0.5">
+                            {sub.seatsUsed} / {sub.seatLimit} seats
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-slate-400">Next Renewal</div>
+                          <div className="font-mono text-slate-800 mt-0.5">
+                            {sub.nextBillingDate
+                              ? new Date(sub.nextBillingDate).toLocaleDateString('en-IN')
+                              : 'Pending activation'}
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-slate-400">Auto-Renew</div>
+                          <div className="font-medium text-slate-800 mt-0.5">
+                            {sub.autoRenew ? 'Enabled' : 'Disabled'}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-slate-100">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActionModal({ sub, action: 'UPGRADE' });
+                          setTargetPlanId(availablePlans[0]?.id || '');
+                          setTargetCycle(sub.billingCycle === 'YEARLY' ? 'YEARLY' : 'MONTHLY');
+                          setActionReason('');
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white"
+                      >
+                        <ArrowUpRight className="w-3.5 h-3.5" />
+                        <span>Upgrade Plan</span>
+                      </button>
+
+                      {sub.status === 'Active' && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setActionModal({ sub, action: 'PAUSE' });
+                            setActionReason('');
+                          }}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-white border border-slate-200 hover:bg-amber-50 hover:border-amber-200 text-slate-700"
+                        >
+                          <PauseCircle className="w-3.5 h-3.5" />
+                          <span>Pause</span>
+                        </button>
+                      )}
+
+                      {sub.status === 'Paused' && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setActionModal({ sub, action: 'RESUME' });
+                            setActionReason('');
+                          }}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-white border border-emerald-200 hover:bg-emerald-50 text-emerald-700"
+                        >
+                          <PlayCircle className="w-3.5 h-3.5" />
+                          <span>Resume</span>
+                        </button>
+                      )}
+
+                      {sub.status !== 'Cancelled' && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setActionModal({ sub, action: 'CANCEL' });
+                            setActionReason('');
+                          }}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-white border border-slate-200 hover:bg-rose-50 hover:border-rose-200 text-slate-600 hover:text-rose-700 ml-auto"
+                        >
+                          <XCircle className="w-3.5 h-3.5" />
+                          <span>Cancel</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* TAB 2: Live Service Delivery Status Tracker */}
+      {activeTab === 'services' && (
+        <div className="space-y-4">
+          {services.length === 0 ? (
+            <div className="surface-card rounded-2xl p-12 text-center space-y-2">
+              <Wrench className="w-7 h-7 text-slate-400 mx-auto" />
+              <div className="text-base font-semibold text-slate-900">
+                No provisioned services yet
+              </div>
+              <p className="text-sm text-slate-500">
+                Once your subscription payment is confirmed, each included service is tracked live here from setup through launch.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {services.map((svc) => {
+                const progressIdx = getServiceProgressIndex(svc.status);
+                const endpoint = safeHref(svc.accessEndpoint);
+                return (
+                  <div key={svc.id} className="surface-card rounded-2xl p-6 space-y-4">
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div className="space-y-1">
+                        <div className="flex items-center gap-2 text-xs font-mono text-slate-400">
+                          <span>{svc.serviceCode}</span>
+                          <span>·</span>
+                          <span>{svc.category}</span>
+                          <span>·</span>
+                          <span className="text-emerald-700 font-semibold">{svc.slaTier} SLA</span>
+                        </div>
+                        <h3 className="font-display text-lg font-semibold text-slate-900">
+                          {svc.serviceName}
+                        </h3>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span
+                          className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border ${
+                            svc.status === 'Active' || svc.status === 'Completed'
+                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                              : svc.status === 'Paused'
+                              ? 'bg-amber-50 text-amber-800 border-amber-200'
+                              : 'bg-sky-50 text-sky-700 border-sky-200'
+                          }`}
+                        >
+                          {svc.status}
+                        </span>
+                        {endpoint && (
+                          <a
+                            href={endpoint}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium"
+                          >
+                            <span>Open</span>
+                            <ArrowUpRight className="w-3.5 h-3.5" />
+                          </a>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Progress Stepper */}
+                    <div className="grid grid-cols-4 gap-2 pt-1">
+                      {SERVICE_STAGES.map((stage, idx) => {
+                        const done = idx <= progressIdx && svc.status !== 'Paused';
+                        const isPausedHere = svc.status === 'Paused' && idx === 1;
+                        return (
+                          <div key={stage} className="space-y-1.5">
+                            <div
+                              className={`h-1.5 rounded-full transition-colors ${
+                                isPausedHere
+                                  ? 'bg-amber-400'
+                                  : done
+                                  ? 'bg-emerald-500'
+                                  : 'bg-slate-200'
+                              }`}
+                            />
+                            <div className="text-[11px] font-medium text-slate-600 flex items-center gap-1">
+                              {done ? (
+                                <CheckCircle2 className="w-3 h-3 text-emerald-600 shrink-0" />
+                              ) : (
+                                <Clock className="w-3 h-3 text-slate-400 shrink-0" />
+                              )}
+                              <span>{stage}</span>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    {svc.notes && (
+                      <p className="text-xs text-slate-500 border-t border-slate-100 pt-3">
+                        {svc.notes}
+                      </p>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* TAB 3: Billing History & One-Click GST Invoice Download */}
+      {activeTab === 'billing' && (
+        <div className="surface-card rounded-2xl overflow-hidden">
+          {myOrders.length === 0 ? (
+            <div className="p-12 text-center text-sm text-slate-500">
+              No invoices or orders found for {overview?.email}.
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead>
+                  <tr className="border-b border-slate-200 bg-slate-50/80 text-slate-500">
+                    <th className="py-3 px-4">Order / Invoice</th>
+                    <th className="py-3 px-4">Date</th>
+                    <th className="py-3 px-4">Amount</th>
+                    <th className="py-3 px-4">Status</th>
+                    <th className="py-3 px-4 text-right">GST Invoice</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {myOrders.map((ord) => {
+                    const pmt = myPayments.find((p) => p.orderId === ord.id);
+                    return (
+                      <tr key={ord.id} className="hover:bg-slate-50/60">
+                        <td className="py-3.5 px-4">
+                          <div className="font-mono font-semibold text-slate-900">
+                            {ord.orderNumber}
+                          </div>
+                          <div className="font-mono text-[11px] text-slate-400">
+                            {ord.invoiceNumber || `INV-${ord.orderNumber}`}
+                          </div>
+                        </td>
+                        <td className="py-3.5 px-4 text-slate-600 font-mono">
+                          {new Date(ord.createdAt).toLocaleDateString('en-IN')}
+                        </td>
+                        <td className="py-3.5 px-4 font-mono tabular-nums font-semibold text-slate-900">
+                          {formatINR(ord.totalAmountPaise)}
+                        </td>
+                        <td className="py-3.5 px-4">
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${
+                              ord.paymentStatus === 'Paid' || ord.paymentStatus === 'Captured'
+                                ? 'bg-emerald-50 text-emerald-700'
+                                : 'bg-amber-50 text-amber-800'
+                            }`}
+                          >
+                            {ord.paymentStatus}
+                          </span>
+                          {pmt?.gatewayCode && (
+                            <div className="text-[10px] font-mono text-slate-400 mt-0.5">
+                              {pmt.gatewayCode}
+                            </div>
+                          )}
+                        </td>
+                        <td className="py-3.5 px-4 text-right">
+                          <button
+                            type="button"
+                            onClick={() => setInvoiceOrder(ord)}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-50 hover:bg-emerald-50 border border-slate-200 hover:border-emerald-200 text-slate-700 hover:text-emerald-700 font-medium transition-colors"
+                          >
+                            <FileText className="w-3.5 h-3.5" />
+                            <span>View / Download</span>
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Self-Serve Action Modal */}
+      {actionModal && (
+        <div className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-sm flex items-center justify-center p-4">
+          <form
+            onSubmit={handleSubmitAction}
+            className="surface-modal rounded-2xl max-w-md w-full p-6 space-y-4 animate-fade-up"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 className="font-display text-lg font-semibold text-slate-900">
+                  {actionModal.action === 'UPGRADE'
+                    ? 'Upgrade Subscription Plan'
+                    : actionModal.action === 'PAUSE'
+                    ? 'Pause Subscription'
+                    : actionModal.action === 'RESUME'
+                    ? 'Resume Subscription'
+                    : 'Cancel Subscription'}
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5 font-mono">
+                  {actionModal.sub.subscriptionCode} · {actionModal.sub.planName}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActionModal(null)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-900 hover:bg-slate-100"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {actionModal.action === 'UPGRADE' ? (
+              <div className="space-y-3">
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Select Target Plan
+                  </label>
+                  <select
+                    required
+                    value={targetPlanId}
+                    onChange={(e) => setTargetPlanId(Number(e.target.value))}
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm text-slate-900"
+                  >
+                    {availablePlans.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name} — {formatINR(targetCycle === 'YEARLY' ? p.yearlyPricePaise : p.monthlyPricePaise)}
+                        {targetCycle === 'YEARLY' ? '/yr' : '/mo'}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  {(['MONTHLY', 'YEARLY'] as const).map((cycle) => (
+                    <button
+                      key={cycle}
+                      type="button"
+                      onClick={() => setTargetCycle(cycle)}
+                      className={`py-2 rounded-lg text-xs font-semibold border transition-colors ${
+                        targetCycle === cycle
+                          ? 'bg-emerald-600 text-white border-emerald-600'
+                          : 'bg-white text-slate-600 border-slate-200'
+                      }`}
+                    >
+                      {cycle === 'MONTHLY' ? 'Monthly Billing' : 'Yearly (Save 17%)'}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-2">
+                <p className="text-xs text-slate-600 leading-relaxed">
+                  {actionModal.action === 'PAUSE'
+                    ? 'Pausing disables auto-renewal immediately. You can resume anytime from this portal.'
+                    : actionModal.action === 'RESUME'
+                    ? 'Resuming reactivates your subscription and turns auto-renewal back on.'
+                    : 'Cancelling stops future renewals immediately. Paid GST invoices remain accessible anytime.'}
+                </p>
+                <label className="block text-xs font-medium text-slate-700 pt-1">
+                  Reason (optional)
+                </label>
+                <textarea
+                  rows={2}
+                  value={actionReason}
+                  onChange={(e) => setActionReason(e.target.value)}
+                  placeholder="Share any context for our support team..."
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-900"
+                />
+              </div>
+            )}
+
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setActionModal(null)}
+                className="px-4 py-2 rounded-lg text-xs font-medium text-slate-600 hover:bg-slate-100"
+              >
+                Keep Current
+              </button>
+              <button
+                type="submit"
+                disabled={actionBusy}
+                className={`px-4 py-2 rounded-lg text-xs font-semibold text-white disabled:opacity-60 ${
+                  actionModal.action === 'CANCEL'
+                    ? 'bg-rose-600 hover:bg-rose-700'
+                    : 'bg-emerald-600 hover:bg-emerald-700'
+                }`}
+              >
+                {actionBusy
+                  ? 'Processing...'
+                  : actionModal.action === 'UPGRADE'
+                  ? 'Continue to Checkout'
+                  : `Confirm ${actionModal.action.charAt(0) + actionModal.action.slice(1).toLowerCase()}`}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {invoiceOrder && (
+        <InvoicePreviewModal
+          order={invoiceOrder}
+          merchantTaxConfig={overview?.merchantTaxConfig}
+          onClose={() => setInvoiceOrder(null)}
+        />
+      )}
+    </div>
+  );
+};

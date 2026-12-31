@@ -74,7 +74,7 @@ export async function getGlobalCheckoutBranding(): Promise<GlobalCheckoutBrandin
 
 export async function saveGlobalCheckoutBranding(
   input: Partial<GlobalCheckoutBranding>,
-  updatedBy = 'admin@xperiserv.in'
+  updatedBy = 'admin@allienticlab.in'
 ): Promise<GlobalCheckoutBranding> {
   await ensureSeeded();
   const current = await getGlobalCheckoutBranding();
@@ -129,7 +129,7 @@ export async function getPaymentLinkZohoConfig(linkId: number): Promise<PaymentL
 export async function savePaymentLinkZohoConfig(
   linkId: number,
   partial: Partial<PaymentLinkZohoConfig>,
-  updatedBy = 'admin@xperiserv.in'
+  updatedBy = 'admin@allienticlab.in'
 ): Promise<PaymentLinkZohoConfig> {
   await ensureSeeded();
   const all = await getAllPaymentLinkZohoConfigs();
@@ -413,10 +413,25 @@ export async function ensureSchemaBootstrap() {
   if (isSchemaBootstrapped) return;
   isSchemaBootstrapped = true;
   try {
+    await db.execute(
+      sql`CREATE TABLE IF NOT EXISTS zoho_mandates (id SERIAL PRIMARY KEY, mandate_ref TEXT NOT NULL UNIQUE, zoho_mandate_id TEXT, zoho_customer_id TEXT, zoho_session_id TEXT, order_id INTEGER REFERENCES orders(id), customer_name TEXT NOT NULL, customer_email TEXT NOT NULL, customer_mobile TEXT NOT NULL, description TEXT NOT NULL, currency TEXT NOT NULL DEFAULT 'INR', auth_amount_paise INTEGER NOT NULL DEFAULT 100, max_amount_paise INTEGER NOT NULL, total_collected_paise INTEGER NOT NULL DEFAULT 0, execution_count INTEGER NOT NULL DEFAULT 0, frequency TEXT NOT NULL DEFAULT 'monthly', debit_day INTEGER, debit_rule TEXT DEFAULT 'on', start_date TEXT NOT NULL, end_date TEXT NOT NULL, payment_method TEXT NOT NULL DEFAULT 'upi', status TEXT NOT NULL DEFAULT 'PendingAuthorization', enrollment_url TEXT, last_notification_id TEXT, last_notification_status TEXT, last_notified_at TIMESTAMP, last_executed_at TIMESTAMP, last_execution_date TEXT, environment TEXT NOT NULL DEFAULT 'PRODUCTION', raw_response_json TEXT, notes TEXT, created_by TEXT, created_at TIMESTAMP DEFAULT NOW(), updated_at TIMESTAMP DEFAULT NOW())`
+    );
+    await db.execute(
+      sql`CREATE TABLE IF NOT EXISTS zoho_mandate_events (id SERIAL PRIMARY KEY, mandate_id INTEGER NOT NULL REFERENCES zoho_mandates(id) ON DELETE CASCADE, event_type TEXT NOT NULL, amount_paise INTEGER, external_id TEXT, status TEXT NOT NULL, message TEXT NOT NULL, payload_json TEXT, actor_email TEXT, created_at TIMESTAMP DEFAULT NOW())`
+    );
+  } catch {
+    // Will retry below if base tables are missing
+  }
+
+  try {
     // Fast read-only check: if schema is already provisioned (e.g. Cloud SQL or migrated DB), skip DDL completely
     await db.execute(sql`SELECT id, is_private, shipping_charges_paise FROM products LIMIT 1`);
     await db.execute(sql`SELECT id, link_token, expires_at FROM payment_links LIMIT 1`);
     await db.execute(sql`SELECT id, is_private_link_order, payment_link_token FROM orders LIMIT 1`);
+    await db.execute(sql`SELECT id, mandate_ref FROM zoho_mandates LIMIT 1`);
+    await db.execute(sql`SELECT id, slug FROM saas_plans LIMIT 1`);
+    await db.execute(sql`SELECT id, subscription_code FROM saas_subscriptions LIMIT 1`);
+    await db.execute(sql`SELECT id, service_code FROM saas_service_deliveries LIMIT 1`);
     return;
   } catch {
     // Fallback for uninitialized self-hosted Docker/Easypanel PostgreSQL instances
@@ -438,6 +453,9 @@ export async function ensureSchemaBootstrap() {
       sql`CREATE TABLE IF NOT EXISTS notification_logs (id SERIAL PRIMARY KEY, event_type TEXT NOT NULL, recipient_email TEXT NOT NULL, subject TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'Sent', smtp_host TEXT DEFAULT 'smtp.xperiserv.in', template_name TEXT NOT NULL, preview_html TEXT, created_at TIMESTAMP DEFAULT NOW())`,
       sql`CREATE TABLE IF NOT EXISTS audit_logs (id SERIAL PRIMARY KEY, actor_email TEXT NOT NULL, actor_role TEXT NOT NULL, action TEXT NOT NULL, resource_type TEXT NOT NULL, resource_id TEXT, ip_address TEXT DEFAULT '10.24.0.1', severity TEXT NOT NULL DEFAULT 'INFO', details_json TEXT, created_at TIMESTAMP DEFAULT NOW())`,
       sql`CREATE TABLE IF NOT EXISTS system_settings (id SERIAL PRIMARY KEY, setting_key TEXT NOT NULL UNIQUE, setting_value_json TEXT NOT NULL, updated_by TEXT, updated_at TIMESTAMP DEFAULT NOW())`,
+      sql`CREATE TABLE IF NOT EXISTS saas_plans (id SERIAL PRIMARY KEY, slug TEXT NOT NULL UNIQUE, name TEXT NOT NULL, tagline TEXT NOT NULL, description TEXT NOT NULL, category TEXT NOT NULL DEFAULT 'SaaS Platform', monthly_price_paise INTEGER NOT NULL, yearly_price_paise INTEGER NOT NULL, currency TEXT NOT NULL DEFAULT 'INR', tax_rate_percent INTEGER NOT NULL DEFAULT 18, seat_limit INTEGER NOT NULL DEFAULT 5, usage_quota_label TEXT NOT NULL DEFAULT '100k API requests / mo', features_json TEXT NOT NULL DEFAULT '[]', services_included_json TEXT NOT NULL DEFAULT '[]', is_featured BOOLEAN NOT NULL DEFAULT false, badge_label TEXT, active BOOLEAN NOT NULL DEFAULT true, sort_order INTEGER NOT NULL DEFAULT 0, created_at TIMESTAMP DEFAULT NOW(), updated_at TIMESTAMP DEFAULT NOW())`,
+      sql`CREATE TABLE IF NOT EXISTS saas_subscriptions (id SERIAL PRIMARY KEY, subscription_code TEXT NOT NULL UNIQUE, plan_id INTEGER NOT NULL REFERENCES saas_plans(id), plan_slug TEXT NOT NULL, plan_name TEXT NOT NULL, billing_cycle TEXT NOT NULL DEFAULT 'MONTHLY', subscriber_name TEXT NOT NULL, subscriber_email TEXT NOT NULL, subscriber_mobile TEXT NOT NULL, company_name TEXT, gstin TEXT, amount_paise INTEGER NOT NULL, tax_amount_paise INTEGER NOT NULL, total_amount_paise INTEGER NOT NULL, currency TEXT NOT NULL DEFAULT 'INR', status TEXT NOT NULL DEFAULT 'PendingPayment', payment_gateway TEXT, order_id INTEGER REFERENCES orders(id), order_number TEXT, checkout_session_token TEXT, seat_limit INTEGER NOT NULL DEFAULT 5, seats_used INTEGER NOT NULL DEFAULT 1, current_period_start TIMESTAMP, current_period_end TIMESTAMP, next_billing_date TIMESTAMP, auto_renew BOOLEAN NOT NULL DEFAULT true, notes TEXT, created_at TIMESTAMP DEFAULT NOW(), updated_at TIMESTAMP DEFAULT NOW())`,
+      sql`CREATE TABLE IF NOT EXISTS saas_service_deliveries (id SERIAL PRIMARY KEY, service_code TEXT NOT NULL UNIQUE, subscription_id INTEGER REFERENCES saas_subscriptions(id), customer_name TEXT NOT NULL, customer_email TEXT NOT NULL, company_name TEXT, service_name TEXT NOT NULL, category TEXT NOT NULL DEFAULT 'Cloud Setup', status TEXT NOT NULL DEFAULT 'Queued', access_endpoint TEXT, assigned_to TEXT, sla_tier TEXT NOT NULL DEFAULT 'Standard', notes TEXT, provisioned_at TIMESTAMP, created_at TIMESTAMP DEFAULT NOW(), updated_at TIMESTAMP DEFAULT NOW())`,
     ];
     for (const stmt of statements) {
       try {
@@ -455,6 +473,8 @@ export async function purgeAllTestData() {
     DELETE FROM refunds;
     DELETE FROM payments;
     DELETE FROM checkout_sessions;
+    DELETE FROM zoho_mandate_events;
+    DELETE FROM zoho_mandates;
     DELETE FROM orders;
     DELETE FROM payment_links;
     DELETE FROM products;
@@ -709,7 +729,7 @@ export async function ensureSeeded() {
     }
 
     // 2. Ensure Super Administrator Account
-    const adminEmail = process.env.ADMIN_USER_ID || 'admin@xperiserv.in';
+    const adminEmail = process.env.ADMIN_USER_ID || 'admin@allienticlab.in';
     await db
       .insert(users)
       .values([
@@ -753,7 +773,7 @@ export async function ensureSeeded() {
           parsedPlat.smtpHost = 'cpaas.zoho.in';
           parsedPlat.smtpPort = 443;
           parsedPlat.smtpUser = 'Zoho-enczapikey';
-          parsedPlat.smtpFrom = 'Allientic Checkout <checkout@xperiserv.in>';
+          parsedPlat.smtpFrom = 'Allientic Checkout <support@allienticlab.in>';
           await db
             .update(systemSettings)
             .set({ settingValueJson: JSON.stringify(parsedPlat), updatedAt: new Date() })
@@ -771,7 +791,7 @@ export async function ensureSeeded() {
           settingKey: 'platform_config',
           settingValueJson: JSON.stringify({
             productName: 'Allientic Checkout',
-            companyName: 'Allientic Lab Technologies',
+            companyName: 'Allientic Global Internet Services',
             primaryDomain: 'https://checkout.xperiserv.in',
             adminPortalUrl: 'https://checkout.xperiserv.in/admin',
             checkoutBaseUrl: 'https://checkout.xperiserv.in/checkout',
@@ -788,7 +808,7 @@ export async function ensureSeeded() {
             smtpPort: Number(process.env.ZOHO_CPAAS_SMTP_PORT || 587),
             smtpUser: process.env.ZOHO_CPAAS_SMTP_USER || 'emailapikey',
             smtpFrom:
-              process.env.ZOHO_CPAAS_FROM_EMAIL || 'Allientic Checkout <checkout@xperiserv.in>',
+              process.env.ZOHO_CPAAS_FROM_EMAIL || 'Allientic Checkout <support@allienticlab.in>',
             automatedDailyBackups: true,
           }),
           updatedBy: adminEmail,
@@ -958,14 +978,14 @@ export async function getPlatformSnapshot() {
         savedZohoCpaasConfig = {
           zohoRegion: reg,
           sendMailToken: parsed.sendMailToken ?? process.env.ZOHO_CPAAS_SEND_MAIL_TOKEN ?? '',
-          fromEmail: parsed.fromEmail || process.env.ZOHO_CPAAS_FROM_EMAIL || 'checkout@xperiserv.in',
+          fromEmail: parsed.fromEmail || process.env.ZOHO_CPAAS_FROM_EMAIL || 'support@allienticlab.in',
           fromName: parsed.fromName || process.env.ZOHO_CPAAS_FROM_NAME || 'Allientic Checkout',
           replyToEmail: parsed.replyToEmail || process.env.ZOHO_CPAAS_REPLY_TO || '',
           smtpHost: parsed.smtpHost || process.env.ZOHO_CPAAS_SMTP_HOST || ep.smtpHost,
           smtpPort: String(parsed.smtpPort || process.env.ZOHO_CPAAS_SMTP_PORT || '587'),
           smtpUser: parsed.smtpUser || process.env.ZOHO_CPAAS_SMTP_USER || 'emailapikey',
           smtpPassword: parsed.smtpPassword || process.env.ZOHO_CPAAS_SMTP_PASSWORD || '',
-          testRecipient: parsed.testRecipient || 'admin@xperiserv.in',
+          testRecipient: parsed.testRecipient || 'admin@allienticlab.in',
           hasTokenConfigured: Boolean(
             parsed.sendMailToken ||
               process.env.ZOHO_CPAAS_SEND_MAIL_TOKEN ||
@@ -1046,14 +1066,14 @@ export async function getPlatformSnapshot() {
       zohoCpaasConfig: savedZohoCpaasConfig || {
         zohoRegion: defaultRegion,
         sendMailToken: process.env.ZOHO_CPAAS_SEND_MAIL_TOKEN || '',
-        fromEmail: process.env.ZOHO_CPAAS_FROM_EMAIL || 'checkout@xperiserv.in',
+        fromEmail: process.env.ZOHO_CPAAS_FROM_EMAIL || 'support@allienticlab.in',
         fromName: process.env.ZOHO_CPAAS_FROM_NAME || 'Allientic Checkout',
         replyToEmail: process.env.ZOHO_CPAAS_REPLY_TO || '',
         smtpHost: process.env.ZOHO_CPAAS_SMTP_HOST || defaultEndpoints.smtpHost,
         smtpPort: process.env.ZOHO_CPAAS_SMTP_PORT || '587',
         smtpUser: process.env.ZOHO_CPAAS_SMTP_USER || 'emailapikey',
         smtpPassword: process.env.ZOHO_CPAAS_SMTP_PASSWORD || '',
-        testRecipient: 'admin@xperiserv.in',
+        testRecipient: 'admin@allienticlab.in',
         hasTokenConfigured: Boolean(
           process.env.ZOHO_CPAAS_SEND_MAIL_TOKEN || process.env.ZOHO_CPAAS_SMTP_PASSWORD
         ),
@@ -1062,6 +1082,118 @@ export async function getPlatformSnapshot() {
   } catch (error) {
     console.error('Database query failed in getPlatformSnapshot:', error);
     throw new Error('Failed to load platform data from PostgreSQL.', { cause: error });
+  }
+}
+
+export async function getPublicStorefrontSnapshot() {
+  try {
+    await ensureSeeded();
+    const [allProducts, allGateways, allSettings] = await Promise.all([
+      db.select().from(products).orderBy(desc(products.createdAt)),
+      db.select().from(paymentGateways).orderBy(paymentGateways.routingPriority),
+      db.select().from(systemSettings),
+    ]);
+
+    // Strictly expose active public products only (never private products)
+    const publicProducts = allProducts
+      .filter((p) => !p.isPrivate && p.active)
+      .map((p) => ({
+        id: p.id,
+        sku: p.sku,
+        name: p.name,
+        description: p.description,
+        category: p.category,
+        unitPricePaise: p.unitPricePaise,
+        currency: p.currency,
+        taxRatePercent: p.taxRatePercent,
+        hsnSacCode: p.hsnSacCode,
+        isPrivate: false,
+        stockQuantity: p.stockQuantity,
+        shippingChargesPaise: p.shippingChargesPaise,
+        imageUrl: p.imageUrl,
+        allowQuantitySelection: p.allowQuantitySelection,
+        maxQuantityPerOrder: p.maxQuantityPerOrder,
+        active: p.active,
+      }));
+
+    // Strictly expose non-sensitive gateway availability flags only (no keys, merchant IDs, salts, tokens, or error messages)
+    const publicGateways = allGateways
+      .filter((gw) => gw.enabled)
+      .map((gw) => {
+        let ruleObj: Record<string, any> = {};
+        try {
+          ruleObj = JSON.parse(gw.routingRuleJson || '{}') || {};
+        } catch {
+          ruleObj = {};
+        }
+        const isDomesticInrOnly =
+          gw.code === 'ZOHO_PAYMENTS' || gw.code === 'EASEBUZZ';
+        return {
+          code: gw.code,
+          displayName: gw.displayName,
+          enabled: gw.enabled,
+          isDefault: gw.isDefault,
+          supportedCurrencies: isDomesticInrOnly ? 'INR' : gw.supportedCurrencies,
+          supportedMethods: gw.supportedMethods,
+          minTransactionPaise: gw.minTransactionPaise,
+          maxTransactionPaise: gw.maxTransactionPaise,
+          routingPriority: gw.routingPriority,
+          domesticOnly: isDomesticInrOnly || Boolean(ruleObj.domesticOnly),
+        };
+      });
+
+    const platformSettingRow = allSettings.find((s) => s.settingKey === 'platform_config');
+    let rawSettings: Record<string, any> = {};
+    if (platformSettingRow) {
+      try {
+        rawSettings = JSON.parse(platformSettingRow.settingValueJson) || {};
+      } catch {
+        rawSettings = {};
+      }
+    }
+    const publicSettings = {
+      companyName:
+        typeof rawSettings.companyName === 'string' && rawSettings.companyName.trim()
+          ? rawSettings.companyName.trim()
+          : 'Allientic Global Internet Services',
+      platformName:
+        typeof rawSettings.platformName === 'string' && rawSettings.platformName.trim()
+          ? rawSettings.platformName.trim()
+          : 'Allientic Checkout',
+      supportEmail:
+        typeof rawSettings.supportEmail === 'string' ? rawSettings.supportEmail.trim() : '',
+      supportPhone:
+        typeof rawSettings.supportPhone === 'string' ? rawSettings.supportPhone.trim() : '',
+      websiteUrl:
+        typeof rawSettings.websiteUrl === 'string' && rawSettings.websiteUrl.trim()
+          ? rawSettings.websiteUrl.trim()
+          : 'https://checkout.xperiserv.in',
+      logoUrl: typeof rawSettings.logoUrl === 'string' ? rawSettings.logoUrl.trim() : '',
+      defaultCurrency:
+        typeof rawSettings.defaultCurrency === 'string' && rawSettings.defaultCurrency.trim()
+          ? rawSettings.defaultCurrency.trim()
+          : 'INR',
+    };
+
+    const brandingRow = allSettings.find((s) => s.settingKey === GLOBAL_BRANDING_KEY);
+    let checkoutBranding: GlobalCheckoutBranding = { ...DEFAULT_GLOBAL_CHECKOUT_BRANDING };
+    if (brandingRow) {
+      try {
+        checkoutBranding = normalizeGlobalCheckoutBranding(JSON.parse(brandingRow.settingValueJson));
+      } catch {
+        checkoutBranding = { ...DEFAULT_GLOBAL_CHECKOUT_BRANDING };
+      }
+    }
+
+    return {
+      products: publicProducts,
+      gateways: publicGateways,
+      settings: publicSettings,
+      checkoutBranding,
+    };
+  } catch (error) {
+    console.error('Database query failed in getPublicStorefrontSnapshot:', error);
+    throw new Error('Failed to load storefront data.', { cause: error });
   }
 }
 

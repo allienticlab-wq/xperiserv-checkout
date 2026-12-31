@@ -29,6 +29,7 @@ import {
   getGlobalCheckoutBranding,
   getPaymentLinkZohoConfig,
   getPlatformSnapshot,
+  getPublicStorefrontSnapshot,
   handleEasebuzzCallback,
   handlePayGlocalCallback,
   handlePayPalCallback,
@@ -52,12 +53,87 @@ import {
   normalizePemString,
 } from './src/services/gateways/payglocal.adapter.ts';
 import {
+  createSaasPlan,
+  createSaasServiceDelivery,
+  deleteSaasPlan,
+  deleteSaasServiceDelivery,
+  getSaasAdminOverview,
+  listPublicSaasPlans,
+  ROLE_PERMISSIONS_MAP,
+  startSaasPlanCheckout,
+  syncSaasSubscriptionAfterPayment,
+  updateSaasPlan,
+  updateSaasServiceDelivery,
+  updateSaasSubscription,
+} from './src/services/saas.service.ts';
+import {
+  adminUpdateMerchantWorkspace,
+  completeMerchantHostedCheckout,
+  createMerchantHostedSession,
+  getMerchantDashboardState,
+  getOrCreateMerchantWorkspace,
+  getPublicMerchantCheckoutSession,
+  listMerchantWorkspacesForAdmin,
+  resolveWorkspaceByApiKey,
+  rotateMerchantApiKey,
+  saveMerchantCustomDomain,
+  saveMerchantGatewayConfig,
+  updateMerchantBrandingAndWebhook,
+  verifyMerchantCustomDomainDns,
+} from './src/services/merchantVault.service.ts';
+import {
+  createCheckoutFromPublicPage,
+  createMerchantPaymentPage,
+  deleteMerchantPaymentPage,
+  dispatchSignedMerchantWebhook,
+  getPublicMerchantPage,
+  inviteMerchantTeamMember,
+  listMerchantPaymentPages,
+  listMerchantTeamMembers,
+  listMerchantWebhookLogs,
+  removeMerchantTeamMember,
+  sendTestMerchantWebhook,
+  updateMerchantPaymentPage,
+  updateMerchantTeamMember,
+} from './src/services/merchantPages.service.ts';
+import {
+  createEnterpriseQuoteRequest,
+  exportGstLedgerCsv,
+  exportSubscriptionsCsv,
+  getCustomerAccountOverview,
+  getPublicPlatformStatus,
+  handleCustomerSubscriptionAction,
+  listEnterpriseQuoteRequests,
+  resolveCustomerSession,
+  revokeCustomerSession,
+  sendBulkSubscriptionReminders,
+  sendCustomerPortalOtp,
+  sendSubscriptionReminderEmail,
+  updateEnterpriseQuoteRequest,
+  verifyCustomerPortalOtp,
+} from './src/services/customerPortal.service.ts';
+import {
   ZohoPaymentsAdapter,
   normalizeZohoRegion,
 } from './src/services/gateways/zoho.adapter.ts';
+import {
+  deleteZohoMandate,
+  enrollZohoMandate,
+  executeZohoMandateDebit,
+  getZohoMandateById,
+  handleZohoMandateWebhook,
+  listZohoMandates,
+  notifyZohoMandate,
+  syncZohoMandateStatus,
+  updateZohoMandateMetadata,
+} from './src/services/zohoAutopay.service.ts';
 import { EasebuzzIndiaAdapter } from './src/services/gateways/easebuzz.adapter.ts';
 import { PayPalAdapter } from './src/services/gateways/paypal.adapter.ts';
-import { optionalAuth, AuthRequest } from './src/middleware/auth.ts';
+import { requireAdminAuth, AuthRequest } from './src/middleware/auth.ts';
+import {
+  createAdminSession,
+  revokeAdminSessionToken,
+} from './src/services/adminSession.service.ts';
 import { WebhookService } from './src/services/webhook.service.ts';
 import {
   NotificationService,
@@ -106,12 +182,12 @@ function getRequestBaseUrl(req: express.Request): string {
   const protoHeader = (req.headers['x-forwarded-proto'] as string) || req.protocol || 'https';
   const proto = protoHeader.split(',')[0].trim() || 'https';
   const hostHeader =
-    (req.headers['x-forwarded-host'] as string) || req.get('host') || 'checkout.xperiserv.in';
+    (req.headers['x-forwarded-host'] as string) || req.get('host') || 'allienticlab.in';
   const host = hostHeader.split(',')[0].trim();
   if (host.includes('localhost') || host.includes('127.0.0.1')) {
     return `http://${host}`;
   }
-  return `${proto === 'http' && host.includes('xperiserv.in') ? 'https' : proto}://${host}`;
+  return `${proto === 'http' && host.includes('allienticlab.in') ? 'https' : proto}://${host}`;
 }
 
 // Enterprise Security Headers (TLS/HSTS, CSP, Frame/XSS Protection)
@@ -167,7 +243,7 @@ app.post('/api/v1/auth/admin-login', async (req, res) => {
       .update(`allientic_admin_salt_v1:${String(password)}`)
       .digest('hex');
 
-    const envAdminUser = (process.env.ADMIN_USER_ID || 'admin@xperiserv.in').toLowerCase();
+    const envAdminUser = (process.env.ADMIN_USER_ID || 'admin@allienticlab.in').toLowerCase();
     const envAdminPassHash = crypto
       .createHash('sha256')
       .update(`allientic_admin_salt_v1:${process.env.ADMIN_PASSWORD || 'XperiServ@2026#Admin'}`)
@@ -298,7 +374,13 @@ app.post('/api/v1/auth/admin-login/verify-otp', async (req, res) => {
       return res.status(verification.status).json({ error: verification.error });
     }
 
-    const sessionToken = `adm_live_${crypto.randomBytes(24).toString('hex')}`;
+    const { token: sessionToken, expiresAt } = createAdminSession({
+      userId: verification.userId,
+      email: verification.email,
+      name: 'Allientic Super Administrator',
+      role: 'Super Administrator',
+    });
+
     await db.insert(auditLogs).values({
       actorEmail: verification.email,
       actorRole: 'Super Administrator',
@@ -317,6 +399,7 @@ app.post('/api/v1/auth/admin-login/verify-otp', async (req, res) => {
       authenticated: true,
       token: sessionToken,
       sessionToken,
+      expiresAt,
       admin: {
         userId: verification.userId,
         email: verification.email,
@@ -327,6 +410,24 @@ app.post('/api/v1/auth/admin-login/verify-otp', async (req, res) => {
   } catch (error: any) {
     res.status(500).json({ error: error.message || 'OTP verification failed' });
   }
+});
+
+// Verify active Admin session (OTP session or authorized Firebase admin token)
+app.get('/api/v1/auth/admin-session', requireAdminAuth, (req: AuthRequest, res) => {
+  res.json({
+    authenticated: true,
+    admin: req.adminSession,
+  });
+});
+
+// Revoke active server-issued Admin session on sign-out
+app.post('/api/v1/auth/admin-logout', async (req: AuthRequest, res) => {
+  const authHeader = req.headers.authorization;
+  if (authHeader && authHeader.startsWith('Bearer ')) {
+    const token = authHeader.slice('Bearer '.length).trim();
+    revokeAdminSessionToken(token);
+  }
+  res.json({ signedOut: true });
 });
 
 // Production Admin Authentication Step 2b (Resend 6-digit Email OTP)
@@ -385,7 +486,7 @@ app.post('/api/v1/auth/admin-login/resend-otp', async (req, res) => {
 });
 
 // Update Production Admin User ID & Password
-app.post('/api/v1/auth/admin-password', optionalAuth, async (req: AuthRequest, res) => {
+app.post('/api/v1/auth/admin-password', requireAdminAuth, async (req: AuthRequest, res) => {
   try {
     await ensureSeeded();
     const { newUserId, newPassword } = req.body;
@@ -442,7 +543,7 @@ app.post('/api/v1/auth/admin-password', optionalAuth, async (req: AuthRequest, r
 });
 
 // Purge all orders/products/sessions on demand
-app.post('/api/v1/admin/purge-data', optionalAuth, async (_req: AuthRequest, res) => {
+app.post('/api/v1/admin/purge-data', requireAdminAuth, async (_req: AuthRequest, res) => {
   try {
     await purgeAllTestData();
     res.json({ purged: true });
@@ -452,7 +553,7 @@ app.post('/api/v1/admin/purge-data', optionalAuth, async (_req: AuthRequest, res
 });
 
 // Reset Dashboard Stats (clears orders, payments, refunds, sessions & settlements while preserving products, payment links, GST info & gateway keys)
-app.post('/api/v1/admin/reset-stats', optionalAuth, async (req: AuthRequest, res) => {
+app.post('/api/v1/admin/reset-stats', requireAdminAuth, async (req: AuthRequest, res) => {
   try {
     await ensureSeeded();
     await db.execute(sql`
@@ -467,7 +568,7 @@ app.post('/api/v1/admin/reset-stats', optionalAuth, async (req: AuthRequest, res
     `);
 
     await db.insert(auditLogs).values({
-      actorEmail: req.dbUser?.email || 'admin@xperiserv.in',
+      actorEmail: req.dbUser?.email || 'admin@allienticlab.in',
       actorRole: 'Super Administrator',
       action: 'DASHBOARD_STATS_RESET',
       resourceType: 'platform_stats',
@@ -499,8 +600,8 @@ app.get('/api/v1/health', async (_req, res) => {
     res.json({
       status: 'healthy',
       platform: 'Allientic Checkout',
-      company: 'Allientic Lab Technologies',
-      domain: 'https://checkout.xperiserv.in',
+      company: 'Allientic Global Internet Services',
+      domain: 'https://allienticlab.in',
       timestamp: new Date().toISOString(),
       services: {
         postgresql: { status: 'Operational', latencyMs: dbLatencyMs },
@@ -527,8 +628,18 @@ app.get('/api/v1/health', async (_req, res) => {
   }
 });
 
-// 2. Full Platform State Snapshot (Admin Portal & Live Sync)
-app.get('/api/v1/platform/snapshot', optionalAuth, async (_req: AuthRequest, res) => {
+// 2a. Public Storefront Data Endpoint (Strictly non-sensitive public catalog, branding & enabled gateway flags)
+app.get('/api/v1/storefront', async (_req, res) => {
+  try {
+    const storefront = await getPublicStorefrontSnapshot();
+    res.json(storefront);
+  } catch (error: any) {
+    res.status(500).json({ error: error.message || 'Failed to load storefront data' });
+  }
+});
+
+// 2b. Full Platform State Snapshot (Admin Portal Only — requires verified admin session)
+app.get('/api/v1/platform/snapshot', requireAdminAuth, async (_req: AuthRequest, res) => {
   try {
     const snapshot = await getPlatformSnapshot();
     res.json(snapshot);
@@ -538,7 +649,7 @@ app.get('/api/v1/platform/snapshot', optionalAuth, async (_req: AuthRequest, res
 });
 
 // 3. Orders API (GET / POST / PATCH)
-app.get('/api/v1/orders', optionalAuth, async (_req, res) => {
+app.get('/api/v1/orders', requireAdminAuth, async (_req, res) => {
   try {
     await ensureSeeded();
     const allOrders = await db.select().from(orders);
@@ -548,7 +659,7 @@ app.get('/api/v1/orders', optionalAuth, async (_req, res) => {
   }
 });
 
-app.get('/api/v1/orders/:id', optionalAuth, async (req, res) => {
+app.get('/api/v1/orders/:id', requireAdminAuth, async (req, res) => {
   try {
     await ensureSeeded();
     const idOrNum = req.params.id;
@@ -571,7 +682,7 @@ app.get('/api/v1/orders/:id', optionalAuth, async (req, res) => {
   }
 });
 
-app.post('/api/v1/orders', optionalAuth, async (req: AuthRequest, res) => {
+app.post('/api/v1/orders', requireAdminAuth, async (req: AuthRequest, res) => {
   try {
     const {
       customerName,
@@ -669,7 +780,7 @@ async function getMerchantTaxConfig() {
     corporateOfficeAddress: '',
     supportEmail: '',
     supportPhone: '',
-    websiteUrl: 'https://checkout.xperiserv.in',
+    websiteUrl: 'https://allienticlab.in',
     invoicePrefix: 'INV-',
     bankName: '',
     bankAccountName: '',
@@ -695,7 +806,7 @@ async function getMerchantTaxConfig() {
   return defaultConfig;
 }
 
-app.get('/api/v1/merchant-tax-config', async (_req, res) => {
+app.get('/api/v1/merchant-tax-config', requireAdminAuth, async (_req: AuthRequest, res) => {
   try {
     await ensureSeeded();
     const merchantTaxConfig = await getMerchantTaxConfig();
@@ -861,7 +972,7 @@ app.get('/api/v1/geo-currency', async (req, res) => {
   }
 });
 
-app.put('/api/v1/merchant-tax-config', optionalAuth, async (req: AuthRequest, res) => {
+app.put('/api/v1/merchant-tax-config', requireAdminAuth, async (req: AuthRequest, res) => {
   try {
     await ensureSeeded();
     const current = await getMerchantTaxConfig();
@@ -1033,7 +1144,7 @@ app.put('/api/v1/merchant-tax-config', optionalAuth, async (req: AuthRequest, re
     }
 
     await db.insert(auditLogs).values({
-      actorEmail: req.dbUser?.email || 'admin@xperiserv.in',
+      actorEmail: req.dbUser?.email || 'admin@allienticlab.in',
       actorRole: 'Super Administrator',
       action: 'BUSINESS_GST_AND_INVOICE_CONFIG_UPDATED',
       resourceType: 'system_settings',
@@ -1053,7 +1164,7 @@ app.put('/api/v1/merchant-tax-config', optionalAuth, async (req: AuthRequest, re
   }
 });
 
-app.patch('/api/v1/orders/:id', optionalAuth, async (req: AuthRequest, res) => {
+app.patch('/api/v1/orders/:id', requireAdminAuth, async (req: AuthRequest, res) => {
   try {
     const orderId = Number(req.params.id);
     const {
@@ -1365,7 +1476,7 @@ app.patch('/api/v1/orders/:id', optionalAuth, async (req: AuthRequest, res) => {
 });
 
 // Permanently delete a Normal (Public) or Private Link Order and its dependent records
-app.delete('/api/v1/orders/:id', optionalAuth, async (req: AuthRequest, res) => {
+app.delete('/api/v1/orders/:id', requireAdminAuth, async (req: AuthRequest, res) => {
   try {
     await ensureSeeded();
     const orderId = Number(req.params.id);
@@ -1433,7 +1544,7 @@ app.delete('/api/v1/orders/:id', optionalAuth, async (req: AuthRequest, res) => 
     }
 
     await db.insert(auditLogs).values({
-      actorEmail: req.dbUser?.email || 'admin@xperiserv.in',
+      actorEmail: req.dbUser?.email || 'admin@allienticlab.in',
       actorRole: 'Super Administrator',
       action: 'ORDER_DELETED',
       resourceType: 'order',
@@ -1461,7 +1572,7 @@ app.delete('/api/v1/orders/:id', optionalAuth, async (req: AuthRequest, res) => 
 });
 
 // 4. Checkout Sessions API
-app.post('/api/v1/checkout/sessions', optionalAuth, async (req: AuthRequest, res) => {
+app.post('/api/v1/checkout/sessions', requireAdminAuth, async (req: AuthRequest, res) => {
   try {
     const result = await createOrderAndCheckoutSession({
       ...req.body,
@@ -1470,7 +1581,7 @@ app.post('/api/v1/checkout/sessions', optionalAuth, async (req: AuthRequest, res
     res.status(201).json({
       checkoutSession: result.checkoutSession,
       order: result.order,
-      checkoutUrl: `https://checkout.xperiserv.in/checkout/${result.checkoutSession.sessionToken}`,
+      checkoutUrl: `https://allienticlab.in/checkout/${result.checkoutSession.sessionToken}`,
     });
   } catch (error: any) {
     res.status(500).json({ error: error.message || 'Failed to create checkout session' });
@@ -1493,9 +1604,12 @@ app.get('/api/v1/checkout/sessions/:id', async (req, res) => {
       .from(orders)
       .where(eq(orders.id, found[0].orderId));
     const gwRows = await db.select().from(paymentGateways);
+    const safeOrder = orderRows[0]
+      ? { ...orderRows[0], internalNotes: null }
+      : null;
     res.json({
       checkoutSession: found[0],
-      order: orderRows[0],
+      order: safeOrder,
       availableGateways: gwRows
         .filter((g) => g.enabled)
         .map((g) => ({
@@ -1695,7 +1809,7 @@ app.post('/api/v1/checkout/activate-product', async (req, res) => {
       product,
       order: result.order,
       checkoutSession: result.checkoutSession,
-      checkoutUrl: `https://checkout.xperiserv.in/checkout/${result.checkoutSession.sessionToken}`,
+      checkoutUrl: `https://allienticlab.in/checkout/${result.checkoutSession.sessionToken}`,
     });
   } catch (error: any) {
     res.status(500).json({
@@ -1704,7 +1818,7 @@ app.post('/api/v1/checkout/activate-product', async (req, res) => {
   }
 });
 
-// Dedicated Private Purchase Link Verification & Single-Product Lookup (https://checkout.xperiserv.in/pay/:token)
+// Dedicated Private Purchase Link Verification & Single-Product Lookup (https://allienticlab.in/pay/:token)
 app.get('/api/v1/pay/:token', async (req, res) => {
   try {
     await ensureSeeded();
@@ -2127,7 +2241,7 @@ app.post('/api/v1/pay/:token/checkout', async (req, res) => {
 });
 
 // Save Zoho CPaaS Transactional Email & Optional Zoho SMTP Relay Configuration to PostgreSQL
-app.post('/api/v1/notifications/zoho-cpaas-config', optionalAuth, async (req: AuthRequest, res) => {
+app.post('/api/v1/notifications/zoho-cpaas-config', requireAdminAuth, async (req: AuthRequest, res) => {
   try {
     await ensureSeeded();
     const {
@@ -2168,14 +2282,14 @@ app.post('/api/v1/notifications/zoho-cpaas-config', optionalAuth, async (req: Au
     const updatedConfig = {
       zohoRegion: region,
       sendMailToken: nextSendMailToken,
-      fromEmail: (fromEmail || prevConfig.fromEmail || 'checkout@xperiserv.in').trim(),
+      fromEmail: (fromEmail || prevConfig.fromEmail || 'support@allienticlab.in').trim(),
       fromName: (fromName || prevConfig.fromName || 'Allientic Checkout').trim(),
       replyToEmail: (
         replyToEmail ||
         prevConfig.replyToEmail ||
         fromEmail ||
         prevConfig.fromEmail ||
-        'support@xperiserv.in'
+        'support@allienticlab.in'
       ).trim(),
       smtpHost: (smtpHost || ep.smtpHost).trim(),
       smtpPort: (smtpPort || prevConfig.smtpPort || '587').toString().trim(),
@@ -2184,7 +2298,7 @@ app.post('/api/v1/notifications/zoho-cpaas-config', optionalAuth, async (req: Au
         smtpPassword !== undefined
           ? String(smtpPassword)
           : prevConfig.smtpPassword || process.env.ZOHO_CPAAS_SMTP_PASSWORD || '',
-      testRecipient: (testRecipient || prevConfig.testRecipient || 'admin@xperiserv.in').trim(),
+      testRecipient: (testRecipient || prevConfig.testRecipient || 'admin@allienticlab.in').trim(),
       updatedAt: new Date().toISOString(),
     };
 
@@ -2204,7 +2318,7 @@ app.post('/api/v1/notifications/zoho-cpaas-config', optionalAuth, async (req: Au
     }
 
     await db.insert(auditLogs).values({
-      actorEmail: req.dbUser?.email || 'admin@xperiserv.in',
+      actorEmail: req.dbUser?.email || 'admin@allienticlab.in',
       actorRole: 'Super Administrator',
       action: 'zoho_cpaas.config_updated',
       resourceType: 'SystemSetting',
@@ -2234,7 +2348,7 @@ app.post('/api/v1/notifications/zoho-cpaas-config', optionalAuth, async (req: Au
 });
 
 // Live Zoho CPaaS Email API & SMTP Diagnostics
-app.post('/api/v1/notifications/zoho-cpaas-verify', optionalAuth, async (req: AuthRequest, res) => {
+app.post('/api/v1/notifications/zoho-cpaas-verify', requireAdminAuth, async (req: AuthRequest, res) => {
   try {
     await ensureSeeded();
     const saved = await NotificationService.getSavedZohoCpaasConfig();
@@ -2247,9 +2361,9 @@ app.post('/api/v1/notifications/zoho-cpaas-verify', optionalAuth, async (req: Au
         req.body.sendMailToken !== undefined
           ? String(req.body.sendMailToken).replace(/^Zoho-enczapikey\s+/i, '').trim()
           : saved.sendMailToken,
-      fromEmail: (req.body.fromEmail || saved.fromEmail || 'checkout@xperiserv.in').trim(),
+      fromEmail: (req.body.fromEmail || saved.fromEmail || 'support@allienticlab.in').trim(),
       fromName: (req.body.fromName || saved.fromName || 'Allientic Checkout').trim(),
-      replyToEmail: (req.body.replyToEmail || saved.replyToEmail || 'support@xperiserv.in').trim(),
+      replyToEmail: (req.body.replyToEmail || saved.replyToEmail || 'support@allienticlab.in').trim(),
       smtpHost: (req.body.smtpHost || ep.smtpHost).trim(),
       smtpPort: Number(req.body.smtpPort || saved.smtpPort || 587),
       smtpUser: (req.body.smtpUser || saved.smtpUser || 'emailapikey').trim(),
@@ -2268,7 +2382,7 @@ app.post('/api/v1/notifications/zoho-cpaas-verify', optionalAuth, async (req: Au
 });
 
 // Zoho CPaaS Live Test Email Dispatch Endpoint
-app.post('/api/v1/notifications/zoho-cpaas-test', optionalAuth, async (req: AuthRequest, res) => {
+app.post('/api/v1/notifications/zoho-cpaas-test', requireAdminAuth, async (req: AuthRequest, res) => {
   try {
     await ensureSeeded();
     const {
@@ -2306,9 +2420,9 @@ app.post('/api/v1/notifications/zoho-cpaas-test', optionalAuth, async (req: Auth
         sendMailToken !== undefined && String(sendMailToken).trim() !== ''
           ? String(sendMailToken).replace(/^Zoho-enczapikey\s+/i, '').trim()
           : prevConfig.sendMailToken || process.env.ZOHO_CPAAS_SEND_MAIL_TOKEN || '',
-      fromEmail: (fromEmail || prevConfig.fromEmail || 'checkout@xperiserv.in').trim(),
+      fromEmail: (fromEmail || prevConfig.fromEmail || 'support@allienticlab.in').trim(),
       fromName: (fromName || prevConfig.fromName || 'Allientic Checkout').trim(),
-      replyToEmail: (replyToEmail || prevConfig.replyToEmail || 'support@xperiserv.in').trim(),
+      replyToEmail: (replyToEmail || prevConfig.replyToEmail || 'support@allienticlab.in').trim(),
       smtpHost: (smtpHost || ep.smtpHost).trim(),
       smtpPort: (smtpPort || prevConfig.smtpPort || '587').toString().trim(),
       smtpUser: (smtpUser || prevConfig.smtpUser || 'emailapikey').trim(),
@@ -2316,7 +2430,7 @@ app.post('/api/v1/notifications/zoho-cpaas-test', optionalAuth, async (req: Auth
         smtpPassword !== undefined && smtpPassword !== ''
           ? String(smtpPassword)
           : prevConfig.smtpPassword || process.env.ZOHO_CPAAS_SMTP_PASSWORD || '',
-      testRecipient: (recipientEmail || prevConfig.testRecipient || 'admin@xperiserv.in').trim(),
+      testRecipient: (recipientEmail || prevConfig.testRecipient || 'admin@allienticlab.in').trim(),
       updatedAt: new Date().toISOString(),
     };
 
@@ -2475,6 +2589,8 @@ app.post('/api/v1/checkout/sessions/:id/pay', async (req, res) => {
       acceptedTermsAndPrivacy,
       acceptedPolicyVersion,
       emailVerificationToken,
+      enableAutoPay,
+      autoPayFrequency,
     } = req.body;
 
     if (acceptedTermsAndPrivacy === false) {
@@ -2489,6 +2605,63 @@ app.post('/api/v1/checkout/sessions/:id/pay', async (req, res) => {
       return res.status(403).json({
         error: emailCheck.error,
         code: 'EMAIL_VERIFICATION_REQUIRED',
+      });
+    }
+
+    // Optional Zoho Payments UPI AutoPay Mandate Enrollment directly from Checkout (INR only)
+    if (enableAutoPay && gatewayCode === 'ZOHO_PAYMENTS') {
+      const sessRows = await db
+        .select()
+        .from(checkoutSessions)
+        .where(eq(checkoutSessions.sessionToken, sessionToken));
+      const sess = sessRows[0];
+      if (!sess) {
+        return res.status(404).json({ error: 'Checkout session not found.' });
+      }
+      const orderRows = await db.select().from(orders).where(eq(orders.id, sess.orderId));
+      const ord = orderRows[0];
+      if (!ord) {
+        return res.status(404).json({ error: 'Associated order not found.' });
+      }
+      if (String(ord.currency || 'INR').toUpperCase() !== 'INR') {
+        return res.status(400).json({
+          error: 'Zoho Payments UPI AutoPay is available for Domestic India (INR) orders only.',
+        });
+      }
+
+      const start = new Date();
+      start.setDate(start.getDate() + 1); // Future-dated start uses ₹1 auth
+      const end = new Date(start);
+      end.setFullYear(end.getFullYear() + 3);
+      const isoStart = start.toISOString().slice(0, 10);
+      const isoEnd = end.toISOString().slice(0, 10);
+
+      const maxAmountMajor = Math.max(1, Number((ord.totalAmountPaise / 100).toFixed(2)));
+      const enrolled = await enrollZohoMandate({
+        customerName: String(customerName || ord.customerName || 'Customer'),
+        customerEmail: String(customerEmail || ord.customerEmail),
+        customerMobile: String(customerMobile || ord.customerMobile),
+        description: `UPI AutoPay for Order ${ord.orderNumber}`,
+        maxAmountMajor,
+        authAmountMajor: 1,
+        frequency: String(autoPayFrequency || 'monthly'),
+        debitDay: start.getDate(),
+        debitRule: 'on',
+        startDate: isoStart,
+        endDate: isoEnd,
+        orderId: ord.id,
+        returnUrlBase: getRequestBaseUrl(req),
+        actorEmail: String(customerEmail || ord.customerEmail),
+      });
+
+      return res.json({
+        redirectRequired: Boolean(enrolled.redirectUrl),
+        gateway: 'ZOHO_PAYMENTS',
+        autoPay: true,
+        mandate: enrolled.mandate,
+        redirectUrl: enrolled.redirectUrl,
+        order: ord,
+        checkoutSession: sess,
       });
     }
 
@@ -2523,6 +2696,17 @@ app.post('/api/v1/checkout/sessions/:id/pay', async (req, res) => {
       shippingAddress,
       acceptedPolicyVersion: acceptedPolicyVersion || XPERISERV_POLICY_VERSION,
     });
+
+    if (result?.order?.id) {
+      await syncSaasSubscriptionAfterPayment({
+        orderId: result.order.id,
+        gatewayCode: String(gatewayCode || result.payment?.gatewayCode || 'PAYU'),
+        paymentStatus: String(result.payment?.status || result.order?.paymentStatus || ''),
+        customerName,
+        customerEmail,
+        customerMobile,
+      });
+    }
 
     res.json(result);
   } catch (error: any) {
@@ -2582,17 +2766,32 @@ app.post('/api/v1/callbacks/payglocal', payglocalCallbackHandler);
 app.get('/api/v1/callbacks/payglocal', payglocalCallbackHandler);
 app.post('/api/v1/webhooks/payglocal', payglocalCallbackHandler);
 
-// Official Zoho Payments Callback & Webhook Handler (X-Zoho-Webhook-Signature & API status poll)
+// Official Zoho Payments Callback & Webhook Handler (One-time Payments + UPI AutoPay Mandates)
 const zohoCallbackHandler = async (req: express.Request, res: express.Response) => {
   try {
     const payload = { ...(req.query || {}), ...(req.body || {}) };
     const rawBody = (req as any).rawBody as string | undefined;
-    const result = await handleZohoCallback(payload, rawBody, req.headers as Record<string, any>);
     const wantsJson =
       req.path.includes('/webhooks/') ||
       (req.headers.accept &&
         req.headers.accept.includes('application/json') &&
         !req.headers.accept.includes('text/html'));
+
+    // Check if this webhook/callback is for a Zoho Payments UPI AutoPay Mandate
+    const mandateResult = await handleZohoMandateWebhook(
+      payload,
+      rawBody,
+      req.headers as Record<string, any>,
+      { isWebhook: req.path.includes('/webhooks/') }
+    );
+    if (mandateResult) {
+      if (wantsJson) {
+        return res.json(mandateResult);
+      }
+      return res.redirect(303, mandateResult.redirectPath);
+    }
+
+    const result = await handleZohoCallback(payload, rawBody, req.headers as Record<string, any>);
     if (wantsJson) {
       return res.json(result);
     }
@@ -2617,6 +2816,139 @@ const zohoCallbackHandler = async (req: express.Request, res: express.Response) 
 app.post('/api/v1/callbacks/zoho', zohoCallbackHandler);
 app.get('/api/v1/callbacks/zoho', zohoCallbackHandler);
 app.post('/api/v1/webhooks/zoho', zohoCallbackHandler);
+
+// Admin-only Zoho Payments UPI AutoPay (Mandates) REST API
+app.get('/api/v1/zoho/autopay/mandates', requireAdminAuth, async (_req: AuthRequest, res) => {
+  try {
+    const data = await listZohoMandates();
+    res.json(data);
+  } catch (error: any) {
+    res.status(500).json({ error: error.message || 'Failed to load Zoho AutoPay mandates' });
+  }
+});
+
+app.get('/api/v1/zoho/autopay/mandates/:id', requireAdminAuth, async (req: AuthRequest, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      return res.status(400).json({ error: 'Invalid mandate ID.' });
+    }
+    const data = await getZohoMandateById(id);
+    res.json(data);
+  } catch (error: any) {
+    res.status(404).json({ error: error.message || 'Mandate not found' });
+  }
+});
+
+app.post('/api/v1/zoho/autopay/mandates', requireAdminAuth, async (req: AuthRequest, res) => {
+  try {
+    const result = await enrollZohoMandate({
+      customerName: req.body?.customerName,
+      customerEmail: req.body?.customerEmail,
+      customerMobile: req.body?.customerMobile,
+      description: req.body?.description,
+      maxAmountMajor: Number(req.body?.maxAmountMajor),
+      authAmountMajor:
+        req.body?.authAmountMajor !== undefined && req.body?.authAmountMajor !== ''
+          ? Number(req.body.authAmountMajor)
+          : undefined,
+      frequency: req.body?.frequency || 'monthly',
+      debitDay: req.body?.debitDay ? Number(req.body.debitDay) : null,
+      debitRule: req.body?.debitRule || 'on',
+      startDate: req.body?.startDate,
+      endDate: req.body?.endDate,
+      orderId: req.body?.orderId ? Number(req.body.orderId) : null,
+      returnUrlBase: getRequestBaseUrl(req),
+      actorEmail: req.user?.email || 'admin@allienticlab.in',
+      notes: req.body?.notes,
+    });
+    res.status(201).json(result);
+  } catch (error: any) {
+    res.status(400).json({ error: error.message || 'Failed to create Zoho AutoPay mandate' });
+  }
+});
+
+app.post('/api/v1/zoho/autopay/mandates/:id/sync', requireAdminAuth, async (req: AuthRequest, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      return res.status(400).json({ error: 'Invalid mandate ID.' });
+    }
+    const mandate = await syncZohoMandateStatus(id, req.user?.email || 'admin@allienticlab.in');
+    res.json({ mandate });
+  } catch (error: any) {
+    res.status(400).json({ error: error.message || 'Failed to sync mandate status' });
+  }
+});
+
+app.post('/api/v1/zoho/autopay/mandates/:id/notify', requireAdminAuth, async (req: AuthRequest, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      return res.status(400).json({ error: 'Invalid mandate ID.' });
+    }
+    const mandate = await notifyZohoMandate(id, {
+      amountMajor: Number(req.body?.amountMajor),
+      executionDate: String(req.body?.executionDate || ''),
+      actorEmail: req.user?.email || 'admin@allienticlab.in',
+    });
+    res.json({ mandate });
+  } catch (error: any) {
+    res.status(400).json({ error: error.message || 'Failed to send pre-debit notification' });
+  }
+});
+
+app.post('/api/v1/zoho/autopay/mandates/:id/execute', requireAdminAuth, async (req: AuthRequest, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      return res.status(400).json({ error: 'Invalid mandate ID.' });
+    }
+    const result = await executeZohoMandateDebit(id, {
+      amountMajor: Number(req.body?.amountMajor),
+      invoiceNumber: req.body?.invoiceNumber ? String(req.body.invoiceNumber) : undefined,
+      description: req.body?.description ? String(req.body.description) : undefined,
+      useLastNotificationId: Boolean(req.body?.useLastNotificationId),
+      mandateNotificationId: req.body?.mandateNotificationId
+        ? String(req.body.mandateNotificationId)
+        : undefined,
+      actorEmail: req.user?.email || 'admin@allienticlab.in',
+    });
+    res.json(result);
+  } catch (error: any) {
+    res.status(400).json({ error: error.message || 'Failed to execute mandate debit' });
+  }
+});
+
+app.patch('/api/v1/zoho/autopay/mandates/:id', requireAdminAuth, async (req: AuthRequest, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      return res.status(400).json({ error: 'Invalid mandate ID.' });
+    }
+    const mandate = await updateZohoMandateMetadata(id, {
+      status: req.body?.status ? String(req.body.status) : undefined,
+      notes: req.body?.notes !== undefined ? String(req.body.notes) : undefined,
+      actorEmail: req.user?.email || 'admin@allienticlab.in',
+    });
+    res.json({ mandate });
+  } catch (error: any) {
+    res.status(400).json({ error: error.message || 'Failed to update mandate' });
+  }
+});
+
+app.delete('/api/v1/zoho/autopay/mandates/:id', requireAdminAuth, async (req: AuthRequest, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      return res.status(400).json({ error: 'Invalid mandate ID.' });
+    }
+    const result = await deleteZohoMandate(id, req.user?.email || 'admin@allienticlab.in');
+    res.json(result);
+  } catch (error: any) {
+    res.status(400).json({ error: error.message || 'Failed to delete mandate' });
+  }
+});
 
 // Official Easebuzz India PG Callback & Webhook Handler (Reverse SHA-512 Hash)
 const easebuzzCallbackHandler = async (req: express.Request, res: express.Response) => {
@@ -2718,7 +3050,7 @@ app.get('/api/v1/payments/by-txnid/:txnid', async (req, res) => {
       .select()
       .from(orders)
       .where(eq(orders.id, payment.orderId));
-    const order = ordRows[0] || null;
+    const order = ordRows[0] ? { ...ordRows[0], internalNotes: null } : null;
     const sessRows = payment.checkoutSessionId
       ? await db
           .select()
@@ -2726,7 +3058,13 @@ app.get('/api/v1/payments/by-txnid/:txnid', async (req, res) => {
           .where(eq(checkoutSessions.id, payment.checkoutSessionId))
       : [];
     const checkoutSession = sessRows[0] || null;
-    res.json({ payment, order, checkoutSession });
+    const safePayment = {
+      ...payment,
+      rawGatewayLogJson: null,
+      requestHash: null,
+      responseHash: null,
+    };
+    res.json({ payment: safePayment, order, checkoutSession });
   } catch (error: any) {
     res.status(500).json({ error: error.message || 'Failed to look up payment transaction' });
   }
@@ -2812,7 +3150,7 @@ app.post('/api/v1/checkout/sessions/:id/coupon', async (req, res) => {
 });
 
 // 5. Payments & Refunds API
-app.get('/api/v1/payments', optionalAuth, async (_req, res) => {
+app.get('/api/v1/payments', requireAdminAuth, async (_req, res) => {
   try {
     await ensureSeeded();
     const list = await db.select().from(payments);
@@ -2822,7 +3160,7 @@ app.get('/api/v1/payments', optionalAuth, async (_req, res) => {
   }
 });
 
-app.get('/api/v1/payments/:id', optionalAuth, async (req, res) => {
+app.get('/api/v1/payments/:id', requireAdminAuth, async (req, res) => {
   try {
     await ensureSeeded();
     const list = await db.select().from(payments);
@@ -2836,7 +3174,7 @@ app.get('/api/v1/payments/:id', optionalAuth, async (req, res) => {
   }
 });
 
-app.post('/api/v1/payments/:id/refunds', optionalAuth, async (req: AuthRequest, res) => {
+app.post('/api/v1/payments/:id/refunds', requireAdminAuth, async (req: AuthRequest, res) => {
   try {
     const paymentId = Number(req.params.id);
     const { amountPaise, reason } = req.body;
@@ -2852,7 +3190,7 @@ app.post('/api/v1/payments/:id/refunds', optionalAuth, async (req: AuthRequest, 
   }
 });
 
-app.get('/api/v1/refunds', optionalAuth, async (_req, res) => {
+app.get('/api/v1/refunds', requireAdminAuth, async (_req, res) => {
   try {
     await ensureSeeded();
     const list = await db.select().from(refunds);
@@ -2863,7 +3201,7 @@ app.get('/api/v1/refunds', optionalAuth, async (_req, res) => {
 });
 
 // 6. Payment Gateway Management API
-app.patch('/api/v1/gateways/:code', optionalAuth, async (req: AuthRequest, res) => {
+app.patch('/api/v1/gateways/:code', requireAdminAuth, async (req: AuthRequest, res) => {
   try {
     const code = req.params.code;
     const {
@@ -3071,7 +3409,7 @@ app.patch('/api/v1/gateways/:code', optionalAuth, async (req: AuthRequest, res) 
     const updatedPubPem = String(existingRuleObj.payglocalPublicKeyPem || '').trim();
 
     await db.insert(auditLogs).values({
-      actorEmail: req.dbUser?.email || 'admin@xperiserv.in',
+      actorEmail: req.dbUser?.email || 'admin@allienticlab.in',
       actorRole: req.dbUser?.role || 'Super Administrator',
       action: 'GATEWAY_CONFIGURATION_UPDATED',
       resourceType: 'payment_gateway',
@@ -3127,7 +3465,7 @@ app.patch('/api/v1/gateways/:code', optionalAuth, async (req: AuthRequest, res) 
 });
 
 // Zoho Payments 1-Click ORG OAuth URL Builder (India Domestic Only)
-app.post('/api/v1/gateways/ZOHO_PAYMENTS/oauth-url', optionalAuth, async (req: AuthRequest, res) => {
+app.post('/api/v1/gateways/ZOHO_PAYMENTS/oauth-url', requireAdminAuth, async (req: AuthRequest, res) => {
   try {
     await ensureSeeded();
     const rows = await db
@@ -3341,7 +3679,7 @@ app.get('/api/v1/oauth/zoho/callback', async (req, res) => {
       .where(eq(paymentGateways.code, 'ZOHO_PAYMENTS'));
 
     await db.insert(auditLogs).values({
-      actorEmail: 'admin@xperiserv.in',
+      actorEmail: 'admin@allienticlab.in',
       actorRole: 'Super Administrator',
       action: 'ZOHO_OAUTH_CONNECTED',
       resourceType: 'payment_gateway',
@@ -3383,7 +3721,7 @@ app.get('/api/v1/oauth/zoho/callback', async (req, res) => {
 });
 
 // Exchange a 1-time Zoho Grant Code (or full redirect URL containing ?code=...) for a permanent Refresh Token
-app.post('/api/v1/gateways/ZOHO_PAYMENTS/exchange-code', optionalAuth, async (req: AuthRequest, res) => {
+app.post('/api/v1/gateways/ZOHO_PAYMENTS/exchange-code', requireAdminAuth, async (req: AuthRequest, res) => {
   try {
     await ensureSeeded();
     const {
@@ -3534,7 +3872,7 @@ app.post('/api/v1/gateways/ZOHO_PAYMENTS/exchange-code', optionalAuth, async (re
 });
 
 // Verify Payment Gateway Keys & Cryptographic Signing (PayU, Zoho Payments, PayPal)
-app.post('/api/v1/gateways/:code/verify', optionalAuth, async (req: AuthRequest, res) => {
+app.post('/api/v1/gateways/:code/verify', requireAdminAuth, async (req: AuthRequest, res) => {
   try {
     await ensureSeeded();
     const code = req.params.code;
@@ -3561,7 +3899,7 @@ app.post('/api/v1/gateways/:code/verify', optionalAuth, async (req: AuthRequest,
     if (code === 'PAYU') {
       const resolved = resolvePayUCredentials(gw);
       verified = Boolean(resolved.merchantKey && resolved.merchantSalt);
-      const sampleChain = `${resolved.merchantKey || 'MISSING_KEY'}|TXN_VERIFY_${Date.now()}|100.00|Allientic Checkout|Admin|admin@xperiserv.in|||||||||||${resolved.merchantSalt || 'MISSING_SALT'}`;
+      const sampleChain = `${resolved.merchantKey || 'MISSING_KEY'}|TXN_VERIFY_${Date.now()}|100.00|Allientic Checkout|Admin|admin@allienticlab.in|||||||||||${resolved.merchantSalt || 'MISSING_SALT'}`;
       signaturePreview =
         crypto.createHash('sha512').update(sampleChain, 'utf8').digest('hex').slice(0, 32) + '...';
       const targetUrl =
@@ -3653,10 +3991,10 @@ app.post('/api/v1/gateways/:code/verify', optionalAuth, async (req: AuthRequest,
             amount: '100.00',
             productinfo: 'Allientic Checkout',
             firstname: 'Admin',
-            email: 'admin@xperiserv.in',
+            email: 'admin@allienticlab.in',
             phone: '9876543210',
-            surl: 'https://checkout.xperiserv.in/api/v1/callbacks/easebuzz',
-            furl: 'https://checkout.xperiserv.in/api/v1/callbacks/easebuzz',
+            surl: 'https://allienticlab.in/api/v1/callbacks/easebuzz',
+            furl: 'https://allienticlab.in/api/v1/callbacks/easebuzz',
           },
           {
             ...easebuzzConfig,
@@ -3770,7 +4108,7 @@ async function resolveUniqueLinkToken(
   return `plk_live_${crypto.randomBytes(14).toString('hex')}`;
 }
 
-app.post('/api/v1/products', optionalAuth, async (req: AuthRequest, res) => {
+app.post('/api/v1/products', requireAdminAuth, async (req: AuthRequest, res) => {
   try {
     await ensureSeeded();
     const {
@@ -3912,7 +4250,7 @@ app.post('/api/v1/products', optionalAuth, async (req: AuthRequest, res) => {
           purchasesCount: 0,
           status: 'Active',
           expiresAt,
-          createdBy: req.dbUser?.email || 'admin@xperiserv.in',
+          createdBy: req.dbUser?.email || 'admin@allienticlab.in',
           notes: `Auto-generated for ${cleanIsPrivate ? 'private' : 'public'} product ${createdProduct.sku}${isIndefinite ? ' (Never Expires)' : ''}`,
         })
         .returning();
@@ -3920,16 +4258,16 @@ app.post('/api/v1/products', optionalAuth, async (req: AuthRequest, res) => {
 
       await NotificationService.sendAndLog({
         eventType: 'order.created',
-        recipientEmail: req.dbUser?.email || 'admin@xperiserv.in',
+        recipientEmail: req.dbUser?.email || 'admin@allienticlab.in',
         customerName: 'Allientic Administrator',
         orderNumber: createdProduct.sku,
         amountFormatted: `₹${(createdProduct.unitPricePaise / 100).toFixed(2)}`,
-        extraNote: `${cleanIsPrivate ? 'Private' : 'Public'} Purchase Link generated: https://checkout.xperiserv.in/pay/${linkToken} (Max uses: ${createdLink.maxPurchases >= 99999 ? 'Unlimited' : createdLink.maxPurchases}, Expiry: ${isIndefinite ? 'Never Expires' : expiresAt.toISOString()})`,
+        extraNote: `${cleanIsPrivate ? 'Private' : 'Public'} Purchase Link generated: https://allienticlab.in/pay/${linkToken} (Max uses: ${createdLink.maxPurchases >= 99999 ? 'Unlimited' : createdLink.maxPurchases}, Expiry: ${isIndefinite ? 'Never Expires' : expiresAt.toISOString()})`,
       });
     }
 
     await db.insert(auditLogs).values({
-      actorEmail: req.dbUser?.email || 'admin@xperiserv.in',
+      actorEmail: req.dbUser?.email || 'admin@allienticlab.in',
       actorRole: 'Super Administrator',
       action: cleanIsPrivate ? 'PRIVATE_PRODUCT_CREATED' : 'PUBLIC_PRODUCT_CREATED',
       resourceType: 'product',
@@ -3949,7 +4287,7 @@ app.post('/api/v1/products', optionalAuth, async (req: AuthRequest, res) => {
   }
 });
 
-app.patch('/api/v1/products/:id', optionalAuth, async (req: AuthRequest, res) => {
+app.patch('/api/v1/products/:id', requireAdminAuth, async (req: AuthRequest, res) => {
   try {
     const id = Number(req.params.id);
     const {
@@ -4022,7 +4360,7 @@ app.patch('/api/v1/products/:id', optionalAuth, async (req: AuthRequest, res) =>
 });
 
 // Delete Product (Public or Private) & Cascade Remove Linked Payment Links
-app.delete('/api/v1/products/:id', optionalAuth, async (req: AuthRequest, res) => {
+app.delete('/api/v1/products/:id', requireAdminAuth, async (req: AuthRequest, res) => {
   try {
     const id = Number(req.params.id);
     const found = await db.select().from(products).where(eq(products.id, id));
@@ -4038,7 +4376,7 @@ app.delete('/api/v1/products/:id', optionalAuth, async (req: AuthRequest, res) =
     await db.delete(products).where(eq(products.id, id));
 
     await db.insert(auditLogs).values({
-      actorEmail: req.dbUser?.email || 'admin@xperiserv.in',
+      actorEmail: req.dbUser?.email || 'admin@allienticlab.in',
       actorRole: 'Super Administrator',
       action: 'PRODUCT_DELETED',
       resourceType: 'product',
@@ -4062,7 +4400,7 @@ app.delete('/api/v1/products/:id', optionalAuth, async (req: AuthRequest, res) =
 });
 
 // Create Unique or Custom-Slug Purchase Link for a Public or Private Product
-app.post('/api/v1/payment-links', optionalAuth, async (req: AuthRequest, res) => {
+app.post('/api/v1/payment-links', requireAdminAuth, async (req: AuthRequest, res) => {
   try {
     const {
       productId,
@@ -4163,13 +4501,13 @@ app.post('/api/v1/payment-links', optionalAuth, async (req: AuthRequest, res) =>
         customerName: product.isPrivate ? 'Designated Private Client' : 'Customer',
         orderNumber: product.sku,
         amountFormatted: `₹${(product.unitPricePaise / 100).toFixed(2)}`,
-        extraNote: `${product.isPrivate ? 'Private' : 'Public'} Purchase Link: https://checkout.xperiserv.in/pay/${linkToken}${isIndefinite ? ' (Never Expires)' : ''}`,
+        extraNote: `${product.isPrivate ? 'Private' : 'Public'} Purchase Link: https://allienticlab.in/pay/${linkToken}${isIndefinite ? ' (Never Expires)' : ''}`,
       });
     }
 
     res.status(201).json({
       paymentLink: { ...inserted[0], zohoConfig: savedZohoCfg },
-      purchaseUrl: `https://checkout.xperiserv.in/pay/${linkToken}`,
+      purchaseUrl: `https://allienticlab.in/pay/${linkToken}`,
     });
   } catch (error: any) {
     res.status(400).json({ error: error.message || 'Failed to generate payment link' });
@@ -4177,7 +4515,7 @@ app.post('/api/v1/payment-links', optionalAuth, async (req: AuthRequest, res) =>
 });
 
 // Activate, Deactivate, Revoke, Regenerate, Customize Slug, or Update a Purchase Link
-app.patch('/api/v1/payment-links/:id', optionalAuth, async (req: AuthRequest, res) => {
+app.patch('/api/v1/payment-links/:id', requireAdminAuth, async (req: AuthRequest, res) => {
   try {
     const id = Number(req.params.id);
     const {
@@ -4321,7 +4659,7 @@ app.get('/api/v1/checkout-branding', async (_req, res) => {
   }
 });
 
-app.put('/api/v1/checkout-branding', optionalAuth, async (req: AuthRequest, res) => {
+app.put('/api/v1/checkout-branding', requireAdminAuth, async (req: AuthRequest, res) => {
   try {
     const branding = await saveGlobalCheckoutBranding(
       req.body || {},
@@ -4348,7 +4686,7 @@ app.put('/api/v1/checkout-branding', optionalAuth, async (req: AuthRequest, res)
 });
 
 // Coupons & Discount Codes Management (Full CRUD + Public Live Validation)
-app.get('/api/v1/coupons', optionalAuth, async (_req, res) => {
+app.get('/api/v1/coupons', requireAdminAuth, async (_req, res) => {
   try {
     await ensureSeeded();
     const list = await db.select().from(coupons);
@@ -4358,7 +4696,7 @@ app.get('/api/v1/coupons', optionalAuth, async (_req, res) => {
   }
 });
 
-app.post('/api/v1/coupons', optionalAuth, async (req: AuthRequest, res) => {
+app.post('/api/v1/coupons', requireAdminAuth, async (req: AuthRequest, res) => {
   try {
     await ensureSeeded();
     const {
@@ -4420,7 +4758,7 @@ app.post('/api/v1/coupons', optionalAuth, async (req: AuthRequest, res) => {
   }
 });
 
-app.patch('/api/v1/coupons/:id', optionalAuth, async (req: AuthRequest, res) => {
+app.patch('/api/v1/coupons/:id', requireAdminAuth, async (req: AuthRequest, res) => {
   try {
     const id = Number(req.params.id);
     const existing = await db.select().from(coupons).where(eq(coupons.id, id));
@@ -4450,7 +4788,7 @@ app.patch('/api/v1/coupons/:id', optionalAuth, async (req: AuthRequest, res) => 
   }
 });
 
-app.delete('/api/v1/coupons/:id', optionalAuth, async (req: AuthRequest, res) => {
+app.delete('/api/v1/coupons/:id', requireAdminAuth, async (req: AuthRequest, res) => {
   try {
     const id = Number(req.params.id);
     const existing = await db.select().from(coupons).where(eq(coupons.id, id));
@@ -4515,7 +4853,7 @@ app.post('/api/v1/coupons/validate', async (req, res) => {
 });
 
 // Delete Payment Link
-app.delete('/api/v1/payment-links/:id', optionalAuth, async (req: AuthRequest, res) => {
+app.delete('/api/v1/payment-links/:id', requireAdminAuth, async (req: AuthRequest, res) => {
   try {
     const id = Number(req.params.id);
     const found = await db.select().from(paymentLinks).where(eq(paymentLinks.id, id));
@@ -4527,7 +4865,7 @@ app.delete('/api/v1/payment-links/:id', optionalAuth, async (req: AuthRequest, r
     await db.delete(paymentLinks).where(eq(paymentLinks.id, id));
 
     await db.insert(auditLogs).values({
-      actorEmail: req.dbUser?.email || 'admin@xperiserv.in',
+      actorEmail: req.dbUser?.email || 'admin@allienticlab.in',
       actorRole: 'Super Administrator',
       action: 'PAYMENT_LINK_DELETED',
       resourceType: 'payment_link',
@@ -4569,7 +4907,7 @@ app.get('/api/v1/policies', async (_req, res) => {
         });
         return res.json({
           version: parsed.version || XPERISERV_POLICY_VERSION,
-          domain: parsed.domain || 'https://xperiserv.in',
+          domain: parsed.domain || 'https://allienticlab.in',
           policies: mergedPolicies,
           updatedAt: row[0].updatedAt,
         });
@@ -4579,7 +4917,7 @@ app.get('/api/v1/policies', async (_req, res) => {
     }
     res.json({
       version: XPERISERV_POLICY_VERSION,
-      domain: 'https://xperiserv.in',
+      domain: 'https://allienticlab.in',
       policies: XPERISERV_POLICIES,
     });
   } catch (error: any) {
@@ -4588,7 +4926,7 @@ app.get('/api/v1/policies', async (_req, res) => {
 });
 
 // Update & Publish Official Xperiserv.in Legal Policies
-app.put('/api/v1/policies', optionalAuth, async (req: AuthRequest, res) => {
+app.put('/api/v1/policies', requireAdminAuth, async (req: AuthRequest, res) => {
   try {
     await ensureSeeded();
     const { policies, version, domain } = req.body;
@@ -4598,10 +4936,10 @@ app.put('/api/v1/policies', optionalAuth, async (req: AuthRequest, res) => {
 
     const payload = {
       version: version || XPERISERV_POLICY_VERSION,
-      domain: domain || 'https://xperiserv.in',
+      domain: domain || 'https://allienticlab.in',
       policies,
       lastUpdated: new Date().toISOString(),
-      updatedBy: req.dbUser?.email || 'admin@xperiserv.in',
+      updatedBy: req.dbUser?.email || 'admin@allienticlab.in',
     };
 
     const existing = await db
@@ -4625,7 +4963,7 @@ app.put('/api/v1/policies', optionalAuth, async (req: AuthRequest, res) => {
     }
 
     await db.insert(auditLogs).values({
-      actorEmail: req.dbUser?.email || 'admin@xperiserv.in',
+      actorEmail: req.dbUser?.email || 'admin@allienticlab.in',
       actorRole: 'Super Administrator',
       action: 'MERCHANT_POLICIES_UPDATED',
       resourceType: 'system_settings',
@@ -4646,7 +4984,7 @@ app.put('/api/v1/policies', optionalAuth, async (req: AuthRequest, res) => {
 });
 
 // 8. API Keys Management (Generate & Revoke)
-app.post('/api/v1/api-keys', optionalAuth, async (req: AuthRequest, res) => {
+app.post('/api/v1/api-keys', requireAdminAuth, async (req: AuthRequest, res) => {
   try {
     const { name, environment, scopes, rateLimitPerMinute } = req.body;
     const envPrefix = environment === 'PRODUCTION' ? 'live' : 'test';
@@ -4693,7 +5031,7 @@ app.post('/api/v1/api-keys', optionalAuth, async (req: AuthRequest, res) => {
   }
 });
 
-app.post('/api/v1/api-keys/:id/revoke', optionalAuth, async (req: AuthRequest, res) => {
+app.post('/api/v1/api-keys/:id/revoke', requireAdminAuth, async (req: AuthRequest, res) => {
   try {
     const id = Number(req.params.id);
     const updated = await db
@@ -4719,7 +5057,7 @@ app.post('/api/v1/api-keys/:id/revoke', optionalAuth, async (req: AuthRequest, r
 });
 
 // 9. Webhooks Management & Test Dispatch
-app.post('/api/v1/webhooks/endpoints', optionalAuth, async (req: AuthRequest, res) => {
+app.post('/api/v1/webhooks/endpoints', requireAdminAuth, async (req: AuthRequest, res) => {
   try {
     const { url, description, events } = req.body;
     const secret = `whsec_${crypto.randomBytes(16).toString('hex')}`;
@@ -4741,7 +5079,7 @@ app.post('/api/v1/webhooks/endpoints', optionalAuth, async (req: AuthRequest, re
   }
 });
 
-app.post('/api/v1/webhooks/test', optionalAuth, async (req, res) => {
+app.post('/api/v1/webhooks/test', requireAdminAuth, async (req, res) => {
   try {
     const eventType = req.body.eventType || 'payment.success';
     const deliveries = await WebhookService.dispatchEvent(eventType, {
@@ -4758,7 +5096,7 @@ app.post('/api/v1/webhooks/test', optionalAuth, async (req, res) => {
   }
 });
 
-app.post('/api/v1/webhooks/deliveries/:id/replay', optionalAuth, async (req, res) => {
+app.post('/api/v1/webhooks/deliveries/:id/replay', requireAdminAuth, async (req, res) => {
   try {
     const id = Number(req.params.id);
     const existing = await db
@@ -4786,7 +5124,7 @@ app.post('/api/v1/webhooks/deliveries/:id/replay', optionalAuth, async (req, res
 });
 
 // 10. Settlement Statement Import & Reconciliation
-app.post('/api/v1/reconciliation/import', optionalAuth, async (req: AuthRequest, res) => {
+app.post('/api/v1/reconciliation/import', requireAdminAuth, async (req: AuthRequest, res) => {
   try {
     const {
       batchReference,
@@ -4862,7 +5200,7 @@ app.post('/api/v1/reconciliation/import', optionalAuth, async (req: AuthRequest,
 });
 
 // 11. Team & RBAC Management
-app.post('/api/v1/team', optionalAuth, async (req: AuthRequest, res) => {
+app.post('/api/v1/team', requireAdminAuth, async (req: AuthRequest, res) => {
   try {
     const { email, name, role, mfaEnabled } = req.body;
     const rolePermissionsMap: Record<string, string[]> = {
@@ -4923,8 +5261,785 @@ app.post('/api/v1/team', optionalAuth, async (req: AuthRequest, res) => {
   }
 });
 
+// =============================================================================
+// 11B. SAAS PRICING, SUBSCRIPTIONS, SERVICES PROVIDED & SUPERADMIN USER MGMT
+// =============================================================================
+
+// Public: Active SaaS Pricing Plans & Included Services
+app.get('/api/v1/saas/plans', async (_req, res) => {
+  try {
+    const plans = await listPublicSaasPlans();
+    res.json({ plans });
+  } catch (error: any) {
+    res.status(500).json({ error: error.message || 'Failed to load SaaS pricing plans' });
+  }
+});
+
+// Public: Start server-priced SaaS Plan Checkout (reuses verified OTP + multi-gateway checkout)
+app.post('/api/v1/saas/checkout', async (req, res) => {
+  try {
+    const {
+      planId,
+      planSlug,
+      billingCycle,
+      currency,
+      customerName,
+      customerEmail,
+      customerMobile,
+      companyName,
+      gstin,
+      selectedGateway,
+    } = req.body || {};
+
+    const result = await startSaasPlanCheckout({
+      planId: planId ? Number(planId) : undefined,
+      planSlug: planSlug ? String(planSlug) : undefined,
+      billingCycle: String(billingCycle || 'MONTHLY').toUpperCase() === 'YEARLY' ? 'YEARLY' : 'MONTHLY',
+      currency: String(currency || 'INR').toUpperCase() === 'USD' ? 'USD' : 'INR',
+      customerName,
+      customerEmail,
+      customerMobile,
+      companyName,
+      gstin,
+      selectedGateway,
+    });
+
+    res.status(201).json(result);
+  } catch (error: any) {
+    res.status(400).json({ error: error.message || 'Failed to initialize SaaS checkout' });
+  }
+});
+
+// Superadmin: Full SaaS Overview (Plans, Subscriptions, Services, Users, MRR/ARR KPIs)
+app.get('/api/v1/superadmin/saas/overview', requireAdminAuth, async (_req: AuthRequest, res) => {
+  try {
+    const overview = await getSaasAdminOverview();
+    res.json(overview);
+  } catch (error: any) {
+    res.status(500).json({ error: error.message || 'Failed to load SaaS overview' });
+  }
+});
+
+// Superadmin: Pricing Plan CRUD
+app.post('/api/v1/superadmin/saas/plans', requireAdminAuth, async (req: AuthRequest, res) => {
+  try {
+    const plan = await createSaasPlan(req.body || {}, req.dbUser?.email || 'admin@allienticlab.in');
+    res.status(201).json({ plan });
+  } catch (error: any) {
+    res.status(400).json({ error: error.message || 'Failed to create SaaS plan' });
+  }
+});
+
+app.patch('/api/v1/superadmin/saas/plans/:id', requireAdminAuth, async (req: AuthRequest, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: 'Invalid plan ID' });
+    const plan = await updateSaasPlan(id, req.body || {}, req.dbUser?.email || 'admin@allienticlab.in');
+    res.json({ plan });
+  } catch (error: any) {
+    res.status(400).json({ error: error.message || 'Failed to update SaaS plan' });
+  }
+});
+
+app.delete('/api/v1/superadmin/saas/plans/:id', requireAdminAuth, async (req: AuthRequest, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: 'Invalid plan ID' });
+    const result = await deleteSaasPlan(id, req.dbUser?.email || 'admin@allienticlab.in');
+    res.json(result);
+  } catch (error: any) {
+    res.status(400).json({ error: error.message || 'Failed to delete SaaS plan' });
+  }
+});
+
+// Superadmin: Subscriptions & Payment Collection lifecycle
+app.patch('/api/v1/superadmin/saas/subscriptions/:id', requireAdminAuth, async (req: AuthRequest, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: 'Invalid subscription ID' });
+    const subscription = await updateSaasSubscription(
+      id,
+      req.body || {},
+      req.dbUser?.email || 'admin@allienticlab.in'
+    );
+    res.json({ subscription });
+  } catch (error: any) {
+    res.status(400).json({ error: error.message || 'Failed to update subscription' });
+  }
+});
+
+// Superadmin: Service Delivery / Provisioning CRUD
+app.post('/api/v1/superadmin/saas/services', requireAdminAuth, async (req: AuthRequest, res) => {
+  try {
+    const service = await createSaasServiceDelivery(
+      req.body || {},
+      req.dbUser?.email || 'admin@allienticlab.in'
+    );
+    res.status(201).json({ service });
+  } catch (error: any) {
+    res.status(400).json({ error: error.message || 'Failed to create service record' });
+  }
+});
+
+app.patch('/api/v1/superadmin/saas/services/:id', requireAdminAuth, async (req: AuthRequest, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: 'Invalid service ID' });
+    const service = await updateSaasServiceDelivery(
+      id,
+      req.body || {},
+      req.dbUser?.email || 'admin@allienticlab.in'
+    );
+    res.json({ service });
+  } catch (error: any) {
+    res.status(400).json({ error: error.message || 'Failed to update service record' });
+  }
+});
+
+app.delete('/api/v1/superadmin/saas/services/:id', requireAdminAuth, async (req: AuthRequest, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: 'Invalid service ID' });
+    const result = await deleteSaasServiceDelivery(id, req.dbUser?.email || 'admin@allienticlab.in');
+    res.json(result);
+  } catch (error: any) {
+    res.status(400).json({ error: error.message || 'Failed to delete service record' });
+  }
+});
+
+// Superadmin: Full User & Role Management
+app.get('/api/v1/superadmin/users', requireAdminAuth, async (_req: AuthRequest, res) => {
+  try {
+    const rows = await db.select().from(users);
+    res.json({
+      users: rows.map((u) => ({
+        id: u.id,
+        uid: u.uid,
+        email: u.email,
+        name: u.name,
+        role: u.role,
+        permissions: u.permissions,
+        mfaEnabled: u.mfaEnabled,
+        status: u.status,
+        lastLoginAt: u.lastLoginAt,
+        createdAt: u.createdAt,
+      })),
+    });
+  } catch (error: any) {
+    res.status(500).json({ error: error.message || 'Failed to list users' });
+  }
+});
+
+app.post('/api/v1/superadmin/users', requireAdminAuth, async (req: AuthRequest, res) => {
+  try {
+    const email = String(req.body?.email || '').trim().toLowerCase();
+    const name = String(req.body?.name || '').trim();
+    const role = String(req.body?.role || 'Support Agent').trim();
+    const mfaEnabled = req.body?.mfaEnabled !== undefined ? Boolean(req.body.mfaEnabled) : true;
+    if (!email || !email.includes('@')) {
+      return res.status(400).json({ error: 'Valid email address is required' });
+    }
+    const [inserted] = await db
+      .insert(users)
+      .values({
+        uid: `usr_${crypto.randomBytes(6).toString('hex')}`,
+        email,
+        name: name || email.split('@')[0],
+        role,
+        permissions: JSON.stringify(ROLE_PERMISSIONS_MAP[role] || ['orders:read']),
+        mfaEnabled,
+        status: 'Active',
+      })
+      .returning();
+
+    await db.insert(auditLogs).values({
+      actorEmail: req.dbUser?.email || 'admin@allienticlab.in',
+      actorRole: 'Super Administrator',
+      action: 'SUPERADMIN_USER_CREATED',
+      resourceType: 'user',
+      resourceId: email,
+      severity: 'INFO',
+      detailsJson: JSON.stringify({ email, role, mfaEnabled }),
+    });
+
+    res.status(201).json({
+      user: {
+        id: inserted.id,
+        uid: inserted.uid,
+        email: inserted.email,
+        name: inserted.name,
+        role: inserted.role,
+        mfaEnabled: inserted.mfaEnabled,
+        status: inserted.status,
+        createdAt: inserted.createdAt,
+      },
+    });
+  } catch (error: any) {
+    res.status(400).json({ error: error.message || 'Failed to create user' });
+  }
+});
+
+app.patch('/api/v1/superadmin/users/:id', requireAdminAuth, async (req: AuthRequest, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: 'Invalid user ID' });
+    const existingRows = await db.select().from(users).where(eq(users.id, id));
+    if (!existingRows[0]) return res.status(404).json({ error: 'User not found' });
+
+    const updates: Record<string, any> = {};
+    if (req.body?.name !== undefined) updates.name = String(req.body.name).trim();
+    if (req.body?.role !== undefined) {
+      const role = String(req.body.role).trim();
+      updates.role = role;
+      updates.permissions = JSON.stringify(ROLE_PERMISSIONS_MAP[role] || ['orders:read']);
+    }
+    if (req.body?.status !== undefined) {
+      const status = String(req.body.status).trim();
+      if (!['Active', 'Suspended', 'Invited'].includes(status)) {
+        return res.status(400).json({ error: 'Invalid user status' });
+      }
+      updates.status = status;
+    }
+    if (req.body?.mfaEnabled !== undefined) {
+      updates.mfaEnabled = Boolean(req.body.mfaEnabled);
+    }
+
+    const [updated] = await db.update(users).set(updates).where(eq(users.id, id)).returning();
+
+    await db.insert(auditLogs).values({
+      actorEmail: req.dbUser?.email || 'admin@allienticlab.in',
+      actorRole: 'Super Administrator',
+      action: 'SUPERADMIN_USER_UPDATED',
+      resourceType: 'user',
+      resourceId: updated.email,
+      severity: 'INFO',
+      detailsJson: JSON.stringify(updates),
+    });
+
+    res.json({
+      user: {
+        id: updated.id,
+        uid: updated.uid,
+        email: updated.email,
+        name: updated.name,
+        role: updated.role,
+        mfaEnabled: updated.mfaEnabled,
+        status: updated.status,
+        lastLoginAt: updated.lastLoginAt,
+        createdAt: updated.createdAt,
+      },
+    });
+  } catch (error: any) {
+    res.status(400).json({ error: error.message || 'Failed to update user' });
+  }
+});
+
+app.delete('/api/v1/superadmin/users/:id', requireAdminAuth, async (req: AuthRequest, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: 'Invalid user ID' });
+    const existingRows = await db.select().from(users).where(eq(users.id, id));
+    if (!existingRows[0]) return res.status(404).json({ error: 'User not found' });
+    if (existingRows[0].email === req.dbUser?.email) {
+      return res.status(400).json({ error: 'You cannot delete your own active Superadmin account.' });
+    }
+    await db.delete(users).where(eq(users.id, id));
+
+    await db.insert(auditLogs).values({
+      actorEmail: req.dbUser?.email || 'admin@allienticlab.in',
+      actorRole: 'Super Administrator',
+      action: 'SUPERADMIN_USER_DELETED',
+      resourceType: 'user',
+      resourceId: existingRows[0].email,
+      severity: 'WARNING',
+    });
+
+    res.json({ deleted: true });
+  } catch (error: any) {
+    res.status(400).json({ error: error.message || 'Failed to delete user' });
+  }
+});
+
+// ============================================================================
+// 11B. Customer Self-Serve Account Portal (/account) — Email OTP Protected
+// ============================================================================
+function requireCustomerAuth(req: express.Request, res: express.Response, next: express.NextFunction) {
+  const email = resolveCustomerSession(req.headers.authorization);
+  if (!email) {
+    return res.status(401).json({ error: 'Please verify your email to access your account.' });
+  }
+  (req as any).customerEmail = email;
+  next();
+}
+
+app.post('/api/v1/account/auth/send-otp', async (req, res) => {
+  try {
+    const result = await sendCustomerPortalOtp(req.body?.email);
+    if (!result.ok) {
+      return res.status(result.notConfigured ? 503 : 502).json({ error: result.error });
+    }
+    res.json(result);
+  } catch (error: any) {
+    res.status(400).json({ error: error.message || 'Could not send verification code' });
+  }
+});
+
+app.post('/api/v1/account/auth/verify-otp', async (req, res) => {
+  try {
+    const result = await verifyCustomerPortalOtp(req.body?.email, req.body?.otp);
+    res.json(result);
+  } catch (error: any) {
+    res.status(401).json({ error: error.message || 'Invalid verification code' });
+  }
+});
+
+app.post('/api/v1/account/auth/logout', (req, res) => {
+  revokeCustomerSession(req.headers.authorization);
+  res.json({ ok: true });
+});
+
+app.get('/api/v1/account/overview', requireCustomerAuth, async (req, res) => {
+  try {
+    const email = (req as any).customerEmail as string;
+    const overview = await getCustomerAccountOverview(email);
+    const taxCfg = await getMerchantTaxConfig();
+    res.json({
+      ...overview,
+      merchantTaxConfig: taxCfg,
+    });
+  } catch (error: any) {
+    res.status(500).json({ error: error.message || 'Failed to load account overview' });
+  }
+});
+
+app.post('/api/v1/account/subscriptions/:id/action', requireCustomerAuth, async (req, res) => {
+  try {
+    const email = (req as any).customerEmail as string;
+    const subscriptionId = Number(req.params.id);
+    if (!Number.isInteger(subscriptionId) || subscriptionId <= 0) {
+      return res.status(400).json({ error: 'Invalid subscription ID' });
+    }
+    const action = String(req.body?.action || '').toUpperCase();
+    if (!['UPGRADE', 'PAUSE', 'RESUME', 'CANCEL'].includes(action)) {
+      return res.status(400).json({ error: 'Unsupported subscription action' });
+    }
+    const result = await handleCustomerSubscriptionAction({
+      email,
+      subscriptionId,
+      action: action as 'UPGRADE' | 'PAUSE' | 'RESUME' | 'CANCEL',
+      targetPlanId: req.body?.targetPlanId ? Number(req.body.targetPlanId) : undefined,
+      billingCycle: req.body?.billingCycle === 'YEARLY' ? 'YEARLY' : 'MONTHLY',
+      reason: req.body?.reason,
+    });
+    res.json(result);
+  } catch (error: any) {
+    res.status(400).json({ error: error.message || 'Could not update subscription' });
+  }
+});
+
+// Public Enterprise Quote Submission & Live Platform Uptime Status
+app.post('/api/v1/saas/enterprise-quote', async (req, res) => {
+  try {
+    const result = await createEnterpriseQuoteRequest({
+      name: req.body?.name,
+      email: req.body?.email,
+      phone: req.body?.phone,
+      companyName: req.body?.companyName,
+      expectedSeats: req.body?.expectedSeats,
+      monthlyVolume: req.body?.monthlyVolume,
+      requirements: req.body?.requirements,
+    });
+    res.status(201).json(result);
+  } catch (error: any) {
+    res.status(400).json({ error: error.message || 'Could not submit quote request' });
+  }
+});
+
+app.get('/api/v1/public/status', async (_req, res) => {
+  try {
+    const status = await getPublicPlatformStatus();
+    res.json(status);
+  } catch (error: any) {
+    res.status(500).json({ status: 'degraded', error: error.message });
+  }
+});
+
+// Superadmin SaaS Operations: Reminders, CSV Exports & Enterprise Quote Management
+app.post(
+  '/api/v1/superadmin/saas/subscriptions/:id/send-reminder',
+  requireAdminAuth,
+  async (req: AuthRequest, res) => {
+    try {
+      const id = Number(req.params.id);
+      if (!Number.isInteger(id) || id <= 0) {
+        return res.status(400).json({ error: 'Invalid subscription ID' });
+      }
+      const result = await sendSubscriptionReminderEmail(
+        id,
+        req.dbUser?.email || 'admin@allienticlab.in'
+      );
+      res.json(result);
+    } catch (error: any) {
+      res.status(400).json({ error: error.message || 'Failed to send reminder' });
+    }
+  }
+);
+
+app.post(
+  '/api/v1/superadmin/saas/send-bulk-reminders',
+  requireAdminAuth,
+  async (req: AuthRequest, res) => {
+    try {
+      const result = await sendBulkSubscriptionReminders(
+        req.dbUser?.email || 'admin@allienticlab.in'
+      );
+      res.json(result);
+    } catch (error: any) {
+      res.status(500).json({ error: error.message || 'Failed to send reminders' });
+    }
+  }
+);
+
+app.get(
+  '/api/v1/superadmin/saas/export/subscriptions.csv',
+  requireAdminAuth,
+  async (_req: AuthRequest, res) => {
+    try {
+      const csv = await exportSubscriptionsCsv();
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.setHeader(
+        'Content-Disposition',
+        `attachment; filename="allientic-subscriptions-${new Date().toISOString().slice(0, 10)}.csv"`
+      );
+      res.send(csv);
+    } catch (error: any) {
+      res.status(500).json({ error: error.message || 'Failed to export subscriptions' });
+    }
+  }
+);
+
+app.get(
+  '/api/v1/superadmin/saas/export/gst-ledger.csv',
+  requireAdminAuth,
+  async (_req: AuthRequest, res) => {
+    try {
+      const taxCfg = await getMerchantTaxConfig();
+      const csv = await exportGstLedgerCsv(String(taxCfg.merchantGstin || ''));
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.setHeader(
+        'Content-Disposition',
+        `attachment; filename="allientic-gst-ledger-${new Date().toISOString().slice(0, 10)}.csv"`
+      );
+      res.send(csv);
+    } catch (error: any) {
+      res.status(500).json({ error: error.message || 'Failed to export GST ledger' });
+    }
+  }
+);
+
+app.get('/api/v1/superadmin/saas/quotes', requireAdminAuth, async (_req: AuthRequest, res) => {
+  try {
+    const quotes = await listEnterpriseQuoteRequests();
+    res.json({ quotes });
+  } catch (error: any) {
+    res.status(500).json({ error: error.message || 'Failed to load quote requests' });
+  }
+});
+
+app.patch(
+  '/api/v1/superadmin/saas/quotes/:id',
+  requireAdminAuth,
+  async (req: AuthRequest, res) => {
+    try {
+      const result = await updateEnterpriseQuoteRequest(
+        String(req.params.id),
+        { status: req.body?.status, notes: req.body?.notes },
+        req.dbUser?.email || 'admin@allienticlab.in'
+      );
+      res.json(result);
+    } catch (error: any) {
+      res.status(400).json({ error: error.message || 'Failed to update quote' });
+    }
+  }
+);
+
+// === MERCHANT BYO API KEYS, INTEGRATION API & WHITE-LABEL CUSTOM DOMAINS ===
+
+app.get('/api/v1/account/merchant/state', requireCustomerAuth, async (req, res) => {
+  try {
+    const email = (req as any).customerEmail as string;
+    const state = await getMerchantDashboardState(email);
+    res.json(state);
+  } catch (error: any) {
+    res.status(500).json({ error: error.message || 'Failed to load merchant workspace' });
+  }
+});
+
+app.put('/api/v1/account/merchant/gateways/:code', requireCustomerAuth, async (req, res) => {
+  try {
+    const email = (req as any).customerEmail as string;
+    const gateway = await saveMerchantGatewayConfig(email, String(req.params.code), req.body || {});
+    res.json({ gateway, message: `${gateway.gatewayCode === 'PAYU' ? 'PayU India' : 'Zoho Payments'} credentials saved securely.` });
+  } catch (error: any) {
+    res.status(400).json({ error: error.message || 'Failed to save gateway credentials' });
+  }
+});
+
+app.post('/api/v1/account/merchant/api-key/rotate', requireCustomerAuth, async (req, res) => {
+  try {
+    const email = (req as any).customerEmail as string;
+    const result = await rotateMerchantApiKey(email);
+    res.json({ ...result, message: 'New API key generated. Copy it now — it will not be shown again.' });
+  } catch (error: any) {
+    res.status(500).json({ error: error.message || 'Failed to generate API key' });
+  }
+});
+
+app.put('/api/v1/account/merchant/branding', requireCustomerAuth, async (req, res) => {
+  try {
+    const email = (req as any).customerEmail as string;
+    const workspace = await updateMerchantBrandingAndWebhook(email, req.body || {});
+    res.json({ workspace, message: 'Branding & webhook settings updated.' });
+  } catch (error: any) {
+    res.status(400).json({ error: error.message || 'Failed to update branding settings' });
+  }
+});
+
+app.put('/api/v1/account/merchant/domain', requireCustomerAuth, async (req, res) => {
+  try {
+    const email = (req as any).customerEmail as string;
+    const workspace = await saveMerchantCustomDomain(email, String(req.body?.customDomain || ''));
+    res.json({
+      workspace,
+      message: workspace.customDomain
+        ? 'Custom domain saved. Add the DNS TXT record and click Verify DNS.'
+        : 'Custom domain cleared.',
+    });
+  } catch (error: any) {
+    res.status(400).json({ error: error.message || 'Failed to save custom domain' });
+  }
+});
+
+app.post('/api/v1/account/merchant/domain/verify', requireCustomerAuth, async (req, res) => {
+  try {
+    const email = (req as any).customerEmail as string;
+    const result = await verifyMerchantCustomDomainDns(email);
+    res.json(result);
+  } catch (error: any) {
+    res.status(400).json({ error: error.message || 'Failed to verify custom domain DNS' });
+  }
+});
+
+app.post('/api/v1/account/merchant/sessions', requireCustomerAuth, async (req, res) => {
+  try {
+    const email = (req as any).customerEmail as string;
+    const ws = await getOrCreateMerchantWorkspace(email);
+    const created = await createMerchantHostedSession(ws, req.body || {});
+    res.status(201).json(created);
+  } catch (error: any) {
+    res.status(400).json({ error: error.message || 'Failed to create checkout session' });
+  }
+});
+
+// External platform integration endpoint (authenticated with merchant's own ak_live_ API key)
+app.post('/api/v1/merchant/checkout/sessions', async (req, res) => {
+  try {
+    const ws = await resolveWorkspaceByApiKey(req.headers.authorization);
+    if (!ws) {
+      return res.status(401).json({ error: 'Invalid or missing merchant API key (Authorization: Bearer ak_live_...).' });
+    }
+    const created = await createMerchantHostedSession(ws, req.body || {});
+    res.status(201).json(created);
+  } catch (error: any) {
+    res.status(400).json({ error: error.message || 'Failed to create checkout session' });
+  }
+});
+
+// Public white-label hosted checkout page API
+app.get('/api/v1/merchant-pay/:token', async (req, res) => {
+  try {
+    const data = await getPublicMerchantCheckoutSession(String(req.params.token));
+    if (!data) return res.status(404).json({ error: 'Checkout session not found or expired.' });
+    res.json(data);
+  } catch (error: any) {
+    res.status(500).json({ error: error.message || 'Failed to load checkout session' });
+  }
+});
+
+app.post('/api/v1/merchant-pay/:token/complete', async (req, res) => {
+  try {
+    const result = await completeMerchantHostedCheckout(
+      String(req.params.token),
+      req.body?.gatewayCode
+    );
+    if (!result.alreadyCompleted && result.session) {
+      await dispatchSignedMerchantWebhook(result.session.workspaceId, 'payment.succeeded', {
+        event: 'payment.succeeded',
+        sessionToken: result.session.sessionToken,
+        orderReference: result.session.orderReference,
+        amountMinor: result.session.amountMinor,
+        currency: result.session.currency,
+        gatewayCode: result.session.gatewayCode,
+        paymentRef: result.session.externalPaymentRef,
+        customerName: result.session.customerName,
+        customerEmail: result.session.customerEmail,
+        paidAt: new Date().toISOString(),
+      }).catch(() => {});
+    }
+    res.json(result);
+  } catch (error: any) {
+    res.status(400).json({ error: error.message || 'Could not complete checkout session' });
+  }
+});
+
+// Merchant Reusable Payment Pages CRUD (authenticated customer/merchant)
+app.get('/api/v1/account/merchant/pages', requireCustomerAuth, async (req, res) => {
+  try {
+    const email = (req as any).customerEmail;
+    const pages = await listMerchantPaymentPages(email);
+    res.json({ pages });
+  } catch (error: any) {
+    res.status(500).json({ error: error.message || 'Failed to load payment pages' });
+  }
+});
+
+app.post('/api/v1/account/merchant/pages', requireCustomerAuth, async (req, res) => {
+  try {
+    const email = (req as any).customerEmail;
+    const page = await createMerchantPaymentPage(email, req.body || {});
+    res.status(201).json({ page });
+  } catch (error: any) {
+    res.status(400).json({ error: error.message || 'Failed to create payment page' });
+  }
+});
+
+app.patch('/api/v1/account/merchant/pages/:id', requireCustomerAuth, async (req, res) => {
+  try {
+    const email = (req as any).customerEmail;
+    const page = await updateMerchantPaymentPage(email, Number(req.params.id), req.body || {});
+    res.json({ page });
+  } catch (error: any) {
+    res.status(400).json({ error: error.message || 'Failed to update payment page' });
+  }
+});
+
+app.delete('/api/v1/account/merchant/pages/:id', requireCustomerAuth, async (req, res) => {
+  try {
+    const email = (req as any).customerEmail;
+    const result = await deleteMerchantPaymentPage(email, Number(req.params.id));
+    res.json(result);
+  } catch (error: any) {
+    res.status(400).json({ error: error.message || 'Failed to delete payment page' });
+  }
+});
+
+// Public Reusable Payment Page Checkout API (/p/:slug)
+app.get('/api/v1/merchant-page/:slug', async (req, res) => {
+  try {
+    const data = await getPublicMerchantPage(String(req.params.slug));
+    if (!data) return res.status(404).json({ error: 'Payment page not found or inactive.' });
+    res.json(data);
+  } catch (error: any) {
+    res.status(500).json({ error: error.message || 'Failed to load payment page' });
+  }
+});
+
+app.post('/api/v1/merchant-page/:slug/pay', async (req, res) => {
+  try {
+    const result = await createCheckoutFromPublicPage(String(req.params.slug), req.body || {});
+    res.status(201).json(result);
+  } catch (error: any) {
+    res.status(400).json({ error: error.message || 'Could not process payment' });
+  }
+});
+
+// Merchant Workspace Team Roles CRUD
+app.get('/api/v1/account/merchant/team', requireCustomerAuth, async (req, res) => {
+  try {
+    const email = (req as any).customerEmail;
+    const data = await listMerchantTeamMembers(email);
+    res.json(data);
+  } catch (error: any) {
+    res.status(500).json({ error: error.message || 'Failed to load team members' });
+  }
+});
+
+app.post('/api/v1/account/merchant/team', requireCustomerAuth, async (req, res) => {
+  try {
+    const email = (req as any).customerEmail;
+    const member = await inviteMerchantTeamMember(email, req.body || {});
+    res.status(201).json({ member });
+  } catch (error: any) {
+    res.status(400).json({ error: error.message || 'Failed to add team member' });
+  }
+});
+
+app.patch('/api/v1/account/merchant/team/:id', requireCustomerAuth, async (req, res) => {
+  try {
+    const email = (req as any).customerEmail;
+    const member = await updateMerchantTeamMember(email, Number(req.params.id), req.body || {});
+    res.json({ member });
+  } catch (error: any) {
+    res.status(400).json({ error: error.message || 'Failed to update team member' });
+  }
+});
+
+app.delete('/api/v1/account/merchant/team/:id', requireCustomerAuth, async (req, res) => {
+  try {
+    const email = (req as any).customerEmail;
+    const result = await removeMerchantTeamMember(email, Number(req.params.id));
+    res.json(result);
+  } catch (error: any) {
+    res.status(400).json({ error: error.message || 'Failed to remove team member' });
+  }
+});
+
+// Merchant Signed Webhook Delivery Logs & Test Ping
+app.get('/api/v1/account/merchant/webhooks', requireCustomerAuth, async (req, res) => {
+  try {
+    const email = (req as any).customerEmail;
+    const data = await listMerchantWebhookLogs(email);
+    res.json(data);
+  } catch (error: any) {
+    res.status(500).json({ error: error.message || 'Failed to load webhook logs' });
+  }
+});
+
+app.post('/api/v1/account/merchant/webhooks/test', requireCustomerAuth, async (req, res) => {
+  try {
+    const email = (req as any).customerEmail;
+    const log = await sendTestMerchantWebhook(email);
+    res.json({ log });
+  } catch (error: any) {
+    res.status(400).json({ error: error.message || 'Failed to send test webhook' });
+  }
+});
+
+// Superadmin: Merchant Workspaces & White-Label Custom Domain Oversight
+app.get('/api/v1/superadmin/saas/merchants', requireAdminAuth, async (_req: AuthRequest, res) => {
+  try {
+    const merchants = await listMerchantWorkspacesForAdmin();
+    res.json({ merchants });
+  } catch (error: any) {
+    res.status(500).json({ error: error.message || 'Failed to load merchant workspaces' });
+  }
+});
+
+app.patch('/api/v1/superadmin/saas/merchants/:id', requireAdminAuth, async (req: AuthRequest, res) => {
+  try {
+    const workspace = await adminUpdateMerchantWorkspace(
+      Number(req.params.id),
+      req.body || {},
+      req.dbUser?.email || 'admin@allienticlab.in'
+    );
+    res.json({ workspace });
+  } catch (error: any) {
+    res.status(400).json({ error: error.message || 'Failed to update merchant workspace' });
+  }
+});
+
 // 12. System Settings Update
-app.put('/api/v1/settings', optionalAuth, async (req: AuthRequest, res) => {
+app.put('/api/v1/settings', requireAdminAuth, async (req: AuthRequest, res) => {
   try {
     const updatedValue = JSON.stringify(req.body);
     const updated = await db
@@ -4959,9 +6074,9 @@ app.get('/api/v1/openapi.json', (_req, res) => {
       title: 'Allientic Checkout Merchant & Admin API',
       version: '1.0.0',
       description:
-        'Production-grade self-hosted payment checkout and order management API for Allientic Lab Technologies (https://checkout.xperiserv.in/api/v1).',
+        'Production-grade SaaS pricing, multi-gateway checkout, and order management API owned by Allientic Global Internet Services.',
     },
-    servers: [{ url: 'https://checkout.xperiserv.in/api/v1', description: 'Primary Production Server' }],
+    servers: [{ url: 'https://allienticlab.in/api/v1', description: 'Primary Production Server' }],
     paths: {
       '/orders': {
         get: { summary: 'List all orders with filtering and status breakdown' },
@@ -5008,9 +6123,25 @@ async function startServer() {
     const indexHtmlPath = path.join(distPath, 'index.html');
     app.use(express.static(distPath));
 
-    // Explicit client-side routes for Private Purchase Links (/pay/:token), Admin Portal (/admin), Checkout, and Order Tracking
+    // Explicit client-side routes for every user & Superadmin feature URL
     app.get(
-      ['/pay/:token', '/admin', '/checkout/:token', '/track-order'],
+      [
+        '/',
+        '/pricing',
+        '/products',
+        '/checkout',
+        '/checkout/:token',
+        '/private-link',
+        '/pay/:token',
+        '/p/:slug',
+        '/merchant-pay/:token',
+        '/track-order',
+        '/account',
+        '/policies',
+        '/policies/:slug',
+        '/admin',
+        '/admin/:section',
+      ],
       (_req, res) => {
         res.sendFile(indexHtmlPath);
       }

@@ -30,7 +30,11 @@ export interface TransactionalEmailInput {
     | 'webhook.failure'
     | 'security.alert'
     | 'email.verification'
-    | 'admin.login_otp';
+    | 'admin.login_otp'
+    | 'account.login_otp'
+    | 'subscription.reminder'
+    | 'subscription.overdue'
+    | 'enterprise.quote';
   recipientEmail: string;
   customerName: string;
   orderNumber: string;
@@ -236,7 +240,7 @@ export class NotificationService {
           fromEmail: (
             parsed.fromEmail ||
             process.env.ZOHO_CPAAS_FROM_EMAIL ||
-            'checkout@xperiserv.in'
+            'support@allienticlab.in'
           ).trim(),
           fromName: (
             parsed.fromName ||
@@ -248,7 +252,7 @@ export class NotificationService {
           smtpPort: Number(parsed.smtpPort || process.env.ZOHO_CPAAS_SMTP_PORT || 587),
           smtpUser: (parsed.smtpUser || process.env.ZOHO_CPAAS_SMTP_USER || 'emailapikey').trim(),
           smtpPassword: (parsed.smtpPassword || process.env.ZOHO_CPAAS_SMTP_PASSWORD || '').trim(),
-          testRecipient: (parsed.testRecipient || 'admin@xperiserv.in').trim(),
+          testRecipient: (parsed.testRecipient || 'admin@allienticlab.in').trim(),
         };
       }
     } catch {
@@ -258,14 +262,14 @@ export class NotificationService {
     return {
       zohoRegion: defaultRegion,
       sendMailToken: cleanEnczApiKey(process.env.ZOHO_CPAAS_SEND_MAIL_TOKEN || ''),
-      fromEmail: (process.env.ZOHO_CPAAS_FROM_EMAIL || 'checkout@xperiserv.in').trim(),
+      fromEmail: (process.env.ZOHO_CPAAS_FROM_EMAIL || 'support@allienticlab.in').trim(),
       fromName: (process.env.ZOHO_CPAAS_FROM_NAME || 'Allientic Checkout').trim(),
       replyToEmail: (process.env.ZOHO_CPAAS_REPLY_TO || '').trim(),
       smtpHost: (process.env.ZOHO_CPAAS_SMTP_HOST || defaultEndpoints.smtpHost).trim(),
       smtpPort: Number(process.env.ZOHO_CPAAS_SMTP_PORT || 587),
       smtpUser: (process.env.ZOHO_CPAAS_SMTP_USER || 'emailapikey').trim(),
       smtpPassword: (process.env.ZOHO_CPAAS_SMTP_PASSWORD || '').trim(),
-      testRecipient: 'admin@xperiserv.in',
+      testRecipient: 'admin@allienticlab.in',
     };
   }
 
@@ -681,6 +685,30 @@ export class NotificationService {
         color: '#10b981',
         template: 'admin_login_otp_v1',
       },
+      'account.login_otp': {
+        subject: `Your Account Portal Sign-In Code`,
+        badge: 'Customer Portal Verification',
+        color: '#10b981',
+        template: 'account_login_otp_v1',
+      },
+      'subscription.reminder': {
+        subject: `[Allientic Global] Subscription Renewal Reminder — ${input.orderNumber}`,
+        badge: 'Renewal Reminder',
+        color: '#0ea5e9',
+        template: 'subscription_reminder_v1',
+      },
+      'subscription.overdue': {
+        subject: `[Allientic Global] Payment Overdue Notice — ${input.orderNumber}`,
+        badge: 'Payment Overdue',
+        color: '#f59e0b',
+        template: 'subscription_overdue_v1',
+      },
+      'enterprise.quote': {
+        subject: `[Allientic Global] New Enterprise Quote Request — ${input.orderNumber}`,
+        badge: 'Enterprise Inquiry',
+        color: '#10b981',
+        template: 'enterprise_quote_v1',
+      },
     };
 
     const meta = titleMap[input.eventType];
@@ -707,7 +735,7 @@ export class NotificationService {
 </head>
 <body>
   <div class="card">
-    <div class="brand">Allientic Lab Technologies · Checkout</div>
+    <div class="brand">Allientic Global Internet Services</div>
     <div class="status">${meta.badge}</div>
     <p style="font-size: 14px; color: #cbd5e1; margin: 0 0 12px;">Hello ${safeName},</p>
     <div class="amount">${safeAmount}</div>
@@ -716,8 +744,8 @@ export class NotificationService {
     ${safeGateway ? `<div class="row"><span>Payment Gateway</span><strong style="color:#f8fafc;">${safeGateway}</strong></div>` : ''}
     ${safeExtraNote ? `<p style="font-size: 13px; color: #94a3b8; margin-top: 16px;">${safeExtraNote}</p>` : ''}
     <div class="footer">
-      Allientic Lab Technologies · Official Transactional Notification<br/>
-      https://checkout.xperiserv.in · Automated Receipt &amp; Order Confirmation
+      Allientic Global Internet Services · Official Transactional Notification<br/>
+      All rights reserved · Issued under our unified GSTIN
     </div>
   </div>
 </body>
@@ -735,13 +763,14 @@ export class NotificationService {
     customerName?: string;
     otp: string;
     expiresInMinutes?: number;
-    purpose?: 'checkout' | 'admin_login';
+    purpose?: 'checkout' | 'admin_login' | 'account_login';
   }): Promise<{ dispatched: boolean; notConfigured?: boolean; error?: string }> {
     const expiresMin = input.expiresInMinutes ?? 10;
     const isAdminLogin = input.purpose === 'admin_login';
+    const isAccountLogin = input.purpose === 'account_login';
     const config = await this.getSavedZohoCpaasConfig();
     const ep = getZohoCpaasEndpoints(config.zohoRegion);
-    const brandName = (config.fromName || 'Allientic Checkout').trim();
+    const brandName = (config.fromName || 'Allientic Global Internet Services').trim();
     const safeBrand = escapeHtml(brandName);
     const safeName = escapeHtml(
       input.customerName?.trim() || (isAdminLogin ? 'Administrator' : 'Customer')
@@ -750,18 +779,28 @@ export class NotificationService {
 
     const badgeLabel = isAdminLogin
       ? 'Admin Portal Sign-In Verification'
+      : isAccountLogin
+      ? 'Customer Account Portal Sign-In'
       : 'Checkout Email Verification';
     const introCopy = isAdminLogin
       ? 'Use the 6-digit verification code below to complete your Admin Portal sign-in:'
+      : isAccountLogin
+      ? 'Use the 6-digit verification code below to sign in to your Allientic Global Internet Services subscription portal:'
       : 'Use the 6-digit verification code below to confirm your email address and continue with your secure checkout:';
     const footerSubtitle = isAdminLogin
       ? 'Admin Portal Security Verification'
+      : isAccountLogin
+      ? 'Customer Subscription Portal'
       : 'Secure Checkout Verification';
     const logEventType: TransactionalEmailInput['eventType'] = isAdminLogin
       ? 'admin.login_otp'
+      : isAccountLogin
+      ? 'account.login_otp'
       : 'email.verification';
     const logTemplateName = isAdminLogin
       ? 'admin_login_otp_v1'
+      : isAccountLogin
+      ? 'account_login_otp_v1'
       : 'email_verification_otp_v1';
 
     const buildOtpHtml = (displayCode: string) => `<!DOCTYPE html>
@@ -802,6 +841,8 @@ export class NotificationService {
 
     const subject = isAdminLogin
       ? `Your Admin Sign-In Verification Code — ${brandName}`
+      : isAccountLogin
+      ? `Your Account Portal Sign-In Code — ${brandName}`
       : `Your Checkout Verification Code — ${brandName}`;
     const liveHtml = buildOtpHtml(safeOtp);
     const maskedPreviewHtml = buildOtpHtml('••••••');

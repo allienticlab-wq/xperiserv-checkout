@@ -1,0 +1,1580 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  Layers,
+  Users,
+  CreditCard,
+  Wrench,
+  Plus,
+  Search,
+  RefreshCw,
+  CheckCircle2,
+  PauseCircle,
+  XCircle,
+  Clock,
+  ExternalLink,
+  Trash2,
+  Pencil,
+  ShieldCheck,
+  X,
+  CalendarPlus,
+  Download,
+  Mail,
+  MessageSquare,
+} from 'lucide-react';
+import { adminFetch } from '../lib/adminAuthClient.ts';
+import { KpiGrowthBadge, computePeriodGrowth } from './KpiGrowthBadge.tsx';
+
+type SaasAdminTab = 'plans' | 'subscriptions' | 'services' | 'users' | 'quotes';
+
+interface SuperadminSaasPanelProps {
+  initialTab?: SaasAdminTab;
+  showToast: (msg: string) => void;
+  onRefreshParent?: () => Promise<void> | void;
+}
+
+const formatINR = (paise: number) =>
+  new Intl.NumberFormat('en-IN', {
+    style: 'currency',
+    currency: 'INR',
+    maximumFractionDigits: 2,
+  }).format((paise || 0) / 100);
+
+const ROLES = [
+  'Super Administrator',
+  'Administrator',
+  'Finance Manager',
+  'Operations Manager',
+  'Support Agent',
+  'Read-only Analyst',
+];
+
+const SERVICE_CATEGORIES = [
+  'Cloud Setup',
+  'API Access',
+  'Onboarding',
+  'Managed Ops',
+  'Support SLA',
+  'Custom Dev',
+];
+
+const SERVICE_STATUSES = ['Queued', 'Provisioning', 'Active', 'Paused', 'Completed'];
+
+export const SuperadminSaasPanel: React.FC<SuperadminSaasPanelProps> = ({
+  initialTab = 'subscriptions',
+  showToast,
+  onRefreshParent,
+}) => {
+  const [tab, setTab] = useState<SaasAdminTab>(initialTab);
+  const [loading, setLoading] = useState(true);
+  const [data, setData] = useState<any>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [search, setSearch] = useState('');
+  const [subStatusFilter, setSubStatusFilter] = useState('ALL');
+  const [svcStatusFilter, setSvcStatusFilter] = useState('ALL');
+  const [roleFilter, setRoleFilter] = useState('ALL');
+  const [busyId, setBusyId] = useState<string | null>(null);
+
+  // Modals
+  const [planModalOpen, setPlanModalOpen] = useState(false);
+  const [editingPlan, setEditingPlan] = useState<any>(null);
+  const [planForm, setPlanForm] = useState({
+    name: '',
+    tagline: '',
+    description: '',
+    monthlyPriceRupees: '4999',
+    yearlyPriceRupees: '49990',
+    monthlyPriceUsd: '59',
+    yearlyPriceUsd: '590',
+    allowCustomDomain: false,
+    seatLimit: '10',
+    usageQuotaLabel: '5,000 orders / mo',
+    taxRatePercent: '18',
+    badgeLabel: '',
+    isFeatured: false,
+    active: true,
+    featuresText: '',
+    servicesText: '',
+  });
+
+  const [serviceModalOpen, setServiceModalOpen] = useState(false);
+  const [serviceForm, setServiceForm] = useState({
+    customerName: '',
+    customerEmail: '',
+    companyName: '',
+    subscriptionId: '',
+    serviceName: '',
+    category: 'Cloud Setup',
+    status: 'Provisioning',
+    slaTier: 'Priority',
+    assignedTo: 'Operations Team',
+    accessEndpoint: '',
+    notes: '',
+  });
+
+  const [userModalOpen, setUserModalOpen] = useState(false);
+  const [userForm, setUserForm] = useState({
+    name: '',
+    email: '',
+    role: 'Operations Manager',
+    mfaEnabled: true,
+  });
+
+  useEffect(() => {
+    setTab(initialTab);
+  }, [initialTab]);
+
+  const [quotesList, setQuotesList] = useState<any[]>([]);
+  const [exportingCsv, setExportingCsv] = useState<string | null>(null);
+  const [sendingReminders, setSendingReminders] = useState(false);
+
+  const loadOverview = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const [res, qRes] = await Promise.all([
+        adminFetch('/api/v1/superadmin/saas/overview'),
+        adminFetch('/api/v1/superadmin/saas/quotes'),
+      ]);
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || 'Failed to load SaaS console data');
+      setData(json);
+      if (qRes.ok) {
+        const qJson = await qRes.json();
+        setQuotesList(Array.isArray(qJson.quotes) ? qJson.quotes : []);
+      }
+    } catch (err: any) {
+      setError(err.message || 'Unable to fetch SaaS overview');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  const handleDownloadCsv = async (endpoint: string, filename: string, key: string) => {
+    setExportingCsv(key);
+    try {
+      const res = await adminFetch(endpoint);
+      if (!res.ok) {
+        const j = await res.json().catch(() => ({}));
+        throw new Error(j.error || 'Export failed');
+      }
+      const csvText = await res.text();
+      const blob = new Blob([csvText], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      showToast(`Exported ${filename}`);
+    } catch (err: any) {
+      showToast(err.message || 'Failed to export CSV');
+    } finally {
+      setExportingCsv(null);
+    }
+  };
+
+  const handleSendSubReminder = async (sub: any) => {
+    setBusyId(`remind-${sub.id}`);
+    try {
+      const res = await adminFetch(`/api/v1/superadmin/saas/subscriptions/${sub.id}/send-reminder`, {
+        method: 'POST',
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || 'Failed to send reminder');
+      showToast(`${json.type === 'overdue' ? 'Overdue alert' : 'Renewal reminder'} queued for ${json.recipient}`);
+    } catch (err: any) {
+      showToast(err.message || 'Could not send reminder');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleBulkReminders = async () => {
+    setSendingReminders(true);
+    try {
+      const res = await adminFetch('/api/v1/superadmin/saas/send-bulk-reminders', {
+        method: 'POST',
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || 'Bulk reminder failed');
+      showToast(`Processed ${json.count} renewal / overdue reminder email(s).`);
+    } catch (err: any) {
+      showToast(err.message || 'Could not send due reminders');
+    } finally {
+      setSendingReminders(false);
+    }
+  };
+
+  const handleUpdateQuoteStatus = async (quoteId: string, status: string) => {
+    setBusyId(`quote-${quoteId}`);
+    try {
+      const res = await adminFetch(`/api/v1/superadmin/saas/quotes/${quoteId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || 'Could not update quote');
+      setQuotesList((prev) => prev.map((q) => (q.id === quoteId ? json.quote : q)));
+      showToast(`Quote marked as ${status}`);
+    } catch (err: any) {
+      showToast(err.message || 'Failed to update quote');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  useEffect(() => {
+    loadOverview();
+  }, [loadOverview]);
+
+  const openCreatePlan = () => {
+    setEditingPlan(null);
+    setPlanForm({
+      name: '',
+      tagline: '',
+      description: '',
+      monthlyPriceRupees: '4999',
+      yearlyPriceRupees: '49990',
+      monthlyPriceUsd: '59',
+      yearlyPriceUsd: '590',
+      allowCustomDomain: false,
+      seatLimit: '10',
+      usageQuotaLabel: '5,000 orders / mo',
+      taxRatePercent: '18',
+      badgeLabel: '',
+      isFeatured: false,
+      active: true,
+      featuresText: 'Multi-gateway checkout\nGST invoicing\nEmail OTP verification',
+      servicesText: 'Workspace Provisioning\nOnboarding Support',
+    });
+    setPlanModalOpen(true);
+  };
+
+  const openEditPlan = (plan: any) => {
+    setEditingPlan(plan);
+    setPlanForm({
+      name: plan.name || '',
+      tagline: plan.tagline || '',
+      description: plan.description || '',
+      monthlyPriceRupees: String((plan.monthlyPricePaise || 0) / 100),
+      yearlyPriceRupees: String((plan.yearlyPricePaise || 0) / 100),
+      monthlyPriceUsd: String((plan.monthlyPriceUsdCents || 3900) / 100),
+      yearlyPriceUsd: String((plan.yearlyPriceUsdCents || 39000) / 100),
+      allowCustomDomain: Boolean(plan.allowCustomDomain),
+      seatLimit: String(plan.seatLimit || 5),
+      usageQuotaLabel: plan.usageQuotaLabel || '',
+      taxRatePercent: String(plan.taxRatePercent ?? 18),
+      badgeLabel: plan.badgeLabel || '',
+      isFeatured: Boolean(plan.isFeatured),
+      active: Boolean(plan.active),
+      featuresText: Array.isArray(plan.features) ? plan.features.join('\n') : '',
+      servicesText: Array.isArray(plan.servicesIncluded)
+        ? plan.servicesIncluded.map((s: any) => (typeof s === 'string' ? s : s.name)).join('\n')
+        : '',
+    });
+    setPlanModalOpen(true);
+  };
+
+  const handleSavePlan = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusyId('save-plan');
+    try {
+      const url = editingPlan
+        ? `/api/v1/superadmin/saas/plans/${editingPlan.id}`
+        : '/api/v1/superadmin/saas/plans';
+      const res = await adminFetch(url, {
+        method: editingPlan ? 'PATCH' : 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(planForm),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || 'Failed to save plan');
+      setPlanModalOpen(false);
+      showToast(editingPlan ? `Updated plan "${planForm.name}"` : `Created plan "${planForm.name}"`);
+      await loadOverview();
+    } catch (err: any) {
+      showToast(err.message || 'Could not save plan');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleTogglePlan = async (plan: any) => {
+    setBusyId(`plan-${plan.id}`);
+    try {
+      const res = await adminFetch(`/api/v1/superadmin/saas/plans/${plan.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ active: !plan.active }),
+      });
+      if (!res.ok) throw new Error('Failed to update plan status');
+      showToast(`${plan.name} is now ${!plan.active ? 'published' : 'hidden'}`);
+      await loadOverview();
+    } catch (err: any) {
+      showToast(err.message || 'Failed to update plan');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleDeletePlan = async (plan: any) => {
+    setBusyId(`del-plan-${plan.id}`);
+    try {
+      const res = await adminFetch(`/api/v1/superadmin/saas/plans/${plan.id}`, {
+        method: 'DELETE',
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || 'Failed to delete plan');
+      showToast(
+        json.archived
+          ? `"${plan.name}" archived because active subscriptions exist`
+          : `Deleted plan "${plan.name}"`
+      );
+      await loadOverview();
+    } catch (err: any) {
+      showToast(err.message || 'Could not delete plan');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleUpdateSubscription = async (sub: any, payload: Record<string, any>, label: string) => {
+    setBusyId(`sub-${sub.id}`);
+    try {
+      const res = await adminFetch(`/api/v1/superadmin/saas/subscriptions/${sub.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || 'Failed to update subscription');
+      showToast(`${sub.subscriptionCode}: ${label}`);
+      await loadOverview();
+      if (onRefreshParent) await onRefreshParent();
+    } catch (err: any) {
+      showToast(err.message || 'Could not update subscription');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleCreateService = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusyId('save-svc');
+    try {
+      const res = await adminFetch('/api/v1/superadmin/saas/services', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(serviceForm),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || 'Failed to create service');
+      setServiceModalOpen(false);
+      setServiceForm({
+        customerName: '',
+        customerEmail: '',
+        companyName: '',
+        subscriptionId: '',
+        serviceName: '',
+        category: 'Cloud Setup',
+        status: 'Provisioning',
+        slaTier: 'Priority',
+        assignedTo: 'Operations Team',
+        accessEndpoint: '',
+        notes: '',
+      });
+      showToast(`Provisioned service "${json.service.serviceName}"`);
+      await loadOverview();
+    } catch (err: any) {
+      showToast(err.message || 'Could not create service');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleUpdateService = async (svc: any, payload: Record<string, any>) => {
+    setBusyId(`svc-${svc.id}`);
+    try {
+      const res = await adminFetch(`/api/v1/superadmin/saas/services/${svc.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      if (!res.ok) throw new Error('Failed to update service');
+      showToast(`Updated ${svc.serviceCode}`);
+      await loadOverview();
+    } catch (err: any) {
+      showToast(err.message || 'Could not update service');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleDeleteService = async (svc: any) => {
+    setBusyId(`del-svc-${svc.id}`);
+    try {
+      const res = await adminFetch(`/api/v1/superadmin/saas/services/${svc.id}`, {
+        method: 'DELETE',
+      });
+      if (!res.ok) throw new Error('Failed to delete service');
+      showToast(`Removed ${svc.serviceCode}`);
+      await loadOverview();
+    } catch (err: any) {
+      showToast(err.message || 'Could not delete service');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleCreateUser = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusyId('save-user');
+    try {
+      const res = await adminFetch('/api/v1/superadmin/users', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(userForm),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || 'Failed to add user');
+      setUserModalOpen(false);
+      setUserForm({ name: '', email: '', role: 'Operations Manager', mfaEnabled: true });
+      showToast(`Added user ${json.user.email}`);
+      await loadOverview();
+      if (onRefreshParent) await onRefreshParent();
+    } catch (err: any) {
+      showToast(err.message || 'Could not add user');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleUpdateUser = async (user: any, payload: Record<string, any>, msg: string) => {
+    setBusyId(`usr-${user.id}`);
+    try {
+      const res = await adminFetch(`/api/v1/superadmin/users/${user.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || 'Failed to update user');
+      showToast(msg);
+      await loadOverview();
+      if (onRefreshParent) await onRefreshParent();
+    } catch (err: any) {
+      showToast(err.message || 'Could not update user');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleDeleteUser = async (user: any) => {
+    setBusyId(`del-usr-${user.id}`);
+    try {
+      const res = await adminFetch(`/api/v1/superadmin/users/${user.id}`, {
+        method: 'DELETE',
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || 'Failed to remove user');
+      showToast(`Removed ${user.email}`);
+      await loadOverview();
+      if (onRefreshParent) await onRefreshParent();
+    } catch (err: any) {
+      showToast(err.message || 'Could not remove user');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const kpis = data?.kpis || {};
+  const plans: any[] = data?.plans || [];
+  const subscriptions: any[] = data?.subscriptions || [];
+  const services: any[] = data?.services || [];
+  const usersList: any[] = data?.users || [];
+  const q = search.trim().toLowerCase();
+
+  const filteredSubs = subscriptions.filter((s) => {
+    if (subStatusFilter !== 'ALL' && s.status !== subStatusFilter) return false;
+    if (!q) return true;
+    return [s.subscriptionCode, s.subscriberName, s.subscriberEmail, s.companyName, s.planName, s.orderNumber]
+      .filter(Boolean)
+      .some((v) => String(v).toLowerCase().includes(q));
+  });
+
+  const filteredServices = services.filter((sv) => {
+    if (svcStatusFilter !== 'ALL' && sv.status !== svcStatusFilter) return false;
+    if (!q) return true;
+    return [sv.serviceCode, sv.serviceName, sv.customerName, sv.customerEmail, sv.companyName, sv.assignedTo]
+      .filter(Boolean)
+      .some((v) => String(v).toLowerCase().includes(q));
+  });
+
+  const filteredUsers = usersList.filter((u) => {
+    if (roleFilter !== 'ALL' && u.role !== roleFilter) return false;
+    if (!q) return true;
+    return [u.name, u.email, u.role, u.status]
+      .filter(Boolean)
+      .some((v) => String(v).toLowerCase().includes(q));
+  });
+
+  const statusTone = (status: string) => {
+    if (status === 'Active' || status === 'Completed') {
+      return 'bg-blue-50 text-blue-700 border-blue-200';
+    }
+    if (status === 'Paused' || status === 'Provisioning' || status === 'PastDue') {
+      return 'bg-amber-50 text-amber-800 border-amber-200';
+    }
+    if (status === 'Cancelled' || status === 'Suspended' || status === 'Expired') {
+      return 'bg-rose-50 text-rose-700 border-rose-200';
+    }
+    return 'bg-sky-50 text-sky-700 border-sky-200';
+  };
+
+  return (
+    <div className="space-y-6 animate-fade-up">
+      {/* Header */}
+      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-5">
+        <div>
+          <h1 className="font-display text-2xl font-semibold text-slate-900 tracking-tight">
+            Superadmin SaaS Console
+          </h1>
+          <p className="text-[13px] text-slate-500 mt-1">
+            Manage pricing plans, recurring payment collection, provisioned services, and platform users
+          </p>
+        </div>
+        <div className="flex items-center gap-2.5">
+          <button
+            type="button"
+            onClick={loadOverview}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-medium bg-white border border-slate-200 text-slate-700 hover:bg-slate-50"
+          >
+            <RefreshCw className="w-3.5 h-3.5 text-slate-500" />
+            Refresh
+          </button>
+          <button
+            type="button"
+            disabled={exportingCsv === 'subs'}
+            onClick={() =>
+              handleDownloadCsv(
+                '/api/v1/superadmin/saas/export/subscriptions.csv',
+                `allientic-subscriptions-${new Date().toISOString().slice(0, 10)}.csv`,
+                'subs'
+              )
+            }
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium bg-white border border-slate-200 hover:bg-slate-50 text-slate-700"
+          >
+            <Download className="w-3.5 h-3.5" />
+            {exportingCsv === 'subs' ? 'Exporting...' : 'Subscriptions CSV'}
+          </button>
+          <button
+            type="button"
+            disabled={exportingCsv === 'gst'}
+            onClick={() =>
+              handleDownloadCsv(
+                '/api/v1/superadmin/saas/export/gst-ledger.csv',
+                `allientic-gst-ledger-${new Date().toISOString().slice(0, 10)}.csv`,
+                'gst'
+              )
+            }
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium bg-white border border-slate-200 hover:bg-slate-50 text-slate-700"
+          >
+            <Download className="w-3.5 h-3.5" />
+            {exportingCsv === 'gst' ? 'Exporting...' : 'GST Ledger CSV'}
+          </button>
+          {tab === 'subscriptions' && (
+            <button
+              type="button"
+              disabled={sendingReminders}
+              onClick={handleBulkReminders}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold bg-slate-900 hover:bg-slate-800 text-white disabled:opacity-60"
+            >
+              <Mail className="w-3.5 h-3.5" />
+              {sendingReminders ? 'Sending...' : 'Send Due Reminders'}
+            </button>
+          )}
+          {tab === 'plans' && (
+            <button
+              type="button"
+              onClick={openCreatePlan}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold bg-blue-600 hover:bg-blue-700 text-white"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              New Plan
+            </button>
+          )}
+          {tab === 'services' && (
+            <button
+              type="button"
+              onClick={() => setServiceModalOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold bg-blue-600 hover:bg-blue-700 text-white"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              Add Service
+            </button>
+          )}
+          {tab === 'users' && (
+            <button
+              type="button"
+              onClick={() => setUserModalOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold bg-blue-600 hover:bg-blue-700 text-white"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              Add User
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Executive KPI Row */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+        {(() => {
+          const g = kpis.growth || {};
+          const days = g.windowDays || 30;
+          const label = `vs prior ${days}d`;
+          const mrrGrowth = computePeriodGrowth(
+            g.currentMrrAddedPaise || 0,
+            g.previousMrrAddedPaise || 0
+          );
+          const collectedGrowth = computePeriodGrowth(
+            g.currentCollectedPaise || 0,
+            g.previousCollectedPaise || 0
+          );
+          const servicesGrowth = computePeriodGrowth(
+            g.currentActiveServices || 0,
+            g.previousActiveServices || 0
+          );
+          const usersGrowth = computePeriodGrowth(
+            g.currentNewUsers || 0,
+            g.previousNewUsers || 0
+          );
+
+          return (
+            <>
+              <div className="surface-card rounded-2xl p-5 space-y-2.5">
+                <div className="text-xs font-medium text-slate-500">Monthly Recurring Revenue</div>
+                <div className="font-display text-2xl font-semibold tabular-nums text-slate-900">
+                  {formatINR(kpis.mrrPaise || 0)}
+                </div>
+                <KpiGrowthBadge
+                  growth={mrrGrowth}
+                  comparisonLabel={label}
+                  tooltip={`New MRR added: ${formatINR(g.currentMrrAddedPaise || 0)} (last ${days}d) vs ${formatINR(g.previousMrrAddedPaise || 0)} (prior ${days}d)`}
+                />
+                <div className="text-xs text-slate-500">
+                  ARR <span className="font-mono text-blue-700">{formatINR(kpis.arrPaise || 0)}</span>
+                </div>
+              </div>
+              <div className="surface-card rounded-2xl p-5 space-y-2.5">
+                <div className="text-xs font-medium text-slate-500">Subscriptions &amp; Collection</div>
+                <div className="font-display text-2xl font-semibold tabular-nums text-slate-900">
+                  {kpis.activeSubscriptions || 0} Active
+                </div>
+                <KpiGrowthBadge
+                  growth={collectedGrowth}
+                  comparisonLabel={label}
+                  tooltip={`Collected: ${formatINR(g.currentCollectedPaise || 0)} (last ${days}d) vs ${formatINR(g.previousCollectedPaise || 0)} (prior ${days}d)`}
+                />
+                <div className="text-xs text-slate-500">
+                  {kpis.pendingSubscriptions || 0} pending · {formatINR(kpis.collectedRevenuePaise || 0)} collected
+                </div>
+              </div>
+              <div className="surface-card rounded-2xl p-5 space-y-2.5">
+                <div className="text-xs font-medium text-slate-500">Services Provided</div>
+                <div className="font-display text-2xl font-semibold tabular-nums text-slate-900">
+                  {kpis.activeServices || 0} Active
+                </div>
+                <KpiGrowthBadge
+                  growth={servicesGrowth}
+                  comparisonLabel={label}
+                  tooltip={`Activated: ${g.currentActiveServices || 0} (last ${days}d) vs ${g.previousActiveServices || 0} (prior ${days}d)`}
+                />
+                <div className="text-xs text-slate-500">
+                  {kpis.pendingServices || 0} in queue · {kpis.totalServices || 0} total
+                </div>
+              </div>
+              <div className="surface-card rounded-2xl p-5 space-y-2.5">
+                <div className="text-xs font-medium text-slate-500">Platform Users</div>
+                <div className="font-display text-2xl font-semibold tabular-nums text-slate-900">
+                  {kpis.activeUsers || 0} Active
+                </div>
+                <KpiGrowthBadge
+                  growth={usersGrowth}
+                  comparisonLabel={label}
+                  tooltip={`New accounts: ${g.currentNewUsers || 0} (last ${days}d) vs ${g.previousNewUsers || 0} (prior ${days}d)`}
+                />
+                <div className="text-xs text-slate-500">
+                  {kpis.suspendedUsers || 0} suspended · {kpis.totalUsers || 0} total accounts
+                </div>
+              </div>
+            </>
+          );
+        })()}
+      </div>
+
+      {/* Sub-Navigation Tabs */}
+      <div className="flex items-center gap-1 border-b border-slate-200 overflow-x-auto">
+        {(
+          [
+            { id: 'subscriptions', label: 'Subscriptions & Billing', icon: CreditCard, count: subscriptions.length },
+            { id: 'plans', label: 'Pricing Plans', icon: Layers, count: plans.length },
+            { id: 'services', label: 'Services Provided', icon: Wrench, count: services.length },
+            { id: 'users', label: 'User Management', icon: Users, count: usersList.length },
+            { id: 'quotes', label: 'Enterprise Quotes', icon: MessageSquare, count: quotesList.length },
+          ] as const
+        ).map((item) => {
+          const Icon = item.icon;
+          const active = tab === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => {
+                setTab(item.id);
+                setSearch('');
+              }}
+              className={`inline-flex items-center gap-2 px-4 py-3 text-[13px] border-b-2 transition-colors whitespace-nowrap shrink-0 ${
+                active
+                  ? 'border-blue-600 text-slate-900 font-semibold'
+                  : 'border-transparent text-slate-500 hover:text-slate-900 font-medium'
+              }`}
+            >
+              <Icon className={`w-4 h-4 ${active ? 'text-blue-600' : 'text-slate-400'}`} />
+              <span>{item.label}</span>
+              <span className="font-mono text-[11px] text-slate-400">{item.count}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      {error && (
+        <div className="bg-rose-50 border border-rose-200 text-rose-800 rounded-xl p-4 text-[13px]">
+          {error}
+        </div>
+      )}
+
+      {loading && !data ? (
+        <div className="surface-card rounded-2xl p-12 text-center text-sm text-slate-500">
+          Loading Superadmin console...
+        </div>
+      ) : (
+        <>
+          {/* TAB 1: PRICING PLANS */}
+          {tab === 'plans' && (
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+              {plans.map((plan) => (
+                <div key={plan.id} className="surface-card rounded-2xl p-6 flex flex-col justify-between gap-5">
+                  <div className="space-y-3">
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <h3 className="font-display text-lg font-semibold text-slate-900">{plan.name}</h3>
+                          {plan.isFeatured && (
+                            <span className="text-[11px] font-semibold text-blue-700">Featured</span>
+                          )}
+                        </div>
+                        <p className="text-xs text-slate-500">{plan.tagline}</p>
+                      </div>
+                      <span
+                        className={`text-[11px] font-medium px-2 py-0.5 rounded-md border ${
+                          plan.active
+                            ? 'bg-blue-50 text-blue-700 border-blue-200'
+                            : 'bg-slate-100 text-slate-500 border-slate-200'
+                        }`}
+                      >
+                        {plan.active ? 'Published' : 'Hidden'}
+                      </span>
+                    </div>
+
+                    <div className="py-3 border-y border-slate-100 flex items-baseline justify-between gap-2">
+                      <div>
+                        <span className="font-mono text-xl font-semibold text-slate-900 tabular-nums">
+                          {formatINR(plan.monthlyPricePaise)}
+                        </span>
+                        <span className="text-xs text-slate-500"> / mo</span>
+                      </div>
+                      <div className="text-xs font-mono text-slate-500 tabular-nums">
+                        {formatINR(plan.yearlyPricePaise)} / yr
+                      </div>
+                    </div>
+
+                    <div className="text-xs text-slate-600 flex items-center justify-between">
+                      <span>{plan.seatLimit} seats</span>
+                      <span>{plan.usageQuotaLabel}</span>
+                    </div>
+
+                    <div className="space-y-1">
+                      <div className="text-[11px] font-semibold text-slate-500">Included Services</div>
+                      {(plan.servicesIncluded || []).map((svc: any, idx: number) => (
+                        <div key={idx} className="text-xs text-slate-700 truncate">
+                          · {typeof svc === 'string' ? svc : svc.name}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2 pt-3 border-t border-slate-100">
+                    <button
+                      type="button"
+                      onClick={() => openEditPlan(plan)}
+                      className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium bg-white border border-slate-200 text-slate-700 hover:bg-slate-50"
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                      Edit
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busyId === `plan-${plan.id}`}
+                      onClick={() => handleTogglePlan(plan)}
+                      className="px-3 py-2 rounded-lg text-xs font-medium bg-slate-50 border border-slate-200 text-slate-700 hover:bg-slate-100"
+                    >
+                      {plan.active ? 'Hide' : 'Publish'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busyId === `del-plan-${plan.id}`}
+                      onClick={() => handleDeletePlan(plan)}
+                      aria-label={`Delete ${plan.name}`}
+                      className="p-2 rounded-lg text-rose-600 hover:bg-rose-50 border border-slate-200"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* TAB 2: SUBSCRIPTIONS & PAYMENT COLLECTION */}
+          {tab === 'subscriptions' && (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="relative w-full sm:w-80">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    placeholder="Search subscriber, company, order..."
+                    className="w-full bg-white border border-slate-200 rounded-lg pl-9 pr-3 py-2 text-[13px] text-slate-900 focus:outline-none focus:border-blue-600"
+                  />
+                </div>
+                <select
+                  value={subStatusFilter}
+                  onChange={(e) => setSubStatusFilter(e.target.value)}
+                  className="bg-white border border-slate-200 rounded-lg px-3 py-2 text-xs text-slate-700"
+                >
+                  <option value="ALL">All Statuses</option>
+                  <option value="Active">Active</option>
+                  <option value="PendingPayment">Pending Payment</option>
+                  <option value="PastDue">Past Due</option>
+                  <option value="Paused">Paused</option>
+                  <option value="Cancelled">Cancelled</option>
+                </select>
+              </div>
+
+              <div className="surface-card rounded-2xl overflow-hidden">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-[13px]">
+                    <thead>
+                      <tr className="border-b border-slate-200 bg-slate-50 text-xs font-medium text-slate-500">
+                        <th className="py-3 px-4">Subscriber</th>
+                        <th className="py-3 px-4">Plan &amp; Cycle</th>
+                        <th className="py-3 px-4 text-right">Amount</th>
+                        <th className="py-3 px-4">Status</th>
+                        <th className="py-3 px-4">Renewal / Order</th>
+                        <th className="py-3 px-4 text-right">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {filteredSubs.length === 0 ? (
+                        <tr>
+                          <td colSpan={6} className="py-12 text-center text-slate-500 text-sm">
+                            No subscriptions yet. When customers subscribe from the Pricing page, they appear here automatically.
+                          </td>
+                        </tr>
+                      ) : (
+                        filteredSubs.map((sub) => (
+                          <tr key={sub.id} className="hover:bg-slate-50/70 transition-colors">
+                            <td className="py-3.5 px-4">
+                              <div className="font-medium text-slate-900">{sub.subscriberName}</div>
+                              <div className="text-xs font-mono text-slate-500">{sub.subscriberEmail}</div>
+                              {sub.companyName && (
+                                <div className="text-xs text-slate-400">{sub.companyName}</div>
+                              )}
+                            </td>
+                            <td className="py-3.5 px-4">
+                              <div className="font-medium text-slate-900">{sub.planName}</div>
+                              <div className="text-xs font-mono text-slate-500">
+                                {sub.billingCycle} · {sub.subscriptionCode}
+                              </div>
+                            </td>
+                            <td className="py-3.5 px-4 text-right font-mono tabular-nums font-medium text-slate-900">
+                              {formatINR(sub.totalAmountPaise)}
+                            </td>
+                            <td className="py-3.5 px-4">
+                              <span className={`inline-flex items-center gap-1 text-[11px] font-medium px-2.5 py-0.5 rounded-md border ${statusTone(sub.status)}`}>
+                                {sub.status === 'Active' ? (
+                                  <CheckCircle2 className="w-3 h-3" />
+                                ) : sub.status === 'Paused' ? (
+                                  <PauseCircle className="w-3 h-3" />
+                                ) : sub.status === 'Cancelled' ? (
+                                  <XCircle className="w-3 h-3" />
+                                ) : (
+                                  <Clock className="w-3 h-3" />
+                                )}
+                                {sub.status}
+                              </span>
+                            </td>
+                            <td className="py-3.5 px-4 text-xs text-slate-500">
+                              <div className="font-mono">{sub.orderNumber || '—'}</div>
+                              {sub.nextBillingDate && (
+                                <div>Next: {new Date(sub.nextBillingDate).toLocaleDateString('en-IN')}</div>
+                              )}
+                            </td>
+                            <td className="py-3.5 px-4">
+                              <div className="flex items-center justify-end gap-1.5">
+                                {sub.status !== 'Active' && (
+                                  <button
+                                    type="button"
+                                    disabled={busyId === `sub-${sub.id}`}
+                                    onClick={() =>
+                                      handleUpdateSubscription(
+                                        sub,
+                                        { status: 'Active' },
+                                        'Activated & provisioned services'
+                                      )
+                                    }
+                                    className="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-blue-600 hover:bg-blue-700 text-white whitespace-nowrap"
+                                  >
+                                    Mark Paid
+                                  </button>
+                                )}
+                                {sub.status === 'Active' && (
+                                  <button
+                                    type="button"
+                                    disabled={busyId === `sub-${sub.id}`}
+                                    onClick={() =>
+                                      handleUpdateSubscription(sub, { status: 'Paused' }, 'Subscription paused')
+                                    }
+                                    className="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-amber-50 border border-amber-200 text-amber-800 hover:bg-amber-100"
+                                  >
+                                    Pause
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  title="Extend by 30 days"
+                                  disabled={busyId === `sub-${sub.id}`}
+                                  onClick={() =>
+                                    handleUpdateSubscription(sub, { action: 'EXTEND_30_DAYS' }, 'Extended by 30 days')
+                                  }
+                                  className="p-1.5 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-100"
+                                >
+                                  <CalendarPlus className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  title="Send renewal or overdue reminder email"
+                                  disabled={busyId === `remind-${sub.id}`}
+                                  onClick={() => handleSendSubReminder(sub)}
+                                  className="p-1.5 rounded-lg border border-slate-200 text-slate-600 hover:bg-sky-50 hover:text-sky-700 hover:border-sky-200"
+                                >
+                                  <Mail className="w-3.5 h-3.5" />
+                                </button>
+                                {sub.status !== 'Cancelled' && (
+                                  <button
+                                    type="button"
+                                    disabled={busyId === `sub-${sub.id}`}
+                                    onClick={() =>
+                                      handleUpdateSubscription(sub, { status: 'Cancelled' }, 'Subscription cancelled')
+                                    }
+                                    className="px-2 py-1.5 rounded-lg text-xs text-rose-600 hover:bg-rose-50"
+                                  >
+                                    Cancel
+                                  </button>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* TAB 5: ENTERPRISE QUOTE REQUESTS */}
+          {tab === 'quotes' && (
+            <div className="surface-card rounded-2xl overflow-hidden">
+              <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+                <div>
+                  <h3 className="font-display text-sm font-semibold text-slate-900">
+                    Custom Enterprise Quote Requests
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    Submitted directly from the public pricing page form under Allientic Global Internet Services.
+                  </p>
+                </div>
+              </div>
+              {quotesList.length === 0 ? (
+                <div className="p-12 text-center text-sm text-slate-500">
+                  No enterprise quote requests received yet.
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead>
+                      <tr className="border-b border-slate-200 bg-slate-50/80 text-slate-500">
+                        <th className="py-3 px-4">Reference &amp; Company</th>
+                        <th className="py-3 px-4">Contact</th>
+                        <th className="py-3 px-4">Scale</th>
+                        <th className="py-3 px-4">Requirements</th>
+                        <th className="py-3 px-4">Status</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {quotesList.map((q) => (
+                        <tr key={q.id} className="hover:bg-slate-50/50 align-top">
+                          <td className="py-3.5 px-4">
+                            <div className="font-mono text-[11px] text-blue-700 font-semibold">
+                              {q.referenceCode}
+                            </div>
+                            <div className="font-semibold text-slate-900">{q.companyName}</div>
+                            <div className="text-[11px] text-slate-400 font-mono">
+                              {new Date(q.createdAt).toLocaleDateString('en-IN')}
+                            </div>
+                          </td>
+                          <td className="py-3.5 px-4">
+                            <div className="font-medium text-slate-900">{q.name}</div>
+                            <div className="text-slate-500 font-mono text-[11px]">{q.email}</div>
+                            {q.phone && <div className="text-slate-400 text-[11px]">{q.phone}</div>}
+                          </td>
+                          <td className="py-3.5 px-4">
+                            <div className="font-mono text-slate-800">{q.expectedSeats} seats</div>
+                            <div className="text-[11px] text-slate-500">{q.monthlyVolume}</div>
+                          </td>
+                          <td className="py-3.5 px-4 max-w-xs text-slate-600 leading-relaxed">
+                            {q.requirements}
+                          </td>
+                          <td className="py-3.5 px-4">
+                            <select
+                              disabled={busyId === `quote-${q.id}`}
+                              value={q.status}
+                              onChange={(e) => handleUpdateQuoteStatus(q.id, e.target.value)}
+                              className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-800"
+                            >
+                              <option value="New">New</option>
+                              <option value="Contacted">Contacted</option>
+                              <option value="Quoted">Quoted</option>
+                              <option value="Closed">Closed</option>
+                            </select>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* TAB 3: SERVICES PROVIDED */}
+          {tab === 'services' && (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="relative w-full sm:w-80">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    placeholder="Search service, customer, assignee..."
+                    className="w-full bg-white border border-slate-200 rounded-lg pl-9 pr-3 py-2 text-[13px] text-slate-900 focus:outline-none focus:border-blue-600"
+                  />
+                </div>
+                <select
+                  value={svcStatusFilter}
+                  onChange={(e) => setSvcStatusFilter(e.target.value)}
+                  className="bg-white border border-slate-200 rounded-lg px-3 py-2 text-xs text-slate-700"
+                >
+                  <option value="ALL">All Service Statuses</option>
+                  {SERVICE_STATUSES.map((st) => (
+                    <option key={st} value={st}>{st}</option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="surface-card rounded-2xl overflow-hidden">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-[13px]">
+                    <thead>
+                      <tr className="border-b border-slate-200 bg-slate-50 text-xs font-medium text-slate-500">
+                        <th className="py-3 px-4">Service</th>
+                        <th className="py-3 px-4">Customer</th>
+                        <th className="py-3 px-4">Category / SLA</th>
+                        <th className="py-3 px-4">Status</th>
+                        <th className="py-3 px-4">Owner / Endpoint</th>
+                        <th className="py-3 px-4 text-right">Manage</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {filteredServices.length === 0 ? (
+                        <tr>
+                          <td colSpan={6} className="py-12 text-center text-slate-500 text-sm">
+                            No service deliveries recorded yet. Activating a subscription automatically provisions its included services here, or click Add Service.
+                          </td>
+                        </tr>
+                      ) : (
+                        filteredServices.map((svc) => (
+                          <tr key={svc.id} className="hover:bg-slate-50/70 transition-colors">
+                            <td className="py-3.5 px-4">
+                              <div className="font-medium text-slate-900">{svc.serviceName}</div>
+                              <div className="text-xs font-mono text-slate-400">{svc.serviceCode}</div>
+                            </td>
+                            <td className="py-3.5 px-4">
+                              <div className="font-medium text-slate-800">{svc.customerName}</div>
+                              <div className="text-xs font-mono text-slate-500">{svc.customerEmail}</div>
+                            </td>
+                            <td className="py-3.5 px-4 text-xs text-slate-600">
+                              <div>{svc.category}</div>
+                              <div className="text-slate-400">{svc.slaTier}</div>
+                            </td>
+                            <td className="py-3.5 px-4">
+                              <select
+                                value={svc.status}
+                                disabled={busyId === `svc-${svc.id}`}
+                                onChange={(e) => handleUpdateService(svc, { status: e.target.value })}
+                                className={`text-xs font-medium px-2.5 py-1 rounded-md border ${statusTone(svc.status)} focus:outline-none`}
+                              >
+                                {SERVICE_STATUSES.map((st) => (
+                                  <option key={st} value={st} className="bg-white text-slate-900">{st}</option>
+                                ))}
+                              </select>
+                            </td>
+                            <td className="py-3.5 px-4 text-xs text-slate-600">
+                              <div>{svc.assignedTo || 'Unassigned'}</div>
+                              {svc.accessEndpoint && (
+                                <a
+                                  href={svc.accessEndpoint}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1 text-blue-700 hover:underline font-mono mt-0.5"
+                                >
+                                  Open <ExternalLink className="w-3 h-3" />
+                                </a>
+                              )}
+                            </td>
+                            <td className="py-3.5 px-4 text-right">
+                              <button
+                                type="button"
+                                disabled={busyId === `del-svc-${svc.id}`}
+                                onClick={() => handleDeleteService(svc)}
+                                aria-label={`Delete ${svc.serviceCode}`}
+                                className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* TAB 4: USER MANAGEMENT */}
+          {tab === 'users' && (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="relative w-full sm:w-80">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    placeholder="Search user name or email..."
+                    className="w-full bg-white border border-slate-200 rounded-lg pl-9 pr-3 py-2 text-[13px] text-slate-900 focus:outline-none focus:border-blue-600"
+                  />
+                </div>
+                <select
+                  value={roleFilter}
+                  onChange={(e) => setRoleFilter(e.target.value)}
+                  className="bg-white border border-slate-200 rounded-lg px-3 py-2 text-xs text-slate-700"
+                >
+                  <option value="ALL">All Roles</option>
+                  {ROLES.map((r) => (
+                    <option key={r} value={r}>{r}</option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="surface-card rounded-2xl overflow-hidden">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-[13px]">
+                    <thead>
+                      <tr className="border-b border-slate-200 bg-slate-50 text-xs font-medium text-slate-500">
+                        <th className="py-3 px-4">User</th>
+                        <th className="py-3 px-4">Role</th>
+                        <th className="py-3 px-4">MFA</th>
+                        <th className="py-3 px-4">Status</th>
+                        <th className="py-3 px-4 text-right">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {filteredUsers.map((u) => (
+                        <tr key={u.id} className="hover:bg-slate-50/70 transition-colors">
+                          <td className="py-3.5 px-4">
+                            <div className="font-medium text-slate-900">{u.name || 'Unnamed User'}</div>
+                            <div className="text-xs font-mono text-slate-500">{u.email}</div>
+                          </td>
+                          <td className="py-3.5 px-4">
+                            <select
+                              value={u.role}
+                              disabled={busyId === `usr-${u.id}`}
+                              onChange={(e) =>
+                                handleUpdateUser(u, { role: e.target.value }, `Updated ${u.email} role to ${e.target.value}`)
+                              }
+                              className="bg-white border border-slate-200 rounded-lg px-2.5 py-1 text-xs text-slate-800"
+                            >
+                              {ROLES.map((r) => (
+                                <option key={r} value={r}>{r}</option>
+                              ))}
+                            </select>
+                          </td>
+                          <td className="py-3.5 px-4">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleUpdateUser(
+                                  u,
+                                  { mfaEnabled: !u.mfaEnabled },
+                                  `${u.email} MFA ${!u.mfaEnabled ? 'enabled' : 'disabled'}`
+                                )
+                              }
+                              className={`inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1 rounded-md border ${
+                                u.mfaEnabled
+                                  ? 'bg-blue-50 text-blue-700 border-blue-200'
+                                  : 'bg-slate-100 text-slate-500 border-slate-200'
+                              }`}
+                            >
+                              <ShieldCheck className="w-3.5 h-3.5" />
+                              {u.mfaEnabled ? 'Required' : 'Off'}
+                            </button>
+                          </td>
+                          <td className="py-3.5 px-4">
+                            <span className={`inline-flex text-[11px] font-medium px-2.5 py-0.5 rounded-md border ${statusTone(u.status)}`}>
+                              {u.status}
+                            </span>
+                          </td>
+                          <td className="py-3.5 px-4">
+                            <div className="flex items-center justify-end gap-2">
+                              <button
+                                type="button"
+                                disabled={busyId === `usr-${u.id}`}
+                                onClick={() =>
+                                  handleUpdateUser(
+                                    u,
+                                    { status: u.status === 'Active' ? 'Suspended' : 'Active' },
+                                    `${u.email} marked ${u.status === 'Active' ? 'Suspended' : 'Active'}`
+                                  )
+                                }
+                                className="px-2.5 py-1.5 rounded-lg text-xs font-medium border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                              >
+                                {u.status === 'Active' ? 'Suspend' : 'Activate'}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busyId === `del-usr-${u.id}`}
+                                onClick={() => handleDeleteUser(u)}
+                                aria-label={`Delete ${u.email}`}
+                                className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          )}
+        </>
+      )}
+
+      {/* Create / Edit Plan Modal */}
+      {planModalOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+          <form onSubmit={handleSavePlan} className="surface-modal rounded-2xl max-w-2xl w-full p-6 space-y-5 my-8">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-4">
+              <h3 className="font-display text-lg font-semibold text-slate-900">
+                {editingPlan ? `Edit Plan: ${editingPlan.name}` : 'Create SaaS Pricing Plan'}
+              </h3>
+              <button type="button" onClick={() => setPlanModalOpen(false)} className="p-1.5 text-slate-400 hover:text-slate-900">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-[13px]">
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">Plan Name *</label>
+                <input
+                  required
+                  value={planForm.name}
+                  onChange={(e) => setPlanForm({ ...planForm, name: e.target.value })}
+                  className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-slate-900"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">Badge Label (optional)</label>
+                <input
+                  value={planForm.badgeLabel}
+                  onChange={(e) => setPlanForm({ ...planForm, badgeLabel: e.target.value })}
+                  placeholder="Most Popular"
+                  className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-slate-900"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-medium text-slate-700 mb-1">Tagline</label>
+                <input
+                  value={planForm.tagline}
+                  onChange={(e) => setPlanForm({ ...planForm, tagline: e.target.value })}
+                  className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-slate-900"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-medium text-slate-700 mb-1">Description</label>
+                <textarea
+                  rows={2}
+                  value={planForm.description}
+                  onChange={(e) => setPlanForm({ ...planForm, description: e.target.value })}
+                  className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-slate-900"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">Monthly Price (₹ INR) *</label>
+                <input
+                  type="number"
+                  min={1}
+                  required
+                  value={planForm.monthlyPriceRupees}
+                  onChange={(e) => setPlanForm({ ...planForm, monthlyPriceRupees: e.target.value })}
+                  className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 font-mono text-slate-900"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">Yearly Price (₹ INR) *</label>
+                <input
+                  type="number"
+                  min={1}
+                  required
+                  value={planForm.yearlyPriceRupees}
+                  onChange={(e) => setPlanForm({ ...planForm, yearlyPriceRupees: e.target.value })}
+                  className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 font-mono text-slate-900"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">Monthly Price ($ USD) *</label>
+                <input
+                  type="number"
+                  min={1}
+                  required
+                  value={planForm.monthlyPriceUsd}
+                  onChange={(e) => setPlanForm({ ...planForm, monthlyPriceUsd: e.target.value })}
+                  className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 font-mono text-slate-900"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">Yearly Price ($ USD) *</label>
+                <input
+                  type="number"
+                  min={1}
+                  required
+                  value={planForm.yearlyPriceUsd}
+                  onChange={(e) => setPlanForm({ ...planForm, yearlyPriceUsd: e.target.value })}
+                  className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 font-mono text-slate-900"
+                />
+              </div>
+              <label className="sm:col-span-2 flex items-center gap-2 text-xs font-medium text-emerald-800 bg-blue-50 border border-blue-200 rounded-lg px-3 py-2">
+                <input
+                  type="checkbox"
+                  checked={planForm.allowCustomDomain}
+                  onChange={(e) => setPlanForm({ ...planForm, allowCustomDomain: e.target.checked })}
+                />
+                Allow White-Label Custom Domain Checkout on this plan
+              </label>
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">Seat Limit</label>
+                <input
+                  type="number"
+                  min={1}
+                  value={planForm.seatLimit}
+                  onChange={(e) => setPlanForm({ ...planForm, seatLimit: e.target.value })}
+                  className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 font-mono text-slate-900"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">Usage Quota Label</label>
+                <input
+                  value={planForm.usageQuotaLabel}
+                  onChange={(e) => setPlanForm({ ...planForm, usageQuotaLabel: e.target.value })}
+                  className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-slate-900"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-medium text-slate-700 mb-1">Features (one per line)</label>
+                <textarea
+                  rows={3}
+                  value={planForm.featuresText}
+                  onChange={(e) => setPlanForm({ ...planForm, featuresText: e.target.value })}
+                  className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-xs text-slate-900"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-medium text-slate-700 mb-1">Managed Services Included (one per line)</label>
+                <textarea
+                  rows={2}
+                  value={planForm.servicesText}
+                  onChange={(e) => setPlanForm({ ...planForm, servicesText: e.target.value })}
+                  className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-xs text-slate-900"
+                />
+              </div>
+              <label className="flex items-center gap-2 text-xs text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={planForm.isFeatured}
+                  onChange={(e) => setPlanForm({ ...planForm, isFeatured: e.target.checked })}
+                />
+                Highlight as Featured Plan
+              </label>
+              <label className="flex items-center gap-2 text-xs text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={planForm.active}
+                  onChange={(e) => setPlanForm({ ...planForm, active: e.target.checked })}
+                />
+                Published on public Pricing page
+              </label>
+            </div>
+            <div className="flex justify-end gap-2.5 pt-3 border-t border-slate-200">
+              <button type="button" onClick={() => setPlanModalOpen(false)} className="px-4 py-2 text-xs font-medium rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50">
+                Cancel
+              </button>
+              <button type="submit" disabled={busyId === 'save-plan'} className="px-4 py-2 text-xs font-semibold rounded-lg bg-blue-600 hover:bg-blue-700 text-white disabled:opacity-60">
+                {busyId === 'save-plan' ? 'Saving...' : 'Save Plan'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Add Service Modal */}
+      {serviceModalOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-sm flex items-center justify-center p-4">
+          <form onSubmit={handleCreateService} className="surface-modal rounded-2xl max-w-lg w-full p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-3.5">
+              <h3 className="font-display text-lg font-semibold text-slate-900">Add Service Delivery</h3>
+              <button type="button" onClick={() => setServiceModalOpen(false)} className="p-1.5 text-slate-400 hover:text-slate-900">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 text-[13px]">
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-medium text-slate-700 mb-1">Service Name *</label>
+                <input required value={serviceForm.serviceName} onChange={(e) => setServiceForm({ ...serviceForm, serviceName: e.target.value })} className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-slate-900" />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">Customer Name</label>
+                <input value={serviceForm.customerName} onChange={(e) => setServiceForm({ ...serviceForm, customerName: e.target.value })} className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-slate-900" />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">Customer Email *</label>
+                <input type="email" required value={serviceForm.customerEmail} onChange={(e) => setServiceForm({ ...serviceForm, customerEmail: e.target.value })} className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-slate-900" />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">Category</label>
+                <select value={serviceForm.category} onChange={(e) => setServiceForm({ ...serviceForm, category: e.target.value })} className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-slate-900">
+                  {SERVICE_CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">SLA Tier</label>
+                <input value={serviceForm.slaTier} onChange={(e) => setServiceForm({ ...serviceForm, slaTier: e.target.value })} className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-slate-900" />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">Assigned Owner</label>
+                <input value={serviceForm.assignedTo} onChange={(e) => setServiceForm({ ...serviceForm, assignedTo: e.target.value })} className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-slate-900" />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">Initial Status</label>
+                <select value={serviceForm.status} onChange={(e) => setServiceForm({ ...serviceForm, status: e.target.value })} className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-slate-900">
+                  {SERVICE_STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
+                </select>
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-medium text-slate-700 mb-1">Workspace / Access URL (optional)</label>
+                <input type="url" placeholder="https://..." value={serviceForm.accessEndpoint} onChange={(e) => setServiceForm({ ...serviceForm, accessEndpoint: e.target.value })} className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 font-mono text-xs text-slate-900" />
+              </div>
+            </div>
+            <div className="flex justify-end gap-2.5 pt-3 border-t border-slate-200">
+              <button type="button" onClick={() => setServiceModalOpen(false)} className="px-4 py-2 text-xs font-medium rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50">Cancel</button>
+              <button type="submit" disabled={busyId === 'save-svc'} className="px-4 py-2 text-xs font-semibold rounded-lg bg-blue-600 hover:bg-blue-700 text-white disabled:opacity-60">
+                {busyId === 'save-svc' ? 'Adding...' : 'Add Service'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Add User Modal */}
+      {userModalOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-sm flex items-center justify-center p-4">
+          <form onSubmit={handleCreateUser} className="surface-modal rounded-2xl max-w-md w-full p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-3.5">
+              <h3 className="font-display text-lg font-semibold text-slate-900">Add Platform User</h3>
+              <button type="button" onClick={() => setUserModalOpen(false)} className="p-1.5 text-slate-400 hover:text-slate-900">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="space-y-3.5 text-[13px]">
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">Full Name *</label>
+                <input required value={userForm.name} onChange={(e) => setUserForm({ ...userForm, name: e.target.value })} className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-slate-900" />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">Email Address *</label>
+                <input type="email" required value={userForm.email} onChange={(e) => setUserForm({ ...userForm, email: e.target.value })} className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-slate-900" />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">Role</label>
+                <select value={userForm.role} onChange={(e) => setUserForm({ ...userForm, role: e.target.value })} className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-slate-900">
+                  {ROLES.map((r) => <option key={r} value={r}>{r}</option>)}
+                </select>
+              </div>
+              <label className="flex items-center gap-2 text-xs text-slate-700">
+                <input type="checkbox" checked={userForm.mfaEnabled} onChange={(e) => setUserForm({ ...userForm, mfaEnabled: e.target.checked })} />
+                Require MFA / OTP verification
+              </label>
+            </div>
+            <div className="flex justify-end gap-2.5 pt-3 border-t border-slate-200">
+              <button type="button" onClick={() => setUserModalOpen(false)} className="px-4 py-2 text-xs font-medium rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50">Cancel</button>
+              <button type="submit" disabled={busyId === 'save-user'} className="px-4 py-2 text-xs font-semibold rounded-lg bg-blue-600 hover:bg-blue-700 text-white disabled:opacity-60">
+                {busyId === 'save-user' ? 'Adding...' : 'Create User'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+};

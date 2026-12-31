@@ -20,6 +20,9 @@ import {
   Repeat,
   Tag,
   Mail,
+  Menu,
+  X,
+  User,
 } from 'lucide-react';
 import {
   XperiservPolicyFooter,
@@ -40,6 +43,10 @@ import {
   normalizePaymentLinkZohoConfig,
   sanitizeSafeHttpUrl,
 } from '../types/zohoCheckout.ts';
+import { SaasPricingSection, SaasPlan } from './SaasPricingSection.tsx';
+import { PoliciesPage } from './PoliciesPage.tsx';
+import { CustomerAccountPortal } from './CustomerAccountPortal.tsx';
+import { COMPANY_LEGAL_NAME } from '../data/xperiservPolicies.ts';
 
 interface CheckoutItem {
   productId?: number;
@@ -51,6 +58,15 @@ interface CheckoutItem {
   taxRatePercent: number;
 }
 
+export type CustomerPortalMode =
+  | 'PRICING'
+  | 'PRODUCTS'
+  | 'CHECKOUT'
+  | 'TRACK_ORDER'
+  | 'PRIVATE_LINK'
+  | 'POLICIES'
+  | 'ACCOUNT';
+
 interface CustomerCheckoutPortalProps {
   session: any;
   order: any;
@@ -58,9 +74,11 @@ interface CustomerCheckoutPortalProps {
   paymentLinks?: any[];
   gateways: any[];
   brandSettings: any;
-  initialMode?: 'CHECKOUT' | 'TRACK_ORDER' | 'PRIVATE_LINK';
+  initialMode?: CustomerPortalMode;
   initialTrackOrderId?: string;
   initialPrivateLinkToken?: string;
+  initialPolicySlug?: string;
+  onNavigate?: (path: string) => void;
   onPaymentComplete: () => Promise<void>;
   onSwitchSession: (sessionToken: string) => void;
 }
@@ -72,15 +90,55 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
   paymentLinks = [],
   gateways,
   brandSettings,
-  initialMode = 'CHECKOUT',
+  initialMode = 'PRICING',
   initialTrackOrderId = '',
   initialPrivateLinkToken = '',
+  initialPolicySlug = '',
+  onNavigate,
   onPaymentComplete,
   onSwitchSession,
 }) => {
-  const [portalMode, setPortalMode] = useState<'CHECKOUT' | 'TRACK_ORDER' | 'PRIVATE_LINK'>(
-    initialMode
-  );
+  const [portalMode, setPortalMode] = useState<CustomerPortalMode>(initialMode);
+  const [activePolicySlug, setActivePolicySlug] = useState<string>(initialPolicySlug);
+  const [activatingPlanId, setActivatingPlanId] = useState<number | null>(null);
+  const [saasPlanError, setSaasPlanError] = useState<string | null>(null);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
+
+  const navigateToPath = (path: string, modeOverride?: CustomerPortalMode, policySlug?: string) => {
+    setMobileMenuOpen(false);
+    if (onNavigate) {
+      onNavigate(path);
+    } else if (window.location.pathname !== path) {
+      window.history.pushState({}, '', path);
+    }
+    if (modeOverride) setPortalMode(modeOverride);
+    if (policySlug !== undefined) setActivePolicySlug(policySlug);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const navigateMode = (mode: CustomerPortalMode, customPath?: string) => {
+    const defaultPaths: Record<CustomerPortalMode, string> = {
+      PRICING: '/',
+      PRODUCTS: '/products',
+      CHECKOUT: '/checkout',
+      PRIVATE_LINK: '/private-link',
+      TRACK_ORDER: '/track-order',
+      POLICIES: '/policies',
+      ACCOUNT: '/account',
+    };
+    const targetPath = customPath || defaultPaths[mode];
+    navigateToPath(targetPath, mode);
+  };
+
+  useEffect(() => {
+    setPortalMode(initialMode);
+  }, [initialMode]);
+
+  useEffect(() => {
+    if (initialPolicySlug !== undefined) {
+      setActivePolicySlug(initialPolicySlug);
+    }
+  }, [initialPolicySlug]);
 
   // Policy Modal Viewer State
   const [openPolicyModalId, setOpenPolicyModalId] = useState<XperiservPolicy['id'] | 'ALL' | null>(
@@ -206,6 +264,10 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
       | 'PAYGLOCAL'
       | 'EASEBUZZ') || 'PAYU'
   );
+  const [enableZohoAutoPay, setEnableZohoAutoPay] = useState(false);
+  const [zohoAutoPayFrequency, setZohoAutoPayFrequency] = useState<
+    'weekly' | 'fortnightly' | 'monthly' | 'bi_monthly' | 'half_yearly' | 'yearly' | 'as_presented'
+  >('monthly');
 
   useEffect(() => {
     if (
@@ -591,13 +653,64 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
         setErrorMessage(data.error || 'Could not activate product checkout');
       } else {
         await onPaymentComplete();
-        onSwitchSession(data.checkoutSession.sessionToken);
-        setPortalMode('CHECKOUT');
+        const nextToken = data.checkoutSession.sessionToken;
+        onSwitchSession(nextToken);
+        navigateMode('CHECKOUT', `/checkout/${nextToken}`);
       }
     } catch (err: any) {
       setErrorMessage(err.message || 'Failed to activate product checkout');
     } finally {
       setActivatingProductId(null);
+    }
+  };
+
+  // Start a server-priced SaaS subscription checkout session from a selected pricing plan
+  const handleStartPlanCheckout = async ({
+    plan,
+    billingCycle,
+    currency,
+  }: {
+    plan: SaasPlan;
+    billingCycle: 'MONTHLY' | 'YEARLY';
+    currency: 'INR' | 'USD';
+  }) => {
+    setActivatingPlanId(plan.id);
+    setSaasPlanError(null);
+    setErrorMessage(null);
+    setPaymentResult(null);
+    try {
+      const res = await fetch('/api/v1/saas/checkout', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          planId: plan.id,
+          billingCycle,
+          currency,
+          customerName: customerName || 'Subscriber',
+          customerEmail: customerEmail || 'subscriber@example.com',
+          customerMobile: customerMobile || '+91 99999 99999',
+          companyName: companyName || undefined,
+          customerGstin: customerGstin || undefined,
+          selectedGateway: selectedGatewayCode,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        const msg = data.error || 'Could not start plan checkout';
+        setSaasPlanError(msg);
+        setErrorMessage(msg);
+      } else {
+        await onPaymentComplete();
+        const nextToken = data.checkoutSession.sessionToken;
+        onSwitchSession(nextToken);
+        navigateMode('CHECKOUT', `/checkout/${nextToken}`);
+      }
+    } catch (err: any) {
+      const msg = err.message || 'Network error starting plan checkout';
+      setSaasPlanError(msg);
+      setErrorMessage(msg);
+    } finally {
+      setActivatingPlanId(null);
     }
   };
 
@@ -633,7 +746,7 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
     const form = document.createElement('form');
     form.method = 'POST';
     form.action = actionUrl;
-    // Navigate directly in top-level browser tabs (e.g. checkout.xperiserv.in); use _blank only inside embedded preview iframes where PayU sets X-Frame-Options
+    // Navigate directly in top-level browser tabs (e.g. allienticlab.in); use _blank only inside embedded preview iframes where PayU sets X-Frame-Options
     try {
       form.target = window.self === window.top ? '_self' : '_blank';
     } catch {
@@ -761,6 +874,9 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
           acceptedTermsAndPrivacy,
           acceptedPolicyVersion: XPERISERV_POLICY_VERSION,
           emailVerificationToken,
+          ...(selectedGatewayCode === 'ZOHO_PAYMENTS' && selectedCurrency === 'INR' && enableZohoAutoPay
+            ? { enableAutoPay: true, autoPayFrequency: zohoAutoPayFrequency }
+            : {}),
         }),
       });
       const data = await res.json();
@@ -968,7 +1084,7 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
     )
   );
   const effectiveBrandLogo = sanitizeSafeHttpUrl(activeBranding.logoUrl || '');
-  const effectiveHeaderTagline = activeBranding.headerTagline || 'checkout.xperiserv.in';
+  const effectiveHeaderTagline = activeBranding.headerTagline || 'allienticlab.in';
 
   // Post-payment auto-redirect countdown timer (only when safe http/https URL is configured)
   useEffect(() => {
@@ -1031,103 +1147,191 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
   return (
     <div
       className={`min-h-screen flex flex-col ${
-        isLightTheme ? 'bg-slate-100 text-slate-900' : 'bg-slate-950 text-slate-100'
+        isLightTheme ? 'bg-slate-50 text-slate-900' : 'bg-[#F5F7F9] text-slate-900'
       }`}
     >
-      {/* Top Bar Contract: 3 Zones */}
-      <header
-        className={`flex flex-wrap items-center justify-between gap-4 px-6 py-4 border-b backdrop-blur ${
-          isLightTheme
-            ? 'border-slate-200 bg-white/95 text-slate-900'
-            : 'border-slate-800 bg-slate-900/80 text-slate-100'
-        }`}
-      >
-        <div className="flex items-center gap-3 shrink-0">
+      {/* Top Bar Contract: Clean 3 Zones */}
+      <header className="sticky top-0 z-30 flex items-center justify-between gap-6 px-6 lg:px-10 h-16 border-b border-slate-200/90 backdrop-blur-md bg-white/95 text-slate-900">
+        {/* Zone 1: Brand Wordmark */}
+        <button
+          type="button"
+          onClick={() => navigateMode('PRICING', '/')}
+          className="flex items-center gap-2.5 shrink-0 text-left whitespace-nowrap"
+        >
           {effectiveBrandLogo ? (
             <img
               src={effectiveBrandLogo}
-              alt={brandSettings?.companyName || 'Brand Logo'}
+              alt="Allientic Checkout"
               referrerPolicy="no-referrer"
-              className="h-8 w-auto max-w-[120px] object-contain rounded"
+              className="h-7 w-auto max-w-[120px] object-contain rounded"
             />
           ) : (
-            <div
-              className="w-7 h-7 rounded-md border flex items-center justify-center font-bold text-sm"
+            <span
+              className="w-7 h-7 rounded-lg border flex items-center justify-center font-display font-bold text-sm shrink-0"
               style={{
-                backgroundColor: `${accentStyle.hex}22`,
-                borderColor: `${accentStyle.hex}66`,
+                backgroundColor: `${accentStyle.hex}14`,
+                borderColor: `${accentStyle.hex}35`,
                 color: accentStyle.hex,
               }}
             >
               A
-            </div>
+            </span>
           )}
-          <div>
-            <span
-              className={`text-sm font-bold tracking-tight block ${
-                isLightTheme ? 'text-slate-900' : 'text-white'
-              }`}
-            >
-              {brandSettings?.companyName || 'Allientic Lab Technologies'}
-            </span>
-            <span className="text-[11px] font-mono text-slate-400 block">
-              {effectiveHeaderTagline}
-            </span>
-          </div>
-        </div>
+          <span className="font-display text-[15px] font-semibold tracking-tight text-slate-900">
+            Allientic Checkout
+          </span>
+        </button>
 
-        {/* Public Navigation Links: Regular Checkout (/checkout), Public Order Tracker (/track-order), and Policies (Private Purchase Links are strictly unlisted) */}
-        <nav className="flex flex-wrap items-center gap-5 text-xs font-medium">
-          <button
-            type="button"
-            onClick={() => setPortalMode('CHECKOUT')}
-            className={`transition-colors whitespace-nowrap shrink-0 ${
+        {/* Zone 2: Clean Single-Line Navigation (Separate Dedicated URLs) */}
+        <nav className="hidden md:flex items-center gap-7 text-[13px] font-medium h-full">
+          <a
+            href="/"
+            onClick={(e) => {
+              e.preventDefault();
+              navigateMode('PRICING', '/');
+            }}
+            className={`h-full flex items-center transition-colors whitespace-nowrap shrink-0 border-b-2 ${
+              portalMode === 'PRICING'
+                ? 'text-slate-900 border-blue-600 font-semibold'
+                : 'text-slate-500 border-transparent hover:text-slate-900'
+            }`}
+          >
+            Pricing
+          </a>
+          <a
+            href="/products"
+            onClick={(e) => {
+              e.preventDefault();
+              navigateMode('PRODUCTS', '/products');
+            }}
+            className={`h-full flex items-center transition-colors whitespace-nowrap shrink-0 border-b-2 ${
+              portalMode === 'PRODUCTS'
+                ? 'text-slate-900 border-blue-600 font-semibold'
+                : 'text-slate-500 border-transparent hover:text-slate-900'
+            }`}
+          >
+            Products
+          </a>
+          <a
+            href="/checkout"
+            onClick={(e) => {
+              e.preventDefault();
+              navigateMode('CHECKOUT', session?.sessionToken ? `/checkout/${session.sessionToken}` : '/checkout');
+            }}
+            className={`h-full flex items-center transition-colors whitespace-nowrap shrink-0 border-b-2 ${
               portalMode === 'CHECKOUT'
-                ? 'text-emerald-400 underline underline-offset-8 font-semibold'
-                : 'text-slate-400 hover:text-white'
+                ? 'text-slate-900 border-blue-600 font-semibold'
+                : 'text-slate-500 border-transparent hover:text-slate-900'
             }`}
           >
-            Storefront Checkout (/checkout)
-          </button>
-          <button
-            type="button"
-            onClick={() => setPortalMode('TRACK_ORDER')}
-            className={`transition-colors whitespace-nowrap shrink-0 ${
+            Checkout
+          </a>
+          <a
+            href="/track-order"
+            onClick={(e) => {
+              e.preventDefault();
+              navigateMode('TRACK_ORDER', '/track-order');
+            }}
+            className={`h-full flex items-center transition-colors whitespace-nowrap shrink-0 border-b-2 ${
               portalMode === 'TRACK_ORDER'
-                ? 'text-emerald-400 underline underline-offset-8 font-semibold'
-                : 'text-slate-400 hover:text-white'
+                ? 'text-slate-900 border-blue-600 font-semibold'
+                : 'text-slate-500 border-transparent hover:text-slate-900'
             }`}
           >
-            Track Order (/track-order)
-          </button>
-          <button
-            type="button"
-            onClick={() => setOpenPolicyModalId('ALL')}
-            className="text-slate-300 hover:text-emerald-400 transition-colors whitespace-nowrap shrink-0 flex items-center gap-1"
+            Track Order
+          </a>
+          <a
+            href="/policies"
+            onClick={(e) => {
+              e.preventDefault();
+              navigateMode('POLICIES', '/policies');
+            }}
+            className={`h-full flex items-center transition-colors whitespace-nowrap shrink-0 border-b-2 ${
+              portalMode === 'POLICIES'
+                ? 'text-slate-900 border-blue-600 font-semibold'
+                : 'text-slate-500 border-transparent hover:text-slate-900'
+            }`}
           >
-            <FileText className="w-3.5 h-3.5 text-emerald-400" />
-            Xperiserv.in Policies
-          </button>
+            Policies
+          </a>
+          <a
+            href="/account"
+            onClick={(e) => {
+              e.preventDefault();
+              navigateMode('ACCOUNT', '/account');
+            }}
+            className={`h-full flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 border-b-2 ${
+              portalMode === 'ACCOUNT'
+                ? 'text-slate-900 border-blue-600 font-semibold'
+                : 'text-slate-500 border-transparent hover:text-slate-900'
+            }`}
+          >
+            <User className="w-3.5 h-3.5" />
+            <span>My Account</span>
+          </a>
         </nav>
 
-        <div className="flex items-center gap-2.5 shrink-0">
-          <div className="flex items-center gap-1.5 bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs">
-            <Globe className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+        {/* Zone 3: Currency Switcher + Mobile Menu Toggle */}
+        <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs border border-slate-200 bg-slate-50 text-slate-800 hover:border-slate-300 transition-colors">
+            <Globe className="w-3.5 h-3.5 text-blue-600 shrink-0" />
             <select
               aria-label="Display Currency"
               value={selectedCurrency}
               onChange={(e) => setSelectedCurrency(e.target.value)}
-              className="bg-transparent text-slate-100 font-mono focus:outline-none cursor-pointer"
+              className="bg-transparent font-mono text-xs text-slate-800 focus:outline-none cursor-pointer"
             >
               {Object.values(geoInfo.currencies || DEFAULT_CURRENCIES).map((c: any) => (
-                <option key={c.code} value={c.code} className="bg-slate-900 text-slate-100">
+                <option key={c.code} value={c.code} className="bg-white text-slate-900">
                   {c.code} ({c.symbol})
                 </option>
               ))}
             </select>
           </div>
+          <button
+            type="button"
+            aria-label="Toggle navigation menu"
+            onClick={() => setMobileMenuOpen((v) => !v)}
+            className="md:hidden p-2 rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 transition-colors"
+          >
+            {mobileMenuOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
+          </button>
         </div>
       </header>
+
+      {/* Responsive Mobile Navigation Drawer */}
+      {mobileMenuOpen && (
+        <div className="md:hidden bg-white border-b border-slate-200 shadow-lg px-4 py-3 space-y-1 z-40">
+          {[
+            { label: 'Pricing', mode: 'PRICING' as CustomerPortalMode, path: '/' },
+            { label: 'Products', mode: 'PRODUCTS' as CustomerPortalMode, path: '/products' },
+            {
+              label: 'Checkout',
+              mode: 'CHECKOUT' as CustomerPortalMode,
+              path: session?.sessionToken ? `/checkout/${session.sessionToken}` : '/checkout',
+            },
+            { label: 'Track Order', mode: 'TRACK_ORDER' as CustomerPortalMode, path: '/track-order' },
+            { label: 'My Account', mode: 'ACCOUNT' as CustomerPortalMode, path: '/account' },
+            { label: 'Policies', mode: 'POLICIES' as CustomerPortalMode, path: '/policies' },
+          ].map((navItem) => (
+            <a
+              key={navItem.label}
+              href={navItem.path}
+              onClick={(e) => {
+                e.preventDefault();
+                navigateMode(navItem.mode, navItem.path);
+              }}
+              className={`block px-3.5 py-2.5 rounded-xl text-sm transition-colors ${
+                portalMode === navItem.mode
+                  ? 'bg-blue-50 text-emerald-800 font-semibold'
+                  : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+              }`}
+            >
+              {navItem.label}
+            </a>
+          ))}
+        </div>
+      )}
 
       {/* ===================================================================== */}
       {/* MODE 1: DEDICATED SINGLE-PRODUCT PRIVATE PURCHASE LINK (/pay/:token)  */}
@@ -1137,15 +1341,15 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
         <main className="flex-1 max-w-6xl w-full mx-auto px-6 py-8 space-y-6">
           {privatePaymentResult && !privateLinkData?.valid ? (
             /* Customer just completed payment on a single-use/final-use link: ALWAYS show verified receipt! */
-            <div className="bg-slate-900 border border-emerald-500/40 rounded-2xl p-8 max-w-3xl mx-auto space-y-6 text-slate-100">
-              <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-800 pb-5">
+            <div className="bg-white border border-emerald-300 rounded-2xl p-8 max-w-3xl mx-auto space-y-6 text-slate-900">
+              <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-200 pb-5">
                 <div className="flex items-center gap-3">
-                  <CheckCircle2 className="w-9 h-9 text-emerald-400 shrink-0" />
+                  <CheckCircle2 className="w-9 h-9 text-blue-600 shrink-0" />
                   <div>
-                    <h1 className="text-lg font-bold text-white">{effectiveThankYouTitle}</h1>
-                    <p className="text-xs text-slate-400">
+                    <h1 className="text-lg font-bold text-slate-900">{effectiveThankYouTitle}</h1>
+                    <p className="text-xs text-slate-500">
                       Order ID:{' '}
-                      <span className="font-mono text-emerald-400 font-semibold">
+                      <span className="font-mono text-blue-600 font-semibold">
                         {privatePaymentResult.order?.orderNumber}
                       </span>{' '}
                       · Policy Accepted:{' '}
@@ -1162,7 +1366,7 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                       setTrackedData(null);
                       setPortalMode('TRACK_ORDER');
                     }}
-                    className="px-3.5 py-2 text-xs font-semibold bg-emerald-600 text-white rounded-lg hover:bg-emerald-500"
+                    className="px-3.5 py-2 text-xs font-semibold bg-blue-600 text-white rounded-lg hover:bg-blue-500"
                   >
                     Track Order
                   </button>
@@ -1172,7 +1376,7 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                       setRedirectCancelled(true);
                       setCustomerInvoiceOrder(privatePaymentResult.order);
                     }}
-                    className="px-3.5 py-2 text-xs font-medium bg-slate-800 text-slate-200 rounded-lg border border-slate-700 hover:bg-slate-700"
+                    className="px-3.5 py-2 text-xs font-medium bg-slate-100 text-slate-800 rounded-lg border border-slate-300 hover:bg-slate-200"
                   >
                     Download GST Invoice
                   </button>
@@ -1180,20 +1384,20 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
               </div>
 
               {effectiveThankYouMessage && (
-                <div className="bg-emerald-950/30 border border-emerald-500/30 rounded-lg p-3.5 text-xs text-emerald-100 leading-relaxed">
+                <div className="bg-blue-50/80 border border-blue-200 rounded-lg p-3.5 text-xs text-emerald-100 leading-relaxed">
                   {effectiveThankYouMessage}
                 </div>
               )}
 
               {effectiveRedirectUrl && (
-                <div className="bg-slate-950 border border-emerald-500/40 rounded-lg p-3.5 flex flex-wrap items-center justify-between gap-3 text-xs">
-                  <div className="text-slate-300">
+                <div className="bg-slate-50 border border-emerald-300 rounded-lg p-3.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+                  <div className="text-slate-700">
                     {redirectCancelled ? (
                       <span>Auto-redirect paused. You can continue anytime:</span>
                     ) : (
                       <span>
                         Redirecting automatically in{' '}
-                        <span className="font-mono font-bold text-emerald-400">
+                        <span className="font-mono font-bold text-blue-600">
                           {redirectCountdown ?? effectiveRedirectDelay}s
                         </span>
                         ...
@@ -1204,7 +1408,7 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                     <a
                       href={effectiveRedirectUrl}
                       rel="noopener noreferrer"
-                      className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold inline-flex items-center gap-1"
+                      className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold inline-flex items-center gap-1"
                     >
                       Continue Now
                       <ExternalLink className="w-3 h-3" />
@@ -1213,7 +1417,7 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                       <button
                         type="button"
                         onClick={() => setRedirectCancelled(true)}
-                        className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300"
+                        className="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700"
                       >
                         Stay on Receipt
                       </button>
@@ -1222,59 +1426,59 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                 </div>
               )}
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs bg-slate-950 border border-slate-800 rounded-lg p-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs bg-slate-50 border border-slate-200 rounded-lg p-4">
                 <div>
                   <span className="text-slate-500 block">Order ID</span>
-                  <span className="font-mono text-emerald-400 font-bold text-sm">
+                  <span className="font-mono text-blue-600 font-bold text-sm">
                     {privatePaymentResult.order?.orderNumber}
                   </span>
                 </div>
                 <div>
                   <span className="text-slate-500 block">Gateway Transaction ID</span>
-                  <span className="font-mono text-white">
+                  <span className="font-mono text-slate-900">
                     {privatePaymentResult.payment?.transactionId}
                   </span>
                 </div>
                 <div>
                   <span className="text-slate-500 block">Payment Gateway</span>
-                  <span className="font-mono text-slate-200">
+                  <span className="font-mono text-slate-800">
                     {privatePaymentResult.payment?.gatewayCode || 'Verified Gateway'}
                   </span>
                 </div>
                 <div>
                   <span className="text-slate-500 block">Amount Verified</span>
-                  <span className="font-mono text-emerald-400 font-bold">
+                  <span className="font-mono text-blue-600 font-bold">
                     {formatINR(privatePaymentResult.order?.totalAmountPaise)}
                   </span>
                 </div>
               </div>
             </div>
           ) : privateLinkLoading ? (
-            <div className="bg-slate-900 border border-slate-800 rounded-xl p-12 text-center text-xs text-slate-400">
-              Validating cryptographic purchase token with checkout.xperiserv.in...
+            <div className="bg-white border border-slate-200 rounded-xl p-12 text-center text-xs text-slate-500">
+              Validating cryptographic purchase token with allienticlab.in...
             </div>
           ) : !privateLinkData?.valid ? (
             /* Professional Expired / Revoked / Unavailable Purchase Link Page */
-            <div className="bg-slate-900 border border-rose-900/60 rounded-2xl p-8 max-w-2xl mx-auto text-center space-y-5">
-              <div className="w-12 h-12 rounded-full bg-rose-500/15 border border-rose-500/40 flex items-center justify-center text-rose-400 mx-auto">
+            <div className="bg-white border border-rose-200 rounded-2xl p-8 max-w-2xl mx-auto text-center space-y-5">
+              <div className="w-12 h-12 rounded-full bg-rose-50 border border-rose-300 flex items-center justify-center text-rose-600 mx-auto">
                 <AlertTriangle className="w-6 h-6" />
               </div>
               <div className="space-y-1.5">
-                <div className="text-xs font-mono uppercase tracking-wider text-rose-400">
+                <div className="text-xs font-mono uppercase tracking-wider text-rose-600">
                   Link Status: {privateLinkData?.reason || 'UNAVAILABLE'}
                 </div>
-                <h1 className="text-xl font-bold text-white">
+                <h1 className="text-xl font-bold text-slate-900">
                   Purchase Link Unavailable or Limit Reached
                 </h1>
-                <p className="text-xs text-slate-400 max-w-lg mx-auto leading-relaxed">
+                <p className="text-xs text-slate-500 max-w-lg mx-auto leading-relaxed">
                   {privateLinkData?.message ||
                     'This purchase link has expired, reached its maximum allowed purchase limit, or been revoked by an administrator.'}
                 </p>
               </div>
-              <div className="bg-slate-950 border border-slate-800 rounded-xl p-4 text-xs text-slate-400 space-y-1">
+              <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 text-xs text-slate-500 space-y-1">
                 <div>
                   Need a renewed purchase allocation link? Contact{' '}
-                  <span className="font-mono text-emerald-400">support@xperiserv.in</span>
+                  <span className="font-mono text-blue-600">support@allienticlab.in</span>
                 </div>
                 <div className="text-[11px] font-mono text-slate-500">
                   Token Enumeration &amp; Replay Protection Active · SHA-256 Verified
@@ -1284,7 +1488,7 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                 <button
                   type="button"
                   onClick={() => setPortalMode('TRACK_ORDER')}
-                  className="px-4 py-2 text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg border border-slate-700"
+                  className="px-4 py-2 text-xs font-medium bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-lg border border-slate-300"
                 >
                   Track Existing Order
                 </button>
@@ -1333,8 +1537,8 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
               return (
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
                   {/* Left Column: Dedicated Single-Product Summary */}
-                  <section className="lg:col-span-5 bg-slate-900 border border-slate-800 rounded-xl p-6 space-y-5 text-slate-100">
-                    <div className="flex items-center justify-between border-b border-slate-800 pb-4 gap-2">
+                  <section className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-6 space-y-5 text-slate-900">
+                    <div className="flex items-center justify-between border-b border-slate-200 pb-4 gap-2">
                       <div>
                         <span
                           className="text-[11px] font-mono uppercase font-semibold"
@@ -1348,15 +1552,15 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                             ? 'Dedicated Private Product Checkout'
                             : 'Direct Product Custom Link Checkout'}
                         </span>
-                        <h2 className="text-base font-bold text-white mt-0.5">{pProd.name}</h2>
+                        <h2 className="text-base font-bold text-slate-900 mt-0.5">{pProd.name}</h2>
                       </div>
-                      <span className="px-2.5 py-1 rounded bg-slate-950 border border-slate-800 text-[11px] font-mono text-slate-300 shrink-0">
+                      <span className="px-2.5 py-1 rounded bg-slate-50 border border-slate-200 text-[11px] font-mono text-slate-700 shrink-0">
                         {pProd.sku}
                       </span>
                     </div>
 
                     {pProd.imageUrl && (
-                      <div className="rounded-xl overflow-hidden border border-slate-800 h-44 bg-slate-950">
+                      <div className="rounded-xl overflow-hidden border border-slate-200 h-44 bg-slate-50">
                         <img
                           src={pProd.imageUrl}
                           alt={pProd.name}
@@ -1366,14 +1570,14 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                       </div>
                     )}
 
-                    <p className="text-xs text-slate-300 leading-relaxed">{pProd.description}</p>
+                    <p className="text-xs text-slate-700 leading-relaxed">{pProd.description}</p>
 
                     {/* Zoho Checkout Pricing Mode: Customer-Entered Amount / Donations */}
                     {isCustomerAmountMode && (
-                      <div className="bg-slate-950 border border-slate-700 rounded-xl p-4 space-y-3">
+                      <div className="bg-slate-50 border border-slate-300 rounded-xl p-4 space-y-3">
                         <div className="flex items-center justify-between text-xs">
-                          <span className="font-semibold text-white">Enter Amount (INR)</span>
-                          <span className="text-[11px] font-mono text-slate-400">
+                          <span className="font-semibold text-slate-900">Enter Amount (INR)</span>
+                          <span className="text-[11px] font-mono text-slate-500">
                             Min {formatBaseINR(linkZohoCfg.minAmountPaise || 1000)}
                             {linkZohoCfg.maxAmountPaise
                               ? ` · Max ${formatBaseINR(linkZohoCfg.maxAmountPaise)}`
@@ -1395,8 +1599,8 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                                     }}
                                     className={`px-3 py-1.5 rounded-lg text-xs font-mono font-semibold border transition-colors ${
                                       activeChip
-                                        ? 'text-white border-transparent'
-                                        : 'bg-slate-900 border-slate-800 text-slate-300 hover:text-white'
+                                        ? 'text-slate-900 border-transparent'
+                                        : 'bg-white border-slate-200 text-slate-700 hover:text-slate-900'
                                     }`}
                                     style={
                                       activeChip ? { backgroundColor: accentStyle.hex } : undefined
@@ -1408,8 +1612,8 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                               })}
                             </div>
                           )}
-                        <div className="flex items-center bg-slate-900 border border-slate-700 rounded-lg overflow-hidden">
-                          <span className="px-3 py-2 text-sm font-mono font-bold text-slate-400 border-r border-slate-800">
+                        <div className="flex items-center bg-white border border-slate-300 rounded-lg overflow-hidden">
+                          <span className="px-3 py-2 text-sm font-mono font-bold text-slate-500 border-r border-slate-200">
                             ₹
                           </span>
                           <input
@@ -1427,7 +1631,7 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                               setLinkCouponPreview(null);
                             }}
                             placeholder="Enter custom INR amount"
-                            className="flex-1 bg-transparent px-3 py-2 text-sm font-mono font-bold text-white focus:outline-none"
+                            className="flex-1 bg-transparent px-3 py-2 text-sm font-mono font-bold text-slate-900 focus:outline-none"
                           />
                         </div>
                       </div>
@@ -1435,14 +1639,14 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
 
                     {/* Zoho Checkout Pricing Mode: Recurring Plan Summary */}
                     {isRecurringMode && (
-                      <div className="bg-slate-950 border border-indigo-500/40 rounded-xl p-3.5 space-y-1.5 text-xs">
-                        <div className="flex items-center gap-2 font-semibold text-indigo-300">
+                      <div className="bg-slate-50 border border-indigo-300 rounded-xl p-3.5 space-y-1.5 text-xs">
+                        <div className="flex items-center gap-2 font-semibold text-indigo-700">
                           <Repeat className="w-3.5 h-3.5" />
                           <span>
                             Recurring Subscription · {formatINR(unitPaise)} / {recurringIntervalLabel}
                           </span>
                         </div>
-                        <div className="text-[11px] text-slate-400">
+                        <div className="text-[11px] text-slate-500">
                           {linkZohoCfg.billingCycles && linkZohoCfg.billingCycles > 0
                             ? `Billed for ${linkZohoCfg.billingCycles} billing cycles.`
                             : 'Auto-renews until cancelled.'}
@@ -1453,34 +1657,34 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                       </div>
                     )}
 
-                    <div className="bg-slate-950 border border-slate-800 rounded-lg p-3.5 space-y-2 text-xs">
+                    <div className="bg-slate-50 border border-slate-200 rounded-lg p-3.5 space-y-2 text-xs">
                       <div className="flex justify-between">
-                        <span className="text-slate-400">
+                        <span className="text-slate-500">
                           {isCustomerAmountMode
                             ? 'Selected Contribution'
                             : isRecurringMode
                             ? `Plan Price (per ${recurringIntervalLabel})`
                             : 'Unit Price'}
                         </span>
-                        <span className="font-mono font-semibold text-white">
+                        <span className="font-mono font-semibold text-slate-900">
                           {formatINR(unitPaise)}
                         </span>
                       </div>
                       <div className="flex justify-between">
-                        <span className="text-slate-400">HSN / SAC Classification</span>
-                        <span className="font-mono text-slate-300">{pProd.hsnSacCode}</span>
+                        <span className="text-slate-500">HSN / SAC Classification</span>
+                        <span className="font-mono text-slate-700">{pProd.hsnSacCode}</span>
                       </div>
                       <div className="flex justify-between">
-                        <span className="text-slate-400">Link Usage Allocation</span>
-                        <span className="font-mono text-emerald-400">
+                        <span className="text-slate-500">Link Usage Allocation</span>
+                        <span className="font-mono text-blue-600">
                           {isUnlimitedUses
                             ? 'Unlimited Purchases'
                             : `${pLink.remainingUses} of ${pLink.maxPurchases} remaining`}
                         </span>
                       </div>
                       <div className="flex justify-between">
-                        <span className="text-slate-400">Link Expires</span>
-                        <span className="font-mono text-slate-300">
+                        <span className="text-slate-500">Link Expires</span>
+                        <span className="font-mono text-slate-700">
                           {pLink.neverExpires || new Date(pLink.expiresAt).getFullYear() >= 2090
                             ? 'Never Expires (Indefinite)'
                             : new Date(pLink.expiresAt).toLocaleDateString()}
@@ -1491,8 +1695,8 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                     {/* Quantity Selector (hidden for Customer-Entered Amount mode) */}
                     {!isCustomerAmountMode &&
                       (pLink.allowQuantity ? (
-                        <div className="flex items-center justify-between pt-2 border-t border-slate-800 text-xs">
-                          <span className="text-slate-300 font-medium">
+                        <div className="flex items-center justify-between pt-2 border-t border-slate-200 text-xs">
+                          <span className="text-slate-700 font-medium">
                             Select Quantity (Max {pProd.maxQuantityPerOrder})
                           </span>
                           <div className="flex items-center gap-2">
@@ -1502,11 +1706,11 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                                 setPrivateQuantity((q) => Math.max(1, q - 1));
                                 setLinkCouponPreview(null);
                               }}
-                              className="w-7 h-7 rounded bg-slate-950 border border-slate-800 text-white font-bold"
+                              className="w-7 h-7 rounded bg-slate-50 border border-slate-200 text-slate-900 font-bold"
                             >
                               -
                             </button>
-                            <span className="font-mono text-sm font-bold text-white w-8 text-center">
+                            <span className="font-mono text-sm font-bold text-slate-900 w-8 text-center">
                               {privateQuantity}
                             </span>
                             <button
@@ -1517,54 +1721,54 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                                 );
                                 setLinkCouponPreview(null);
                               }}
-                              className="w-7 h-7 rounded bg-slate-950 border border-slate-800 text-white font-bold"
+                              className="w-7 h-7 rounded bg-slate-50 border border-slate-200 text-slate-900 font-bold"
                             >
                               +
                             </button>
                           </div>
                         </div>
                       ) : (
-                        <div className="text-xs text-slate-400 pt-2 border-t border-slate-800">
-                          Quantity fixed to <span className="font-mono text-white">1 unit</span> by
+                        <div className="text-xs text-slate-500 pt-2 border-t border-slate-200">
+                          Quantity fixed to <span className="font-mono text-slate-900">1 unit</span> by
                           administrator link policy.
                         </div>
                       ))}
 
                     {/* Price, Setup Fee, Coupon Discount, GST & Shipping Breakdown */}
-                    <div className="space-y-2 pt-3 border-t border-slate-800 text-xs">
-                      <div className="flex justify-between text-slate-400">
+                    <div className="space-y-2 pt-3 border-t border-slate-200 text-xs">
+                      <div className="flex justify-between text-slate-500">
                         <span>
                           {isCustomerAmountMode
                             ? 'Amount'
                             : `Subtotal (${effectiveQty} × ${formatINR(unitPaise)})`}
                         </span>
-                        <span className="font-mono text-slate-200">{formatINR(baseLinePaise)}</span>
+                        <span className="font-mono text-slate-800">{formatINR(baseLinePaise)}</span>
                       </div>
                       {setupFeePaise > 0 && (
-                        <div className="flex justify-between text-slate-400">
+                        <div className="flex justify-between text-slate-500">
                           <span>One-Time Setup / Onboarding Fee</span>
-                          <span className="font-mono text-slate-200">{formatINR(setupFeePaise)}</span>
+                          <span className="font-mono text-slate-800">{formatINR(setupFeePaise)}</span>
                         </div>
                       )}
                       {discountPaise > 0 && linkCouponPreview && (
-                        <div className="flex justify-between text-emerald-400">
+                        <div className="flex justify-between text-blue-600">
                           <span>Coupon ({linkCouponPreview.code})</span>
                           <span className="font-mono font-semibold">
                             -{formatINR(discountPaise)}
                           </span>
                         </div>
                       )}
-                      <div className="flex justify-between text-slate-400">
+                      <div className="flex justify-between text-slate-500">
                         <span>GST ({pProd.taxRatePercent || 18}%)</span>
-                        <span className="font-mono text-slate-200">{formatINR(gstPaise)}</span>
+                        <span className="font-mono text-slate-800">{formatINR(gstPaise)}</span>
                       </div>
-                      <div className="flex justify-between text-slate-400">
+                      <div className="flex justify-between text-slate-500">
                         <span>Shipping &amp; Insured Handling</span>
-                        <span className="font-mono text-slate-200">
+                        <span className="font-mono text-slate-800">
                           {shipPaise > 0 ? formatINR(shipPaise) : 'Free Digital / SLA Delivery'}
                         </span>
                       </div>
-                      <div className="flex justify-between text-sm font-bold text-white pt-2 border-t border-slate-800">
+                      <div className="flex justify-between text-sm font-bold text-slate-900 pt-2 border-t border-slate-200">
                         <span>Final Payable Amount</span>
                         <span className="font-mono text-base" style={{ color: accentStyle.hex }}>
                           {formatINR(finalPayablePaise)}
@@ -1574,19 +1778,19 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                   </section>
 
                   {/* Right Column: Private Product Billing, Policy Acceptance & Gateway Payment */}
-                  <section className="lg:col-span-7 bg-slate-900 border border-slate-800 rounded-xl p-6 space-y-6 text-slate-100">
+                  <section className="lg:col-span-7 bg-white border border-slate-200 rounded-xl p-6 space-y-6 text-slate-900">
                     {privatePaymentResult ? (
                       <div className="space-y-6">
-                        <div className="flex items-start justify-between gap-4 border-b border-slate-800 pb-5">
+                        <div className="flex items-start justify-between gap-4 border-b border-slate-200 pb-5">
                           <div className="flex items-center gap-3">
-                            <CheckCircle2 className="w-8 h-8 text-emerald-400 shrink-0" />
+                            <CheckCircle2 className="w-8 h-8 text-blue-600 shrink-0" />
                             <div>
-                              <h2 className="text-lg font-bold text-white">
+                              <h2 className="text-lg font-bold text-slate-900">
                                 {effectiveThankYouTitle}
                               </h2>
-                              <p className="text-xs text-slate-400">
+                              <p className="text-xs text-slate-500">
                                 Order ID:{' '}
-                                <span className="font-mono text-emerald-400 font-semibold">
+                                <span className="font-mono text-blue-600 font-semibold">
                                   {privatePaymentResult.order?.orderNumber}
                                 </span>{' '}
                                 · Policy Accepted: {privatePaymentResult.order?.acceptedPolicyVersion}
@@ -1602,7 +1806,7 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                                 setTrackedData(null);
                                 setPortalMode('TRACK_ORDER');
                               }}
-                              className="px-3 py-2 text-xs font-semibold bg-emerald-600 text-white rounded-lg hover:bg-emerald-500"
+                              className="px-3 py-2 text-xs font-semibold bg-blue-600 text-white rounded-lg hover:bg-blue-500"
                             >
                               Track Order
                             </button>
@@ -1612,7 +1816,7 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                                 setRedirectCancelled(true);
                                 setCustomerInvoiceOrder(privatePaymentResult.order);
                               }}
-                              className="px-3 py-2 text-xs font-medium bg-slate-800 text-slate-200 rounded-lg border border-slate-700 hover:bg-slate-700"
+                              className="px-3 py-2 text-xs font-medium bg-slate-100 text-slate-800 rounded-lg border border-slate-300 hover:bg-slate-200"
                             >
                               Download GST Invoice
                             </button>
@@ -1620,20 +1824,20 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                         </div>
 
                         {effectiveThankYouMessage && (
-                          <div className="bg-emerald-950/30 border border-emerald-500/30 rounded-lg p-3.5 text-xs text-emerald-100 leading-relaxed">
+                          <div className="bg-blue-50/80 border border-blue-200 rounded-lg p-3.5 text-xs text-emerald-100 leading-relaxed">
                             {effectiveThankYouMessage}
                           </div>
                         )}
 
                         {effectiveRedirectUrl && (
-                          <div className="bg-slate-950 border border-emerald-500/40 rounded-lg p-3.5 flex flex-wrap items-center justify-between gap-3 text-xs">
-                            <div className="text-slate-300">
+                          <div className="bg-slate-50 border border-emerald-300 rounded-lg p-3.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+                            <div className="text-slate-700">
                               {redirectCancelled ? (
                                 <span>Auto-redirect paused. Continue anytime:</span>
                               ) : (
                                 <span>
                                   Redirecting automatically in{' '}
-                                  <span className="font-mono font-bold text-emerald-400">
+                                  <span className="font-mono font-bold text-blue-600">
                                     {redirectCountdown ?? effectiveRedirectDelay}s
                                   </span>
                                   ...
@@ -1644,7 +1848,7 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                               <a
                                 href={effectiveRedirectUrl}
                                 rel="noopener noreferrer"
-                                className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold inline-flex items-center gap-1"
+                                className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold inline-flex items-center gap-1"
                               >
                                 Continue Now
                                 <ExternalLink className="w-3 h-3" />
@@ -1653,7 +1857,7 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                                 <button
                                   type="button"
                                   onClick={() => setRedirectCancelled(true)}
-                                  className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300"
+                                  className="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700"
                                 >
                                   Stay on Receipt
                                 </button>
@@ -1662,28 +1866,28 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                           </div>
                         )}
 
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs bg-slate-950 border border-slate-800 rounded-lg p-4">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs bg-slate-50 border border-slate-200 rounded-lg p-4">
                           <div>
                             <span className="text-slate-500 block">Order ID</span>
-                            <span className="font-mono text-emerald-400 font-bold text-sm">
+                            <span className="font-mono text-blue-600 font-bold text-sm">
                               {privatePaymentResult.order?.orderNumber}
                             </span>
                           </div>
                           <div>
                             <span className="text-slate-500 block">Gateway Transaction ID</span>
-                            <span className="font-mono text-white">
+                            <span className="font-mono text-slate-900">
                               {privatePaymentResult.payment?.transactionId}
                             </span>
                           </div>
                           <div>
                             <span className="text-slate-500 block">Accepted Policy Version</span>
-                            <span className="font-mono text-slate-200">
+                            <span className="font-mono text-slate-800">
                               {privatePaymentResult.order?.acceptedPolicyVersion}
                             </span>
                           </div>
                           <div>
                             <span className="text-slate-500 block">Amount Verified</span>
-                            <span className="font-mono text-emerald-400 font-bold">
+                            <span className="font-mono text-blue-600 font-bold">
                               {formatINR(privatePaymentResult.order?.totalAmountPaise)}
                             </span>
                           </div>
@@ -1691,38 +1895,38 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                       </div>
                     ) : (
                       <form onSubmit={handleExecutePrivateLinkPayment} className="space-y-5">
-                        <div className="border-b border-slate-800 pb-4">
-                          <h1 className="text-lg font-bold text-white">
+                        <div className="border-b border-slate-200 pb-4">
+                          <h1 className="text-lg font-bold text-slate-900">
                             {isPrivateProduct
                               ? 'Complete Private Product Purchase'
                               : 'Complete Product Purchase'}
                           </h1>
-                          <p className="text-xs text-slate-400">
+                          <p className="text-xs text-slate-500">
                             {isPrivateProduct ? 'Restricted to ' : 'Direct checkout for '}
-                            <span className="text-slate-200">{pProd.name}</span> · Server-side
+                            <span className="text-slate-800">{pProd.name}</span> · Server-side
                             price &amp; signature verification enforced
                           </p>
                         </div>
 
                         {errorMessage && (
-                          <div className="bg-rose-950/50 border border-rose-800 text-rose-200 rounded-lg p-3 text-xs">
+                          <div className="bg-rose-50 border border-rose-200 text-rose-800 rounded-lg p-3 text-xs">
                             {errorMessage}
                           </div>
                         )}
 
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                           <div>
-                            <label className="block text-slate-400 mb-1">Customer Name *</label>
+                            <label className="block text-slate-500 mb-1">Customer Name *</label>
                             <input
                               type="text"
                               required
                               value={customerName}
                               onChange={(e) => setCustomerName(e.target.value)}
-                              className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-slate-100"
+                              className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-900"
                             />
                           </div>
                           <div className="sm:col-span-2">
-                            <label className="block text-slate-400 mb-1">
+                            <label className="block text-slate-500 mb-1">
                               Email Address (Verification Required) *
                             </label>
                             <div className="flex flex-wrap sm:flex-nowrap gap-2">
@@ -1735,10 +1939,10 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                                   setOtpErrorMessage(null);
                                 }}
                                 placeholder="you@example.com"
-                                className="flex-1 bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-slate-100 focus:outline-none focus:border-emerald-500"
+                                className="flex-1 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-900 focus:outline-none focus:border-blue-600"
                               />
                               {isCurrentEmailVerified ? (
-                                <span className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-emerald-950/70 border border-emerald-500/40 text-emerald-300 font-semibold whitespace-nowrap">
+                                <span className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-blue-50 border border-emerald-300 text-blue-700 font-semibold whitespace-nowrap">
                                   <CheckCircle2 className="w-3.5 h-3.5" />
                                   Verified
                                 </span>
@@ -1747,7 +1951,7 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                                   type="button"
                                   disabled={sendingOtp || otpCooldown > 0 || !customerEmail.trim()}
                                   onClick={handleSendEmailOtp}
-                                  className="px-3.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-emerald-300 font-semibold border border-emerald-500/30 whitespace-nowrap inline-flex items-center gap-1.5"
+                                  className="px-3.5 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 disabled:opacity-50 text-blue-700 font-semibold border border-blue-200 whitespace-nowrap inline-flex items-center gap-1.5"
                                 >
                                   <Mail className="w-3.5 h-3.5" />
                                   <span>
@@ -1766,10 +1970,10 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                             {!isCurrentEmailVerified &&
                               otpSentToEmail &&
                               otpSentToEmail === normalizedCustomerEmail && (
-                                <div className="mt-2.5 bg-slate-950 border border-emerald-500/30 rounded-lg p-3 space-y-2">
-                                  <div className="text-[11px] text-slate-300">
+                                <div className="mt-2.5 bg-slate-50 border border-blue-200 rounded-lg p-3 space-y-2">
+                                  <div className="text-[11px] text-slate-700">
                                     Enter the 6-digit verification code sent to{' '}
-                                    <span className="font-mono text-emerald-300">
+                                    <span className="font-mono text-blue-700">
                                       {otpSentToEmail}
                                     </span>
                                   </div>
@@ -1783,13 +1987,13 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                                         setOtpCodeInput(e.target.value.replace(/\D/g, '').slice(0, 6))
                                       }
                                       placeholder="6-digit code"
-                                      className="w-40 bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 font-mono text-sm tracking-[0.25em] text-center text-white focus:outline-none focus:border-emerald-500"
+                                      className="w-40 bg-white border border-slate-300 rounded-lg px-3 py-1.5 font-mono text-sm tracking-[0.25em] text-center text-slate-900 focus:outline-none focus:border-blue-600"
                                     />
                                     <button
                                       type="button"
                                       disabled={verifyingOtp || otpCodeInput.length !== 6}
                                       onClick={handleVerifyEmailOtp}
-                                      className="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-semibold"
+                                      className="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-semibold"
                                     >
                                       {verifyingOtp ? 'Verifying...' : 'Verify Email'}
                                     </button>
@@ -1798,30 +2002,30 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                               )}
 
                             {otpStatusMessage && !otpErrorMessage && (
-                              <div className="mt-1.5 text-[11px] text-emerald-400">
+                              <div className="mt-1.5 text-[11px] text-blue-600">
                                 {otpStatusMessage}
                               </div>
                             )}
                             {otpErrorMessage && (
-                              <div className="mt-1.5 text-[11px] text-rose-400">
+                              <div className="mt-1.5 text-[11px] text-rose-600">
                                 {otpErrorMessage}
                               </div>
                             )}
                           </div>
                           <div>
-                            <label className="block text-slate-400 mb-1">Mobile Number *</label>
+                            <label className="block text-slate-500 mb-1">Mobile Number *</label>
                             <input
                               type="tel"
                               required
                               value={customerMobile}
                               onChange={(e) => setCustomerMobile(e.target.value)}
-                              className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 font-mono text-slate-100"
+                              className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 font-mono text-slate-900"
                             />
                           </div>
                           {linkZohoCfg.collectGstin !== false && (
                             <>
                               <div>
-                                <label className="block text-slate-400 mb-1">
+                                <label className="block text-slate-500 mb-1">
                                   Customer GSTIN (Optional — 15-Digit GST No.)
                                 </label>
                                 <input
@@ -1830,11 +2034,11 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                                   value={customerGstin}
                                   onChange={(e) => setCustomerGstin(e.target.value.toUpperCase())}
                                   placeholder="15-character GSTIN"
-                                  className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 font-mono text-slate-100 uppercase"
+                                  className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 font-mono text-slate-900 uppercase"
                                 />
                               </div>
                               <div>
-                                <label className="block text-slate-400 mb-1">
+                                <label className="block text-slate-500 mb-1">
                                   Company / Legal Entity Name (Optional)
                                 </label>
                                 <input
@@ -1842,14 +2046,14 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                                   value={companyName}
                                   onChange={(e) => setCompanyName(e.target.value)}
                                   placeholder="Company or Organization"
-                                  className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-slate-100"
+                                  className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-900"
                                 />
                               </div>
                             </>
                           )}
                           {linkZohoCfg.allowCoupons !== false && (
                             <div>
-                              <label className="block text-slate-400 mb-1">
+                              <label className="block text-slate-500 mb-1">
                                 Promo / Discount Coupon (Optional)
                               </label>
                               <div className="flex gap-1.5">
@@ -1862,19 +2066,19 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                                     if (linkCouponError) setLinkCouponError(null);
                                   }}
                                   placeholder="Enter promo code"
-                                  className="flex-1 bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 font-mono text-slate-100"
+                                  className="flex-1 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 font-mono text-slate-900"
                                 />
                                 <button
                                   type="button"
                                   disabled={validatingLinkCoupon || !couponInput.trim()}
                                   onClick={() => handleValidateLinkCoupon(subPaise)}
-                                  className="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-emerald-300 font-semibold border border-slate-700 whitespace-nowrap"
+                                  className="px-3 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 disabled:opacity-50 text-blue-700 font-semibold border border-slate-300 whitespace-nowrap"
                                 >
                                   {validatingLinkCoupon ? '...' : 'Apply'}
                                 </button>
                               </div>
                               {linkCouponPreview && (
-                                <div className="mt-1 text-[11px] text-emerald-400 flex items-center gap-1">
+                                <div className="mt-1 text-[11px] text-blue-600 flex items-center gap-1">
                                   <Tag className="w-3 h-3" />
                                   <span>
                                     Applied {linkCouponPreview.code}: -{formatINR(discountPaise)}
@@ -1882,25 +2086,25 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                                 </div>
                               )}
                               {linkCouponError && (
-                                <div className="mt-1 text-[11px] text-rose-400">
+                                <div className="mt-1 text-[11px] text-rose-600">
                                   {linkCouponError}
                                 </div>
                               )}
                             </div>
                           )}
                           <div>
-                            <label className="block text-slate-400 mb-1">Billing Address *</label>
+                            <label className="block text-slate-500 mb-1">Billing Address *</label>
                             <input
                               type="text"
                               required
                               value={billingAddressText}
                               onChange={(e) => setBillingAddressText(e.target.value)}
-                              className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-slate-100"
+                              className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-900"
                             />
                           </div>
                           {(shipPaise > 0 || linkZohoCfg.collectShippingAddress) && (
                             <div className="sm:col-span-2">
-                              <label className="block text-slate-400 mb-1">
+                              <label className="block text-slate-500 mb-1">
                                 Shipping / Delivery Address *
                               </label>
                               <input
@@ -1908,7 +2112,7 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                                 required
                                 value={shippingAddressText}
                                 onChange={(e) => setShippingAddressText(e.target.value)}
-                                className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-slate-100"
+                                className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-900"
                               />
                             </div>
                           )}
@@ -1917,8 +2121,8 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                         {/* Zoho Checkout Dynamic Custom Form Fields */}
                         {Array.isArray(linkZohoCfg.customFields) &&
                           linkZohoCfg.customFields.length > 0 && (
-                            <div className="bg-slate-950 border border-slate-800 rounded-xl p-4 space-y-3 text-xs">
-                              <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                            <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-3 text-xs">
+                              <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                                 Additional Details
                               </div>
                               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1928,7 +2132,7 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                                     return (
                                       <label
                                         key={field.id}
-                                        className="sm:col-span-2 flex items-center gap-2 text-slate-200 cursor-pointer"
+                                        className="sm:col-span-2 flex items-center gap-2 text-slate-800 cursor-pointer"
                                       >
                                         <input
                                           type="checkbox"
@@ -1940,7 +2144,7 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                                               [field.id]: e.target.checked,
                                             }))
                                           }
-                                          className="rounded border-slate-700 bg-slate-900"
+                                          className="rounded border-slate-300 bg-white"
                                         />
                                         <span>
                                           {field.label}
@@ -1952,7 +2156,7 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                                   if (field.type === 'select') {
                                     return (
                                       <div key={field.id}>
-                                        <label className="block text-slate-400 mb-1">
+                                        <label className="block text-slate-500 mb-1">
                                           {field.label}
                                           {field.required ? ' *' : ''}
                                         </label>
@@ -1965,7 +2169,7 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                                               [field.id]: e.target.value,
                                             }))
                                           }
-                                          className="w-full bg-slate-900 border border-slate-800 rounded-lg px-3 py-2 text-slate-100"
+                                          className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-slate-900"
                                         >
                                           <option value="">
                                             {field.placeholder || 'Select an option'}
@@ -1981,7 +2185,7 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                                   }
                                   return (
                                     <div key={field.id}>
-                                      <label className="block text-slate-400 mb-1">
+                                      <label className="block text-slate-500 mb-1">
                                         {field.label}
                                         {field.required ? ' *' : ''}
                                       </label>
@@ -1996,7 +2200,7 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                                           }))
                                         }
                                         placeholder={field.placeholder || ''}
-                                        className="w-full bg-slate-900 border border-slate-800 rounded-lg px-3 py-2 text-slate-100"
+                                        className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-slate-900"
                                       />
                                     </div>
                                   );
@@ -2007,7 +2211,7 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
 
                         {/* Payment Gateway Selection: PayU India, Easebuzz, Zoho Payments (Domestic India), PayPal, or PayGlocal */}
                         <div className="space-y-2">
-                          <label className="block text-xs font-semibold text-slate-300">
+                          <label className="block text-xs font-semibold text-slate-700">
                             Select Payment Gateway
                           </label>
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -2051,48 +2255,88 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                                   }}
                                   className={`text-left p-3.5 rounded-xl border transition-colors ${
                                     isSelected
-                                      ? 'bg-emerald-950/35 border-emerald-500 text-white'
-                                      : 'bg-slate-950 border-slate-800 text-slate-300'
+                                      ? 'bg-blue-50/85 border-blue-600 text-white'
+                                      : 'bg-slate-50 border-slate-200 text-slate-700'
                                   }`}
                                 >
                                   <div className="flex items-center justify-between">
-                                    <span className="text-xs font-bold text-white">{label}</span>
-                                    <span className="text-[11px] font-mono text-emerald-400">
+                                    <span className="text-xs font-bold text-slate-900">{label}</span>
+                                    <span className="text-[11px] font-mono text-blue-600">
                                       {isSelected ? 'Selected' : 'Select'}
                                     </span>
                                   </div>
-                                  <p className="text-[11px] text-slate-400 mt-1">{desc}</p>
+                                  <p className="text-[11px] text-slate-500 mt-1">{desc}</p>
                                 </button>
                               );
                             })}
                           </div>
                           {domesticHiddenByRegionOrCurrency && (
-                            <p className="text-[11px] text-slate-400">
+                            <p className="text-[11px] text-slate-500">
                               Easebuzz and Zoho Payments support Domestic India (INR) orders only — international currencies route via PayGlocal / PayPal.
                             </p>
                           )}
                           {selectedGatewayCode === 'PAYPAL' && selectedCurrency === 'INR' && (
-                            <p className="text-[11px] text-blue-300 bg-blue-950/30 border border-blue-500/30 rounded-lg px-3 py-1.5">
+                            <p className="text-[11px] text-blue-700 bg-blue-50/80 border border-blue-200 rounded-lg px-3 py-1.5">
                               PayPal processes international checkout in USD — your INR total will be automatically converted to USD on PayPal&apos;s secure page.
                             </p>
+                          )}
+                          {selectedGatewayCode === 'ZOHO_PAYMENTS' && selectedCurrency === 'INR' && (
+                            <div className="bg-slate-50 border border-blue-200 rounded-xl p-3.5 space-y-2.5 text-xs">
+                              <label className="flex items-start gap-2.5 cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  checked={enableZohoAutoPay}
+                                  onChange={(e) => setEnableZohoAutoPay(e.target.checked)}
+                                  className="mt-0.5 rounded border-slate-300 text-emerald-500 focus:ring-emerald-500"
+                                />
+                                <div>
+                                  <span className="font-semibold text-slate-900">
+                                    Enable UPI AutoPay (Zoho Mandates)
+                                  </span>
+                                  <p className="text-[11px] text-slate-500 mt-0.5">
+                                    Authorize recurring INR debits via your UPI app (₹1 mandate authorization · 24h NPCI pre-debit notice).
+                                  </p>
+                                </div>
+                              </label>
+                              {enableZohoAutoPay && (
+                                <div className="pl-6 flex flex-wrap items-center gap-2">
+                                  <span className="text-[11px] text-slate-500">Billing cycle:</span>
+                                  <select
+                                    value={zohoAutoPayFrequency}
+                                    onChange={(e) =>
+                                      setZohoAutoPayFrequency(e.target.value as any)
+                                    }
+                                    className="bg-white border border-slate-300 rounded-lg px-2.5 py-1 text-[11px] text-slate-900"
+                                  >
+                                    <option value="monthly">Monthly</option>
+                                    <option value="weekly">Weekly</option>
+                                    <option value="fortnightly">Fortnightly</option>
+                                    <option value="bi_monthly">Bi-Monthly</option>
+                                    <option value="half_yearly">Half-Yearly</option>
+                                    <option value="yearly">Yearly</option>
+                                    <option value="as_presented">As Presented</option>
+                                  </select>
+                                </div>
+                              )}
+                            </div>
                           )}
                         </div>
 
                         {/* Mandatory Xperiserv.in Terms & Privacy Policy Acceptance Checkbox */}
-                        <div className="bg-slate-950 border border-slate-800 rounded-xl p-4 space-y-2.5 text-xs">
+                        <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-2.5 text-xs">
                           <label className="flex items-start gap-2.5 cursor-pointer">
                             <input
                               type="checkbox"
                               checked={acceptedTermsAndPrivacy}
                               onChange={(e) => setAcceptedTermsAndPrivacy(e.target.checked)}
-                              className="mt-0.5 rounded border-slate-700 text-emerald-500 focus:ring-emerald-500"
+                              className="mt-0.5 rounded border-slate-300 text-emerald-500 focus:ring-emerald-500"
                             />
-                            <span className="text-slate-300 leading-relaxed">
+                            <span className="text-slate-700 leading-relaxed">
                               I accept the{' '}
                               <button
                                 type="button"
                                 onClick={() => setOpenPolicyModalId('terms-and-conditions')}
-                                className="text-emerald-400 hover:underline font-medium"
+                                className="text-blue-600 hover:underline font-medium"
                               >
                                 Terms &amp; Conditions
                               </button>
@@ -2100,7 +2344,7 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                               <button
                                 type="button"
                                 onClick={() => setOpenPolicyModalId('privacy-policy')}
-                                className="text-emerald-400 hover:underline font-medium"
+                                className="text-blue-600 hover:underline font-medium"
                               >
                                 Privacy Policy
                               </button>
@@ -2108,7 +2352,7 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                               <button
                                 type="button"
                                 onClick={() => setOpenPolicyModalId('refund-and-cancellation')}
-                                className="text-emerald-400 hover:underline font-medium"
+                                className="text-blue-600 hover:underline font-medium"
                               >
                                 Refund &amp; Cancellation Policy
                               </button>
@@ -2116,11 +2360,11 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                               <button
                                 type="button"
                                 onClick={() => setOpenPolicyModalId('payment-terms')}
-                                className="text-emerald-400 hover:underline font-medium"
+                                className="text-blue-600 hover:underline font-medium"
                               >
                                 Payment Terms
                               </button>{' '}
-                              of <strong>XperiServ Technologies (xperiserv.in)</strong>.
+                              of <strong>{COMPANY_LEGAL_NAME}</strong>.
                             </span>
                           </label>
                           <div className="text-[11px] font-mono text-slate-500 pl-6">
@@ -2130,8 +2374,8 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                         </div>
 
                         {externalRedirectUrl && (
-                          <div className="bg-emerald-950/50 border border-emerald-500/50 rounded-xl p-4 space-y-2.5 text-xs">
-                            <div className="font-semibold text-emerald-300">
+                          <div className="bg-blue-50 border border-emerald-400 rounded-xl p-4 space-y-2.5 text-xs">
+                            <div className="font-semibold text-blue-700">
                               {selectedGatewayCode === 'ZOHO_PAYMENTS'
                                 ? 'Zoho Payments'
                                 : selectedGatewayCode === 'EASEBUZZ'
@@ -2141,7 +2385,7 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                                 : 'PayGlocal'}{' '}
                               Secure Checkout Session Ready
                             </div>
-                            <p className="text-slate-300 leading-relaxed">
+                            <p className="text-slate-700 leading-relaxed">
                               Click below to open{' '}
                               {selectedGatewayCode === 'ZOHO_PAYMENTS'
                                 ? 'Zoho Payments'
@@ -2156,7 +2400,7 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                               href={externalRedirectUrl}
                               target="_top"
                               rel="noopener noreferrer"
-                              className="w-full py-3 px-5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-sm flex items-center justify-center gap-2 transition-colors"
+                              className="w-full py-3 px-5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm flex items-center justify-center gap-2 transition-colors"
                             >
                               <ExternalLink className="w-4 h-4" />
                               <span>
@@ -2175,8 +2419,8 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                         )}
 
                         {!isCurrentEmailVerified && (
-                          <div className="bg-amber-950/35 border border-amber-500/35 rounded-xl px-3.5 py-2.5 text-xs text-amber-200 flex items-center gap-2">
-                            <Mail className="w-4 h-4 text-amber-400 shrink-0" />
+                          <div className="bg-amber-50/85 border border-amber-300/80 rounded-xl px-3.5 py-2.5 text-xs text-amber-900 flex items-center gap-2">
+                            <Mail className="w-4 h-4 text-amber-600 shrink-0" />
                             <span>
                               Verify your email address above with the 6-digit code to enable secure payment.
                             </span>
@@ -2192,7 +2436,7 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                             finalPayablePaise <= 0
                           }
                           style={{ backgroundColor: accentStyle.hex }}
-                          className="w-full py-3 px-5 rounded-xl hover:brightness-110 disabled:opacity-50 text-white font-semibold text-sm flex items-center justify-center gap-2 transition-all"
+                          className="w-full py-3 px-5 rounded-xl hover:brightness-110 disabled:opacity-50 text-slate-900 font-semibold text-sm flex items-center justify-center gap-2 transition-all"
                         >
                           <Lock className="w-4 h-4" />
                           <span>
@@ -2228,14 +2472,14 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
       {/* ===================================================================== */}
       {portalMode === 'TRACK_ORDER' && (
         <main className="flex-1 max-w-4xl w-full mx-auto px-6 py-8 space-y-6">
-          <div className="bg-slate-900 border border-slate-800 rounded-xl p-6 space-y-4">
+          <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div className="space-y-1">
-                <span className="text-[11px] font-mono text-emerald-400">
-                  https://checkout.xperiserv.in/track-order
+                <span className="text-[11px] font-mono text-blue-600">
+                  https://allienticlab.in/track-order
                 </span>
-                <h1 className="text-lg font-bold text-white">Public Order Tracking</h1>
-                <p className="text-xs text-slate-400">
+                <h1 className="text-lg font-bold text-slate-900">Public Order Tracking</h1>
+                <p className="text-xs text-slate-500">
                   Enter your Order ID (or Invoice / Reference number) to instantly view your order
                   status, courier tracking number, and GST invoice.
                 </p>
@@ -2254,7 +2498,7 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                   value={trackOrderIdInput}
                   onChange={(e) => setTrackOrderIdInput(e.target.value.toUpperCase())}
                   placeholder="Enter your Order ID or Invoice Number"
-                  className="w-full bg-slate-950 border border-slate-800 rounded-lg pl-10 pr-3 py-2.5 text-xs font-mono text-white focus:outline-none focus:border-emerald-500"
+                  className="w-full bg-slate-50 border border-slate-200 rounded-lg pl-10 pr-3 py-2.5 text-xs font-mono text-slate-900 focus:outline-none focus:border-blue-600"
                 />
               </div>
               <div className="sm:col-span-4">
@@ -2263,14 +2507,14 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                   value={trackContactInput}
                   onChange={(e) => setTrackContactInput(e.target.value)}
                   placeholder="Email or Mobile (Optional)"
-                  className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2.5 text-xs text-white focus:outline-none focus:border-emerald-500"
+                  className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2.5 text-xs text-slate-900 focus:outline-none focus:border-blue-600"
                 />
               </div>
               <div className="sm:col-span-3">
                 <button
                   type="submit"
                   disabled={trackingLoading}
-                  className="w-full py-2.5 px-4 text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg transition-colors whitespace-nowrap"
+                  className="w-full py-2.5 px-4 text-xs font-semibold bg-blue-600 hover:bg-blue-700 text-white rounded-lg transition-colors whitespace-nowrap"
                 >
                   {trackingLoading ? 'Tracking...' : 'Track Order'}
                 </button>
@@ -2279,28 +2523,28 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
           </div>
 
           {trackingError && (
-            <div className="bg-rose-950/50 border border-rose-800 text-rose-200 rounded-xl p-4 text-xs">
+            <div className="bg-rose-50 border border-rose-200 text-rose-800 rounded-xl p-4 text-xs">
               {trackingError}
             </div>
           )}
 
           {trackedData?.order && (
-            <div className="bg-slate-900 border border-slate-800 rounded-xl p-6 space-y-6">
-              <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-800 pb-4">
+            <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-6">
+              <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-200 pb-4">
                 <div>
                   <div className="flex items-center gap-2">
-                    <span className="text-xs text-slate-400">Order ID</span>
+                    <span className="text-xs text-slate-500">Order ID</span>
                     {trackedData.order.isPrivateLinkOrder && (
-                      <span className="px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/30 text-[10px] font-mono text-emerald-300">
+                      <span className="px-2 py-0.5 rounded bg-blue-50 border border-blue-200 text-[10px] font-mono text-blue-700">
                         Private Link Order
                       </span>
                     )}
                   </div>
-                  <div className="text-xl font-bold font-mono text-white">
+                  <div className="text-xl font-bold font-mono text-slate-900">
                     {trackedData.order.orderNumber}
                   </div>
-                  <div className="text-xs text-slate-400 mt-1">
-                    Customer: <span className="text-slate-200">{trackedData.order.customerName}</span>{' '}
+                  <div className="text-xs text-slate-500 mt-1">
+                    Customer: <span className="text-slate-800">{trackedData.order.customerName}</span>{' '}
                     · <span className="font-mono">{trackedData.order.customerEmail}</span> · Order
                     Date: {new Date(trackedData.order.createdAt).toLocaleDateString()}
                   </div>
@@ -2316,7 +2560,7 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                           onSwitchSession(trackedData.checkoutSession.sessionToken);
                           setPortalMode('CHECKOUT');
                         }}
-                        className="px-3.5 py-2 text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg"
+                        className="px-3.5 py-2 text-xs font-semibold bg-blue-600 hover:bg-blue-700 text-white rounded-lg"
                       >
                         Retry / Complete Payment
                       </button>
@@ -2324,7 +2568,7 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                   <button
                     type="button"
                     onClick={() => setCustomerInvoiceOrder(trackedData.order)}
-                    className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg border border-slate-700"
+                    className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-lg border border-slate-300"
                   >
                     <FileText className="w-3.5 h-3.5" />
                     Download GST Invoice PDF
@@ -2334,27 +2578,27 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
 
               {/* Status Summary Grid */}
               <div className="grid grid-cols-1 sm:grid-cols-4 gap-4 text-xs">
-                <div className="bg-slate-950 border border-slate-800 rounded-lg p-3.5">
+                <div className="bg-slate-50 border border-slate-200 rounded-lg p-3.5">
                   <span className="text-slate-500 block">Order / Processing Status</span>
-                  <span className="text-sm font-bold text-white mt-0.5 block">
+                  <span className="text-sm font-bold text-slate-900 mt-0.5 block">
                     {trackedData.order.orderStatus}
                   </span>
                 </div>
-                <div className="bg-slate-950 border border-slate-800 rounded-lg p-3.5">
+                <div className="bg-slate-50 border border-slate-200 rounded-lg p-3.5">
                   <span className="text-slate-500 block">Payment Status</span>
-                  <span className="text-sm font-bold text-emerald-400 font-mono mt-0.5 block">
+                  <span className="text-sm font-bold text-blue-600 font-mono mt-0.5 block">
                     {trackedData.order.paymentStatus}
                   </span>
                 </div>
-                <div className="bg-slate-950 border border-slate-800 rounded-lg p-3.5">
+                <div className="bg-slate-50 border border-slate-200 rounded-lg p-3.5">
                   <span className="text-slate-500 block">Shipping / Fulfillment</span>
-                  <span className="text-sm font-bold text-slate-200 mt-0.5 block">
+                  <span className="text-sm font-bold text-slate-800 mt-0.5 block">
                     {trackedData.order.fulfillmentStatus}
                   </span>
                 </div>
-                <div className="bg-slate-950 border border-slate-800 rounded-lg p-3.5">
+                <div className="bg-slate-50 border border-slate-200 rounded-lg p-3.5">
                   <span className="text-slate-500 block">Total Amount</span>
-                  <span className="text-sm font-bold text-white font-mono tabular-nums mt-0.5 block">
+                  <span className="text-sm font-bold text-slate-900 font-mono tabular-nums mt-0.5 block">
                     {formatINR(trackedData.order.totalAmountPaise)}
                   </span>
                 </div>
@@ -2362,26 +2606,26 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
 
               {/* Shipping Tracking & Accepted Policy Audit */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
-                <div className="bg-slate-950 border border-slate-800 rounded-lg p-3.5 flex items-center justify-between">
+                <div className="bg-slate-50 border border-slate-200 rounded-lg p-3.5 flex items-center justify-between">
                   <div>
                     <span className="text-slate-500 block">Courier Tracking &amp; ETA</span>
-                    <span className="font-mono text-slate-200 font-medium">
+                    <span className="font-mono text-slate-800 font-medium">
                       {trackedData.order.shippingTrackingNumber || 'Digital SLA / Instant Delivery'}
                     </span>
                     {trackedData.order.estimatedDeliveryDate && (
-                      <span className="block text-[11px] text-emerald-400">
+                      <span className="block text-[11px] text-blue-600">
                         Estimated Delivery: {trackedData.order.estimatedDeliveryDate}
                       </span>
                     )}
                   </div>
                   <Truck className="w-4 h-4 text-slate-500" />
                 </div>
-                <div className="bg-slate-950 border border-slate-800 rounded-lg p-3.5">
+                <div className="bg-slate-50 border border-slate-200 rounded-lg p-3.5">
                   <span className="text-slate-500 block">Accepted Xperiserv.in Policy Audit</span>
-                  <span className="font-mono text-emerald-400 font-medium">
+                  <span className="font-mono text-blue-600 font-medium">
                     {trackedData.order.acceptedPolicyVersion || XPERISERV_POLICY_VERSION}
                   </span>
-                  <span className="block text-[11px] text-slate-400">
+                  <span className="block text-[11px] text-slate-500">
                     Timestamp:{' '}
                     {new Date(
                       trackedData.order.acceptedPolicyTimestamp || trackedData.order.createdAt
@@ -2392,8 +2636,8 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
 
               {/* Line Items */}
               <div className="space-y-2">
-                <h3 className="text-xs font-semibold text-slate-300">Product Purchased</h3>
-                <div className="bg-slate-950 border border-slate-800 rounded-lg divide-y divide-slate-800 text-xs">
+                <h3 className="text-xs font-semibold text-slate-700">Product Purchased</h3>
+                <div className="bg-slate-50 border border-slate-200 rounded-lg divide-y divide-slate-200 text-xs">
                   {(() => {
                     try {
                       return JSON.parse(trackedData.order.itemsJson || '[]');
@@ -2403,12 +2647,12 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                   })().map((item: any, idx: number) => (
                     <div key={idx} className="p-3 flex items-center justify-between">
                       <div>
-                        <div className="font-medium text-white">{item.name}</div>
-                        <div className="text-[11px] font-mono text-slate-400">
+                        <div className="font-medium text-slate-900">{item.name}</div>
+                        <div className="text-[11px] font-mono text-slate-500">
                           SKU: {item.sku} · Qty: {item.quantity}
                         </div>
                       </div>
-                      <div className="font-mono tabular-nums text-slate-200 font-semibold">
+                      <div className="font-mono tabular-nums text-slate-800 font-semibold">
                         {formatINR(item.unitPricePaise * item.quantity)}
                       </div>
                     </div>
@@ -2418,7 +2662,7 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
 
               {/* Order Activity Timeline */}
               <div className="space-y-2">
-                <h3 className="text-xs font-semibold text-slate-300">Order Activity Timeline</h3>
+                <h3 className="text-xs font-semibold text-slate-700">Order Activity Timeline</h3>
                 <div className="space-y-2">
                   {(() => {
                     try {
@@ -2429,11 +2673,11 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                   })().map((ev: any, idx: number) => (
                     <div
                       key={idx}
-                      className="bg-slate-950 border border-slate-800 rounded-lg p-3 flex items-start justify-between gap-4 text-xs"
+                      className="bg-slate-50 border border-slate-200 rounded-lg p-3 flex items-start justify-between gap-4 text-xs"
                     >
                       <div>
-                        <div className="font-semibold text-slate-200">{ev.action}</div>
-                        <div className="text-slate-400 mt-0.5">{ev.note}</div>
+                        <div className="font-semibold text-slate-800">{ev.action}</div>
+                        <div className="text-slate-500 mt-0.5">{ev.note}</div>
                       </div>
                       <span className="font-mono text-[11px] text-slate-500 shrink-0">
                         {new Date(ev.timestamp).toLocaleString()}
@@ -2448,94 +2692,240 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
       )}
 
       {/* ===================================================================== */}
-      {/* MODE 3: REGULAR PUBLIC CHECKOUT (PRIVATE PRODUCTS NEVER SHOWN HERE)    */}
+      {/* MODE 2B: SAAS PRICING PLANS & SERVICES CATALOG (/pricing)             */}
+      {/* ===================================================================== */}
+      {/* FRONT PAGE (/ & /pricing): LIGHT FUTURISTIC PRICING ONLY              */}
+      {/* ===================================================================== */}
+      {portalMode === 'PRICING' && (
+        <main className="flex-1 max-w-6xl w-full mx-auto px-6 py-8 lg:py-12 space-y-6 animate-fade-up">
+          {saasPlanError && (
+            <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700 flex items-center justify-between gap-3">
+              <span>{saasPlanError}</span>
+              <button
+                type="button"
+                onClick={() => setSaasPlanError(null)}
+                className="text-xs font-semibold text-rose-800 hover:underline whitespace-nowrap shrink-0"
+              >
+                Dismiss
+              </button>
+            </div>
+          )}
+          <SaasPricingSection
+            selectedCurrency={selectedCurrency}
+            formatINR={formatINR}
+            onStartPlanCheckout={handleStartPlanCheckout}
+            activatingPlanId={activatingPlanId}
+            merchantGstin={geoInfo.merchantTaxConfig?.merchantGstin || ''}
+            onNavigate={(path) => {
+              if (path.startsWith('/policies/')) {
+                navigateToPath(path, 'POLICIES', path.replace('/policies/', '').split('/')[0]);
+              } else {
+                navigateToPath(path);
+              }
+            }}
+          />
+        </main>
+      )}
+
+      {/* ===================================================================== */}
+      {/* DEDICATED CUSTOMER ACCOUNT PORTAL (/account)                          */}
+      {/* ===================================================================== */}
+      {portalMode === 'ACCOUNT' && (
+        <main className="flex-1 max-w-6xl w-full mx-auto px-6 py-8 lg:py-12">
+          <CustomerAccountPortal
+            formatINR={formatINR}
+            onNavigate={(path) => {
+              if (path.startsWith('/merchant-pay/')) {
+                navigateToPath(path);
+              } else if (path.startsWith('/checkout')) {
+                navigateMode('CHECKOUT', path);
+              } else if (path.startsWith('/track-order')) {
+                navigateMode('TRACK_ORDER', path);
+              } else {
+                navigateMode('PRICING', path);
+              }
+            }}
+            onSwitchSession={onSwitchSession}
+          />
+        </main>
+      )}
+
+      {/* ===================================================================== */}
+      {/* DEDICATED POLICIES PAGE (/policies & /policies/:slug)                 */}
+      {/* ===================================================================== */}
+      {portalMode === 'POLICIES' && (
+        <main className="flex-1 max-w-6xl w-full mx-auto px-6 py-8 lg:py-12">
+          <PoliciesPage
+            policies={livePolicies}
+            version={livePolicyVersion}
+            initialPolicySlug={activePolicySlug}
+            merchantGstin={geoInfo.merchantTaxConfig?.merchantGstin || ''}
+            onNavigate={(path) => {
+              if (path === '/' || path === '/pricing') {
+                navigateMode('PRICING', path);
+              } else if (path.startsWith('/policies/')) {
+                navigateToPath(path, 'POLICIES', path.replace('/policies/', '').split('/')[0]);
+              } else {
+                navigateToPath(path);
+              }
+            }}
+          />
+        </main>
+      )}
+
+      {/* ===================================================================== */}
+      {/* DEDICATED PUBLIC PRODUCTS CATALOG (/products)                         */}
+      {/* ===================================================================== */}
+      {portalMode === 'PRODUCTS' && (
+        <main className="flex-1 max-w-6xl w-full mx-auto px-6 py-8 lg:py-12 space-y-8 animate-fade-up">
+          <div className="flex flex-wrap items-end justify-between gap-4 border-b border-slate-200 pb-5">
+            <div className="space-y-1.5">
+              <p className="text-xs font-semibold text-blue-700 tracking-wide">
+                {COMPANY_LEGAL_NAME}
+              </p>
+              <h1 className="font-display text-2xl md:text-3xl font-semibold text-slate-900 tracking-tight">
+                Digital Products &amp; Add-ons
+              </h1>
+              <p className="text-sm text-slate-500">
+                Select any published item to open a dedicated verified checkout session · {publicProductsOnly.length} available
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => navigateMode('PRICING', '/')}
+              className="text-[13px] font-medium text-blue-700 hover:text-blue-800 transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0"
+            >
+              <span>View SaaS Pricing Plans</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
+          {publicProductsOnly.length === 0 ? (
+            <div className="surface-card rounded-2xl p-12 text-center space-y-2.5">
+              <Package className="w-7 h-7 text-slate-400 mx-auto" />
+              <div className="text-sm font-semibold text-slate-900">
+                No standalone products published yet
+              </div>
+              <p className="text-[13px] text-slate-500 max-w-sm mx-auto">
+                Explore our active SaaS subscription plans on the pricing page or open a direct payment link.
+              </p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+              {publicProductsOnly.map((prd: any) => {
+                const isCurrentProduct = items.some((i) => i.sku === prd.sku);
+                const isActivating = activatingProductId === prd.id;
+                return (
+                  <button
+                    key={prd.id}
+                    type="button"
+                    disabled={isActivating}
+                    onClick={() => handleActivateProductCheckout(prd)}
+                    className={`group text-left p-6 rounded-2xl flex flex-col justify-between gap-5 surface-card-hover ${
+                      isCurrentProduct
+                        ? 'bg-white border-2 border-blue-600 shadow-[0_8px_24px_-12px_rgba(5,150,105,0.28)]'
+                        : 'surface-card'
+                    }`}
+                  >
+                    <div className="space-y-2.5">
+                      <div className="flex items-center justify-between text-[11px] font-mono text-slate-500">
+                        <span>{prd.sku}</span>
+                        {isCurrentProduct && (
+                          <span className="text-blue-700 font-semibold">In Checkout</span>
+                        )}
+                      </div>
+                      <div className="font-display text-base font-semibold text-slate-900 line-clamp-2 leading-snug">
+                        {prd.name}
+                      </div>
+                      <p className="text-[13px] text-slate-500 line-clamp-3 leading-relaxed">
+                        {prd.description}
+                      </p>
+                    </div>
+                    <div className="pt-4 border-t border-slate-100 flex items-center justify-between gap-2">
+                      <span className="font-mono tabular-nums text-[15px] font-semibold text-slate-900">
+                        {formatINR(prd.unitPricePaise)}
+                      </span>
+                      <span className="text-xs font-semibold text-blue-700 group-hover:translate-x-0.5 transition-transform whitespace-nowrap">
+                        {isActivating ? 'Opening...' : 'Checkout →'}
+                      </span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </main>
+      )}
+
+      {/* ===================================================================== */}
+      {/* DEDICATED CHECKOUT PAGE (/checkout & /checkout/:token)                */}
       {/* ===================================================================== */}
       {portalMode === 'CHECKOUT' && (
-        <main className="flex-1 max-w-6xl w-full mx-auto px-6 py-8 space-y-8">
-          {/* Public Admin-Created Products Bar (Private Products Strictly Excluded) */}
-          <section className="space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-4">
-              <div>
-                <h2 className="text-sm font-bold text-white flex items-center gap-2">
-                  <Package className="w-4 h-4 text-emerald-400" />
-                  Public Catalogue Products (Private Products Hidden &amp; Restricted to /pay/token)
-                </h2>
-                <p className="text-xs text-slate-400">
-                  Click any public product below to activate a guest checkout session
-                </p>
-              </div>
-              <div className="flex items-center gap-4">
+        <main className="flex-1 max-w-6xl w-full mx-auto px-6 py-8 lg:py-10 space-y-8 animate-fade-up">
+          <div className="flex flex-wrap items-end justify-between gap-4 border-b border-slate-200 pb-5">
+            <div className="space-y-1">
+              <p className="text-xs font-semibold text-blue-700 tracking-wide">
+                {COMPANY_LEGAL_NAME} · Encrypted Checkout
+              </p>
+              <h1 className="font-display text-2xl font-semibold text-slate-900 tracking-tight">
+                {session && order ? 'Complete Your Payment' : 'Checkout Workspace'}
+              </h1>
+            </div>
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() => navigateMode('PRICING', '/')}
+                className="text-xs font-medium text-slate-600 hover:text-blue-700 whitespace-nowrap"
+              >
+                ← Back to Pricing
+              </button>
+              <button
+                type="button"
+                onClick={() => navigateMode('TRACK_ORDER', '/track-order')}
+                className="text-xs font-medium text-slate-600 hover:text-blue-700 whitespace-nowrap"
+              >
+                Track Order
+              </button>
+            </div>
+          </div>
+
+          {(!session || !order) && (
+            <div className="surface-card rounded-3xl p-12 text-center space-y-4">
+              <Lock className="w-8 h-8 text-blue-600 mx-auto" />
+              <h2 className="font-display text-xl font-semibold text-slate-900">
+                No active checkout session selected
+              </h2>
+              <p className="text-sm text-slate-500 max-w-md mx-auto">
+                Choose a SaaS subscription plan or a standalone product to start an email-verified checkout with GST invoicing.
+              </p>
+              <div className="pt-2 flex flex-wrap items-center justify-center gap-3">
                 <button
                   type="button"
-                  onClick={() => setPortalMode('PRIVATE_LINK')}
-                  className="text-xs text-emerald-400 hover:underline flex items-center gap-1"
+                  onClick={() => navigateMode('PRICING', '/')}
+                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-[13px] font-semibold bg-blue-600 hover:bg-blue-700 text-white"
                 >
-                  Have a Private Purchase Link? Open /pay/token
-                  <ArrowRight className="w-3.5 h-3.5" />
+                  <span>View Pricing Plans</span>
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => navigateMode('PRODUCTS', '/products')}
+                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-[13px] font-medium bg-white border border-slate-200 hover:bg-slate-50 text-slate-800"
+                >
+                  <span>Browse Products</span>
                 </button>
               </div>
             </div>
-
-            {publicProductsOnly.length === 0 ? (
-              <div className="bg-slate-900 border border-slate-800 rounded-xl p-8 text-center space-y-2">
-                <div className="text-sm font-semibold text-white">
-                  No Public Catalogue Products Published Yet
-                </div>
-                <p className="text-xs text-slate-400">
-                  Check back soon or open your direct{' '}
-                  <span className="font-mono text-emerald-400">/pay/:token</span> checkout link.
-                </p>
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                {publicProductsOnly.map((prd: any) => {
-                  const isCurrentProduct = items.some((i) => i.sku === prd.sku);
-                  const isActivating = activatingProductId === prd.id;
-                  return (
-                    <button
-                      key={prd.id}
-                      type="button"
-                      disabled={isActivating}
-                      onClick={() => handleActivateProductCheckout(prd)}
-                      className={`text-left p-4 rounded-xl border transition-colors flex flex-col justify-between gap-3 ${
-                        isCurrentProduct
-                          ? 'bg-emerald-950/25 border-emerald-500 text-white'
-                          : 'bg-slate-900 border-slate-800 text-slate-200 hover:border-slate-700'
-                      }`}
-                    >
-                      <div className="space-y-1">
-                        <div className="flex items-center justify-between text-[11px] font-mono text-slate-400">
-                          <span>{prd.sku}</span>
-                          {isCurrentProduct && (
-                            <span className="text-emerald-400 font-semibold">Active</span>
-                          )}
-                        </div>
-                        <div className="text-xs font-bold text-white line-clamp-2">{prd.name}</div>
-                        <p className="text-[11px] text-slate-400 line-clamp-2">{prd.description}</p>
-                      </div>
-                      <div className="pt-2 border-t border-slate-800/80 flex items-center justify-between">
-                        <span className="font-mono tabular-nums text-sm font-bold text-emerald-400">
-                          {formatINR(prd.unitPricePaise)}
-                        </span>
-                        <span className="text-[11px] font-medium text-slate-300">
-                          {isActivating ? 'Activating...' : 'Click to Checkout →'}
-                        </span>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </section>
+          )}
 
           {/* Active Checkout Session Grid */}
           {session && order && (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
               {/* Left Column: Active Product & Order Summary */}
-              <section className="lg:col-span-5 bg-slate-900 border border-slate-800 rounded-xl p-6 space-y-6">
-                <div className="space-y-1 border-b border-slate-800 pb-5">
-                  <div className="text-xs text-slate-400 flex items-center justify-between">
-                    <span>Order ID (Use to Track Order)</span>
+              <section className="lg:col-span-5 bg-slate-50/90 border border-slate-200 rounded-2xl p-6 lg:p-8 space-y-6">
+                <div className="space-y-1.5 border-b border-slate-200 pb-5">
+                  <div className="text-xs text-slate-500 flex items-center justify-between">
+                    <span>Order Reference</span>
                     <button
                       type="button"
                       onClick={() => {
@@ -2543,41 +2933,40 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                         setCopiedOrderId(true);
                         setTimeout(() => setCopiedOrderId(false), 1800);
                       }}
-                      className="flex items-center gap-1 font-mono text-emerald-400 hover:underline"
+                      className="flex items-center gap-1.5 font-mono text-blue-600 hover:text-blue-700 transition-colors"
                     >
                       <span>{order.orderNumber}</span>
                       {copiedOrderId ? (
-                        <Check className="w-3 h-3" />
+                        <Check className="w-3.5 h-3.5" />
                       ) : (
-                        <Copy className="w-3 h-3" />
+                        <Copy className="w-3.5 h-3.5" />
                       )}
                     </button>
                   </div>
-                  <div className="text-3xl font-bold font-mono tabular-nums text-white pt-1">
+                  <div className="font-display text-3xl font-semibold tabular-nums text-slate-900 pt-1 tracking-tight">
                     {formatINR(order.totalAmountPaise)}
                   </div>
-                  <p className="text-xs text-slate-400">
-                    Includes 18% GST · Display Currency: {selectedCurrency} (Settled in {order.currency})
+                  <p className="text-xs text-slate-500">
+                    Inclusive of GST · Displayed in {selectedCurrency} · Settled in {order.currency}
                   </p>
                 </div>
 
                 {/* Selected Product Breakdown */}
                 <div className="space-y-3">
-                  <h3 className="text-xs font-semibold text-slate-300">Selected Product Summary</h3>
+                  <h3 className="text-xs font-semibold text-slate-700">Order Summary</h3>
                   {items.map((item, idx) => (
                     <div
                       key={idx}
-                      className="flex items-start justify-between gap-4 py-2.5 border-b border-slate-800/70 text-sm"
+                      className="flex items-start justify-between gap-4 py-3 border-b border-slate-200/80 text-sm last:border-b-0"
                     >
-                      <div className="space-y-0.5">
-                        <div className="font-medium text-slate-100">{item.name}</div>
-                        <div className="text-xs text-slate-400">
-                          SKU: <span className="font-mono">{item.sku}</span> · Qty: {item.quantity}{' '}
-                          · GST: {item.taxRatePercent}%
+                      <div className="space-y-1">
+                        <div className="font-medium text-slate-900">{item.name}</div>
+                        <div className="text-xs text-slate-500 font-mono">
+                          {item.sku} · Qty {item.quantity} · GST {item.taxRatePercent}%
                         </div>
-                        <p className="text-xs text-slate-500">{item.description}</p>
+                        <p className="text-xs text-slate-500 leading-relaxed">{item.description}</p>
                       </div>
-                      <div className="font-mono tabular-nums text-sm font-medium text-slate-200 shrink-0">
+                      <div className="font-mono tabular-nums text-sm font-medium text-slate-800 shrink-0">
                         {formatINR(item.unitPricePaise * item.quantity)}
                       </div>
                     </div>
@@ -2587,63 +2976,63 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                 {/* Coupon Code */}
                 {!isAlreadyPaid && (
                   <div className="space-y-2 pt-1">
-                    <label className="block text-xs font-medium text-slate-300">
-                      Coupon Code (Optional)
+                    <label className="block text-xs font-medium text-slate-700">
+                      Promo Code
                     </label>
                     <div className="flex items-center gap-2">
                       <input
                         type="text"
                         value={couponInput}
                         onChange={(e) => setCouponInput(e.target.value.toUpperCase())}
-                        placeholder="Enter promo code"
-                        className="flex-1 bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs font-mono text-slate-100 focus:outline-none focus:border-emerald-500"
+                        placeholder="Enter code"
+                        className="flex-1 bg-[#F5F7F9] border border-slate-300/80 rounded-lg px-3.5 py-2.5 text-xs font-mono text-slate-900 focus:outline-none focus:border-blue-600 transition-colors"
                       />
                       <button
                         type="button"
                         onClick={handleApplyCoupon}
                         disabled={applyingCoupon}
-                        className="px-4 py-2 text-xs font-medium bg-slate-800 text-slate-200 border border-slate-700 rounded-lg hover:bg-slate-700 transition-colors whitespace-nowrap shrink-0"
+                        className="px-4 py-2.5 text-xs font-medium bg-slate-100 text-slate-900 border border-slate-300/80 rounded-lg hover:bg-slate-200 transition-colors whitespace-nowrap shrink-0"
                       >
                         {applyingCoupon ? 'Applying...' : 'Apply'}
                       </button>
                     </div>
-                    {couponMessage && <p className="text-xs text-emerald-400">{couponMessage}</p>}
+                    {couponMessage && <p className="text-xs text-blue-600">{couponMessage}</p>}
                   </div>
                 )}
 
                 {/* Tax & Total Breakdown */}
-                <div className="space-y-2.5 pt-2 border-t border-slate-800 text-xs">
-                  <div className="flex justify-between text-slate-400">
+                <div className="space-y-2.5 pt-4 border-t border-slate-200 text-xs">
+                  <div className="flex justify-between text-slate-500">
                     <span>Subtotal</span>
-                    <span className="font-mono tabular-nums text-slate-200">
+                    <span className="font-mono tabular-nums text-slate-800">
                       {formatINR(order.subtotalPaise)}
                     </span>
                   </div>
-                  <div className="flex justify-between text-slate-400">
-                    <span>Tax (GST 18%)</span>
-                    <span className="font-mono tabular-nums text-slate-200">
+                  <div className="flex justify-between text-slate-500">
+                    <span>GST (18%)</span>
+                    <span className="font-mono tabular-nums text-slate-800">
                       {formatINR(order.taxAmountPaise)}
                     </span>
                   </div>
                   {order.shippingChargesPaise > 0 && (
-                    <div className="flex justify-between text-slate-400">
-                      <span>Shipping Charges</span>
-                      <span className="font-mono tabular-nums text-slate-200">
+                    <div className="flex justify-between text-slate-500">
+                      <span>Shipping</span>
+                      <span className="font-mono tabular-nums text-slate-800">
                         {formatINR(order.shippingChargesPaise)}
                       </span>
                     </div>
                   )}
                   {order.discountAmountPaise > 0 && (
-                    <div className="flex justify-between text-emerald-400">
+                    <div className="flex justify-between text-blue-600">
                       <span>Discount ({order.couponCode || 'Promo'})</span>
                       <span className="font-mono tabular-nums">
                         -{formatINR(order.discountAmountPaise)}
                       </span>
                     </div>
                   )}
-                  <div className="flex justify-between text-sm font-semibold text-white pt-2 border-t border-slate-800">
+                  <div className="flex justify-between items-baseline text-sm font-semibold text-slate-900 pt-3 border-t border-slate-200">
                     <span>Total Payable</span>
-                    <span className="font-mono tabular-nums text-base text-emerald-400">
+                    <span className="font-mono tabular-nums text-lg text-blue-600">
                       {formatINR(order.totalAmountPaise)}
                     </span>
                   </div>
@@ -2651,7 +3040,7 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
               </section>
 
               {/* Right Column: Guest Checkout + Mandatory Xperiserv.in Policy Acceptance */}
-              <section className="lg:col-span-7 bg-slate-900 border border-slate-800 rounded-xl p-6 space-y-6">
+              <section className="lg:col-span-7 surface-card rounded-2xl p-6 lg:p-8 space-y-6">
                 {paymentResult || isAlreadyPaid ? (
                   <div className="space-y-6">
                     {(() => {
@@ -2664,26 +3053,26 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
 
                       return (
                         <>
-                          <div className="flex items-start justify-between gap-4 border-b border-slate-800 pb-5">
+                          <div className="flex items-start justify-between gap-4 border-b border-slate-200 pb-5">
                             <div className="flex items-center gap-3">
                               {isSuccess ? (
-                                <CheckCircle2 className="w-8 h-8 text-emerald-400 shrink-0" />
+                                <CheckCircle2 className="w-8 h-8 text-blue-600 shrink-0" />
                               ) : isPending ? (
-                                <Clock className="w-8 h-8 text-amber-400 shrink-0" />
+                                <Clock className="w-8 h-8 text-amber-600 shrink-0" />
                               ) : (
-                                <XCircle className="w-8 h-8 text-rose-400 shrink-0" />
+                                <XCircle className="w-8 h-8 text-rose-600 shrink-0" />
                               )}
                               <div>
-                                <h2 className="text-lg font-bold text-white">
+                                <h2 className="text-lg font-bold text-slate-900">
                                   {isSuccess
                                     ? 'Payment Verified & Order Confirmed'
                                     : isPending
                                       ? 'Payment Pending Confirmation'
                                       : 'Payment Authorization Failed'}
                                 </h2>
-                                <p className="text-xs text-slate-400">
+                                <p className="text-xs text-slate-500">
                                   Order ID:{' '}
-                                  <span className="font-mono text-emerald-400 font-semibold">
+                                  <span className="font-mono text-blue-600 font-semibold">
                                     {order.orderNumber}
                                   </span>{' '}
                                   · Accepted Policy: {order.acceptedPolicyVersion || XPERISERV_POLICY_VERSION}
@@ -2697,14 +3086,14 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                                   setTrackOrderIdInput(order.orderNumber);
                                   setPortalMode('TRACK_ORDER');
                                 }}
-                                className="px-3 py-2 text-xs font-semibold bg-emerald-600 text-white rounded-lg hover:bg-emerald-500 whitespace-nowrap"
+                                className="px-3 py-2 text-xs font-semibold bg-blue-600 text-white rounded-lg hover:bg-blue-500 whitespace-nowrap"
                               >
                                 Track Order Status
                               </button>
                               <button
                                 type="button"
                                 onClick={() => setCustomerInvoiceOrder(order)}
-                                className="flex items-center gap-1.5 px-3 py-2 text-xs font-medium bg-slate-800 text-slate-200 border border-slate-700 rounded-lg hover:bg-slate-700 whitespace-nowrap"
+                                className="flex items-center gap-1.5 px-3 py-2 text-xs font-medium bg-slate-100 text-slate-800 border border-slate-300 rounded-lg hover:bg-slate-200 whitespace-nowrap"
                               >
                                 <FileText className="w-3.5 h-3.5" />
                                 Invoice PDF
@@ -2712,22 +3101,22 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                             </div>
                           </div>
 
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs bg-slate-950 border border-slate-800 rounded-lg p-4">
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs bg-slate-50 border border-slate-200 rounded-lg p-4">
                             <div>
                               <span className="text-slate-500 block">Order ID (For Tracking)</span>
-                              <span className="font-mono text-emerald-400 font-bold text-sm">
+                              <span className="font-mono text-blue-600 font-bold text-sm">
                                 {order.orderNumber}
                               </span>
                             </div>
                             <div>
                               <span className="text-slate-500 block">Transaction ID</span>
-                              <span className="font-mono text-slate-100 font-medium">
+                              <span className="font-mono text-slate-900 font-medium">
                                 {paymentResult?.payment?.transactionId || 'TXN-ALT-VERIFIED'}
                               </span>
                             </div>
                             <div>
                               <span className="text-slate-500 block">Payment Gateway</span>
-                              <span className="font-mono text-slate-100">
+                              <span className="font-mono text-slate-900">
                                 {paymentResult?.payment?.gatewayCode ||
                                   session.selectedGateway ||
                                   selectedGatewayCode}
@@ -2735,7 +3124,7 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                             </div>
                             <div>
                               <span className="text-slate-500 block">Accepted Policy Version</span>
-                              <span className="font-mono text-emerald-400">
+                              <span className="font-mono text-blue-600">
                                 {order.acceptedPolicyVersion || XPERISERV_POLICY_VERSION}
                               </span>
                             </div>
@@ -2749,7 +3138,7 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                                   setPaymentResult(null);
                                   setSimulateOutcome('SUCCESS');
                                 }}
-                                className="flex items-center gap-1.5 px-4 py-2 text-xs font-medium bg-emerald-600 text-white rounded-lg hover:bg-emerald-500 transition-colors"
+                                className="flex items-center gap-1.5 px-4 py-2 text-xs font-medium bg-blue-600 text-white rounded-lg hover:bg-blue-500 transition-colors"
                               >
                                 <RefreshCw className="w-3.5 h-3.5" />
                                 Retry Payment
@@ -2762,28 +3151,28 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                   </div>
                 ) : (
                   <form onSubmit={handleExecutePayment} className="space-y-5">
-                    <div className="border-b border-slate-800 pb-4 flex flex-wrap items-center justify-between gap-4">
+                    <div className="border-b border-slate-200 pb-4 flex flex-wrap items-center justify-between gap-4">
                       <div>
-                        <h1 className="text-lg font-bold text-white">
+                        <h1 className="text-lg font-bold text-slate-900">
                           Guest Checkout (No Account Required)
                         </h1>
-                        <p className="text-xs text-slate-400">
+                        <p className="text-xs text-slate-500">
                           Verify your email for instant receipt delivery &amp; choose your payment
                           gateway
                         </p>
                       </div>
-                      <div className="text-xs font-mono text-slate-400">
-                        Order ID: <span className="text-white">{order.orderNumber}</span>
+                      <div className="text-xs font-mono text-slate-500">
+                        Order ID: <span className="text-slate-900">{order.orderNumber}</span>
                       </div>
                     </div>
 
                     {errorMessage && (
-                      <div className="bg-rose-950/50 border border-rose-800/80 text-rose-200 rounded-lg p-3.5 text-xs flex items-center justify-between">
+                      <div className="bg-rose-50 border border-rose-200 text-rose-800 rounded-lg p-3.5 text-xs flex items-center justify-between">
                         <span>{errorMessage}</span>
                         <button
                           type="button"
                           onClick={() => setErrorMessage(null)}
-                          className="text-rose-400 hover:text-white font-medium ml-4"
+                          className="text-rose-600 hover:text-slate-900 font-medium ml-4"
                         >
                           Dismiss
                         </button>
@@ -2792,22 +3181,22 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
 
                     {/* Step 1: Guest Contact Details */}
                     <div className="space-y-3">
-                      <h2 className="text-xs font-semibold text-slate-300">
+                      <h2 className="text-xs font-semibold text-slate-700">
                         1. Customer Contact &amp; Billing Details
                       </h2>
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <div>
-                          <label className="block text-xs text-slate-400 mb-1">Full Name *</label>
+                          <label className="block text-xs text-slate-500 mb-1">Full Name *</label>
                           <input
                             type="text"
                             required
                             value={customerName}
                             onChange={(e) => setCustomerName(e.target.value)}
-                            className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-slate-100 focus:outline-none focus:border-emerald-500"
+                            className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-xs text-slate-900 focus:outline-none focus:border-blue-600"
                           />
                         </div>
                         <div className="sm:col-span-2">
-                          <label className="block text-xs text-slate-400 mb-1">
+                          <label className="block text-xs text-slate-500 mb-1">
                             Email Address (Verification Required for Order ID &amp; Receipt) *
                           </label>
                           <div className="flex flex-wrap sm:flex-nowrap gap-2">
@@ -2820,10 +3209,10 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                                 setOtpErrorMessage(null);
                               }}
                               placeholder="you@example.com"
-                              className="flex-1 bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-slate-100 focus:outline-none focus:border-emerald-500"
+                              className="flex-1 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-xs text-slate-900 focus:outline-none focus:border-blue-600"
                             />
                             {isCurrentEmailVerified ? (
-                              <span className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-emerald-950/70 border border-emerald-500/40 text-xs text-emerald-300 font-semibold whitespace-nowrap">
+                              <span className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-blue-50 border border-emerald-300 text-xs text-blue-700 font-semibold whitespace-nowrap">
                                 <CheckCircle2 className="w-3.5 h-3.5" />
                                 Verified
                               </span>
@@ -2832,7 +3221,7 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                                 type="button"
                                 disabled={sendingOtp || otpCooldown > 0 || !customerEmail.trim()}
                                 onClick={handleSendEmailOtp}
-                                className="px-3.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-xs text-emerald-300 font-semibold border border-emerald-500/30 whitespace-nowrap inline-flex items-center gap-1.5"
+                                className="px-3.5 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 disabled:opacity-50 text-xs text-blue-700 font-semibold border border-blue-200 whitespace-nowrap inline-flex items-center gap-1.5"
                               >
                                 <Mail className="w-3.5 h-3.5" />
                                 <span>
@@ -2851,10 +3240,10 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                           {!isCurrentEmailVerified &&
                             otpSentToEmail &&
                             otpSentToEmail === normalizedCustomerEmail && (
-                              <div className="mt-2.5 bg-slate-950 border border-emerald-500/30 rounded-lg p-3 space-y-2 text-xs">
-                                <div className="text-[11px] text-slate-300">
+                              <div className="mt-2.5 bg-slate-50 border border-blue-200 rounded-lg p-3 space-y-2 text-xs">
+                                <div className="text-[11px] text-slate-700">
                                   Enter the 6-digit verification code sent to{' '}
-                                  <span className="font-mono text-emerald-300">
+                                  <span className="font-mono text-blue-700">
                                     {otpSentToEmail}
                                   </span>
                                 </div>
@@ -2868,13 +3257,13 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                                       setOtpCodeInput(e.target.value.replace(/\D/g, '').slice(0, 6))
                                     }
                                     placeholder="6-digit code"
-                                    className="w-40 bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 font-mono text-sm tracking-[0.25em] text-center text-white focus:outline-none focus:border-emerald-500"
+                                    className="w-40 bg-white border border-slate-300 rounded-lg px-3 py-1.5 font-mono text-sm tracking-[0.25em] text-center text-slate-900 focus:outline-none focus:border-blue-600"
                                   />
                                   <button
                                     type="button"
                                     disabled={verifyingOtp || otpCodeInput.length !== 6}
                                     onClick={handleVerifyEmailOtp}
-                                    className="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-semibold"
+                                    className="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-semibold"
                                   >
                                     {verifyingOtp ? 'Verifying...' : 'Verify Email'}
                                   </button>
@@ -2883,18 +3272,18 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                             )}
 
                           {otpStatusMessage && !otpErrorMessage && (
-                            <div className="mt-1.5 text-[11px] text-emerald-400">
+                            <div className="mt-1.5 text-[11px] text-blue-600">
                               {otpStatusMessage}
                             </div>
                           )}
                           {otpErrorMessage && (
-                            <div className="mt-1.5 text-[11px] text-rose-400">
+                            <div className="mt-1.5 text-[11px] text-rose-600">
                               {otpErrorMessage}
                             </div>
                           )}
                         </div>
                         <div>
-                          <label className="block text-xs text-slate-400 mb-1">
+                          <label className="block text-xs text-slate-500 mb-1">
                             Mobile Number *
                           </label>
                           <input
@@ -2902,11 +3291,11 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                             required
                             value={customerMobile}
                             onChange={(e) => setCustomerMobile(e.target.value)}
-                            className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs font-mono text-slate-100 focus:outline-none focus:border-emerald-500"
+                            className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-xs font-mono text-slate-900 focus:outline-none focus:border-blue-600"
                           />
                         </div>
                         <div>
-                          <label className="block text-xs text-slate-400 mb-1">
+                          <label className="block text-xs text-slate-500 mb-1">
                             Customer GSTIN (Optional — 15-Digit GST No.)
                           </label>
                           <input
@@ -2915,11 +3304,11 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                             value={customerGstin}
                             onChange={(e) => setCustomerGstin(e.target.value.toUpperCase())}
                             placeholder="15-character GSTIN"
-                            className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs font-mono text-slate-100 uppercase focus:outline-none focus:border-emerald-500"
+                            className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-xs font-mono text-slate-900 uppercase focus:outline-none focus:border-blue-600"
                           />
                         </div>
                         <div>
-                          <label className="block text-xs text-slate-400 mb-1">
+                          <label className="block text-xs text-slate-500 mb-1">
                             Company / Legal Entity Name (Optional)
                           </label>
                           <input
@@ -2927,18 +3316,18 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                             value={companyName}
                             onChange={(e) => setCompanyName(e.target.value)}
                             placeholder="Company or Organization"
-                            className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-slate-100 focus:outline-none focus:border-emerald-500"
+                            className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-xs text-slate-900 focus:outline-none focus:border-blue-600"
                           />
                         </div>
                         <div className="sm:col-span-2">
-                          <label className="block text-xs text-slate-400 mb-1">
+                          <label className="block text-xs text-slate-500 mb-1">
                             Billing Address
                           </label>
                           <input
                             type="text"
                             value={billingAddressText}
                             onChange={(e) => setBillingAddressText(e.target.value)}
-                            className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-slate-100 focus:outline-none focus:border-emerald-500"
+                            className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-xs text-slate-900 focus:outline-none focus:border-blue-600"
                           />
                         </div>
                       </div>
@@ -2946,7 +3335,7 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
 
                     {/* Step 2: Customer Choice — PayU India, Easebuzz India, Zoho Payments (Domestic India), PayPal, or PayGlocal */}
                     <div className="space-y-3">
-                      <h2 className="text-xs font-semibold text-slate-300">
+                      <h2 className="text-xs font-semibold text-slate-700">
                         2. Select Payment Gateway (Domestic India INR: PayU, Easebuzz, Zoho · Global: PayGlocal, PayPal)
                       </h2>
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -2990,48 +3379,48 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                               }}
                               className={`text-left p-4 rounded-xl border transition-colors ${
                                 isSelected
-                                  ? 'bg-emerald-950/35 border-emerald-500 text-white'
-                                  : 'bg-slate-950 border-slate-800 text-slate-300 hover:border-slate-700'
+                                  ? 'bg-blue-50/85 border-blue-600 text-white'
+                                  : 'bg-slate-50 border-slate-200 text-slate-700 hover:border-slate-300'
                               }`}
                             >
                               <div className="flex items-center justify-between">
-                                <span className="text-sm font-bold text-white">{label}</span>
-                                <span className="text-xs font-mono text-emerald-400">
+                                <span className="text-sm font-bold text-slate-900">{label}</span>
+                                <span className="text-xs font-mono text-blue-600">
                                   {isSelected ? 'Selected' : 'Select'}
                                 </span>
                               </div>
-                              <p className="text-xs text-slate-400 mt-1">{desc}</p>
+                              <p className="text-xs text-slate-500 mt-1">{desc}</p>
                             </button>
                           );
                         })}
                       </div>
                       {domesticHiddenByRegionOrCurrency && (
-                        <p className="text-xs text-slate-400">
+                        <p className="text-xs text-slate-500">
                           Easebuzz and Zoho Payments support Domestic India (INR) orders only — international currencies route via PayGlocal / PayPal.
                         </p>
                       )}
                       {selectedGatewayCode === 'PAYPAL' && selectedCurrency === 'INR' && (
-                        <p className="text-xs text-blue-300 bg-blue-950/30 border border-blue-500/30 rounded-lg px-3 py-2">
+                        <p className="text-xs text-blue-700 bg-blue-50/80 border border-blue-200 rounded-lg px-3 py-2">
                           PayPal processes international checkout in USD — your INR total will be automatically converted to USD on PayPal&apos;s secure page.
                         </p>
                       )}
                     </div>
 
                     {/* Step 3: Mandatory Xperiserv.in Terms & Policies Acceptance */}
-                    <div className="bg-slate-950 border border-slate-800 rounded-xl p-4 space-y-2 text-xs">
+                    <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-2 text-xs">
                       <label className="flex items-start gap-2.5 cursor-pointer">
                         <input
                           type="checkbox"
                           checked={acceptedTermsAndPrivacy}
                           onChange={(e) => setAcceptedTermsAndPrivacy(e.target.checked)}
-                          className="mt-0.5 rounded border-slate-700 text-emerald-500 focus:ring-emerald-500"
+                          className="mt-0.5 rounded border-slate-300 text-emerald-500 focus:ring-emerald-500"
                         />
-                        <span className="text-slate-300 leading-relaxed">
+                        <span className="text-slate-700 leading-relaxed">
                           I have read and accept the official{' '}
                           <button
                             type="button"
                             onClick={() => setOpenPolicyModalId('terms-and-conditions')}
-                            className="text-emerald-400 hover:underline font-medium"
+                            className="text-blue-600 hover:underline font-medium"
                           >
                             Terms &amp; Conditions
                           </button>
@@ -3039,7 +3428,7 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                           <button
                             type="button"
                             onClick={() => setOpenPolicyModalId('privacy-policy')}
-                            className="text-emerald-400 hover:underline font-medium"
+                            className="text-blue-600 hover:underline font-medium"
                           >
                             Privacy Policy
                           </button>
@@ -3047,7 +3436,7 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                           <button
                             type="button"
                             onClick={() => setOpenPolicyModalId('refund-and-cancellation')}
-                            className="text-emerald-400 hover:underline font-medium"
+                            className="text-blue-600 hover:underline font-medium"
                           >
                             Refund &amp; Cancellation Policy
                           </button>
@@ -3055,11 +3444,11 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                           <button
                             type="button"
                             onClick={() => setOpenPolicyModalId('shipping-and-delivery')}
-                            className="text-emerald-400 hover:underline font-medium"
+                            className="text-blue-600 hover:underline font-medium"
                           >
                             Shipping &amp; Delivery Policy
                           </button>{' '}
-                          of <strong>XperiServ Technologies (xperiserv.in)</strong>.
+                          of <strong>{COMPANY_LEGAL_NAME}</strong>.
                         </span>
                       </label>
                       <div className="text-[11px] font-mono text-slate-500 pl-6">
@@ -3069,8 +3458,8 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                     </div>
 
                     {externalRedirectUrl && (
-                      <div className="bg-emerald-950/50 border border-emerald-500/50 rounded-xl p-4 space-y-2.5 text-xs">
-                        <div className="font-semibold text-emerald-300">
+                      <div className="bg-blue-50 border border-emerald-400 rounded-xl p-4 space-y-2.5 text-xs">
+                        <div className="font-semibold text-blue-700">
                           {selectedGatewayCode === 'ZOHO_PAYMENTS'
                             ? 'Zoho Payments'
                             : selectedGatewayCode === 'EASEBUZZ'
@@ -3080,7 +3469,7 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                             : 'PayGlocal'}{' '}
                           Secure Checkout Session Ready
                         </div>
-                        <p className="text-slate-300 leading-relaxed">
+                        <p className="text-slate-700 leading-relaxed">
                           Click below to open{' '}
                           {selectedGatewayCode === 'ZOHO_PAYMENTS'
                             ? 'Zoho Payments'
@@ -3095,7 +3484,7 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                           href={externalRedirectUrl}
                           target="_top"
                           rel="noopener noreferrer"
-                          className="w-full py-3 px-5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-sm flex items-center justify-center gap-2 transition-colors"
+                          className="w-full py-3 px-5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm flex items-center justify-center gap-2 transition-colors"
                         >
                           <ExternalLink className="w-4 h-4" />
                           <span>
@@ -3114,8 +3503,8 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                     )}
 
                     {!isCurrentEmailVerified && (
-                      <div className="bg-amber-950/35 border border-amber-500/35 rounded-xl px-3.5 py-2.5 text-xs text-amber-200 flex items-center gap-2">
-                        <Mail className="w-4 h-4 text-amber-400 shrink-0" />
+                      <div className="bg-amber-50/85 border border-amber-300/80 rounded-xl px-3.5 py-2.5 text-xs text-amber-900 flex items-center gap-2">
+                        <Mail className="w-4 h-4 text-amber-600 shrink-0" />
                         <span>
                           Verify your email address above with the 6-digit code to enable secure payment.
                         </span>
@@ -3125,7 +3514,7 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                     <button
                       type="submit"
                       disabled={processing || !acceptedTermsAndPrivacy || !isCurrentEmailVerified}
-                      className="w-full py-3 px-5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-semibold text-sm flex items-center justify-center gap-2 transition-colors"
+                      className="w-full py-3 px-5 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-semibold text-sm flex items-center justify-center gap-2 transition-colors"
                     >
                       <Lock className="w-4 h-4" />
                       <span>
@@ -3152,14 +3541,28 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
         </main>
       )}
 
-      {/* Official Xperiserv.in Policy Footer on All Customer-Facing Pages */}
-      <XperiservPolicyFooter policies={livePolicies} version={livePolicyVersion} />
+      {/* Official Allientic Global Internet Services Policy Footer */}
+      <XperiservPolicyFooter
+        policies={livePolicies}
+        version={livePolicyVersion}
+        merchantGstin={geoInfo.merchantTaxConfig?.merchantGstin || ''}
+        onNavigate={(path) => {
+          if (path.startsWith('/policies/')) {
+            navigateToPath(path, 'POLICIES', path.replace('/policies/', '').split('/')[0]);
+          } else if (path === '/policies') {
+            navigateMode('POLICIES', '/policies');
+          } else {
+            navigateToPath(path);
+          }
+        }}
+      />
 
       {openPolicyModalId && (
         <XperiservPolicyModal
           initialPolicyId={openPolicyModalId}
           policies={livePolicies}
           version={livePolicyVersion}
+          merchantGstin={geoInfo.merchantTaxConfig?.merchantGstin || ''}
           onClose={() => setOpenPolicyModalId(null)}
         />
       )}

@@ -32,13 +32,141 @@ export interface ZohoCreatePaymentLinkResult {
   rawResponse: Record<string, any>;
 }
 
+export type ZohoMandateFrequency =
+  | 'as_presented'
+  | 'weekly'
+  | 'fortnightly'
+  | 'monthly'
+  | 'bi_monthly'
+  | 'half_yearly'
+  | 'yearly';
+
+export type ZohoMandateDebitRule = 'on' | 'before' | 'after';
+
+export const ZOHO_AUTOPAY_FREQUENCIES: Array<{
+  value: ZohoMandateFrequency;
+  label: string;
+}> = [
+  { value: 'monthly', label: 'Monthly' },
+  { value: 'weekly', label: 'Weekly' },
+  { value: 'fortnightly', label: 'Fortnightly (Every 2 weeks)' },
+  { value: 'bi_monthly', label: 'Bi-Monthly (Every 2 months)' },
+  { value: 'half_yearly', label: 'Half-Yearly (Every 6 months)' },
+  { value: 'yearly', label: 'Yearly' },
+  { value: 'as_presented', label: 'As Presented (On-demand)' },
+];
+
+export interface ZohoCustomerInput {
+  name: string;
+  email: string;
+  phone: string;
+  phoneCountryCode?: string;
+}
+
+export interface ZohoMandateEnrollmentInput {
+  customerId: string;
+  amountMajor: number;
+  maxAmountMajor?: number;
+  currency?: string;
+  frequency: ZohoMandateFrequency;
+  startDate: string; // YYYY-MM-DD or DD-MM-YYYY
+  endDate: string; // YYYY-MM-DD or DD-MM-YYYY
+  debitDay?: number;
+  debitRule?: ZohoMandateDebitRule;
+  description: string;
+  referenceNumber: string;
+  returnUrl: string;
+}
+
+export interface ZohoMandateNotifyInput {
+  mandateId: string;
+  amountMajor: number;
+  executionDate: string; // YYYY-MM-DD or DD-MM-YYYY
+}
+
+export interface ZohoMandateExecuteInput {
+  customerId: string;
+  mandateId: string;
+  paymentsSessionId: string;
+  invoiceNumber: string;
+  amountMajor: number;
+  mandateNotificationId?: string;
+  receiptEmail?: string;
+  phone?: string;
+  phoneCountryCode?: string;
+  description?: string;
+}
+
 export const ZOHO_PAYMENTS_SCOPES =
-  'ZohoPay.payments.CREATE,ZohoPay.payments.READ,ZohoPay.refunds.CREATE,ZohoPay.refunds.READ';
+  'ZohoPay.payments.CREATE,ZohoPay.payments.READ,ZohoPay.refunds.CREATE,ZohoPay.refunds.READ,ZohoPay.customers.CREATE,ZohoPay.customers.READ,ZohoPay.paymentmethods.READ,ZohoPay.paymentmethods.UPDATE';
 
 export const ZOHO_PAYMENTS_SANDBOX_SCOPES =
-  'ZohoPaySandbox.payments.CREATE,ZohoPaySandbox.payments.READ,ZohoPaySandbox.refunds.CREATE,ZohoPaySandbox.refunds.READ';
+  'ZohoPaySandbox.payments.CREATE,ZohoPaySandbox.payments.READ,ZohoPaySandbox.refunds.CREATE,ZohoPaySandbox.refunds.READ,ZohoPaySandbox.customers.CREATE,ZohoPaySandbox.customers.READ,ZohoPaySandbox.paymentmethods.READ,ZohoPaySandbox.paymentmethods.UPDATE';
 
 export const ALL_ZOHO_DCS: ZohoDataCenter[] = ['IN', 'COM', 'EU', 'AU', 'AE', 'SG'];
+
+/**
+ * Formats YYYY-MM-DD, ISO timestamp, or Date into Zoho Payments' DD-MM-YYYY mandate date format.
+ */
+export function formatZohoMandateDate(input: string | Date): string {
+  if (typeof input === 'string') {
+    const trimmed = input.trim();
+    if (/^\d{2}-\d{2}-\d{4}$/.test(trimmed)) return trimmed;
+    const isoMatch = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (isoMatch) {
+      return `${isoMatch[3]}-${isoMatch[2]}-${isoMatch[1]}`;
+    }
+  }
+  const d = input instanceof Date ? input : new Date(input);
+  if (Number.isNaN(d.getTime())) {
+    throw new Error('Invalid date provided for Zoho AutoPay mandate.');
+  }
+  const dd = String(d.getDate()).padStart(2, '0');
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const yyyy = d.getFullYear();
+  return `${dd}-${mm}-${yyyy}`;
+}
+
+/**
+ * Evaluates NPCI permitted UPI AutoPay execution windows in IST (UTC+05:30):
+ * - Permitted: before 10:00 AM, 1:00 PM – 5:00 PM, and after 9:30 PM IST
+ * - Restricted peak hours: 10:00 AM – 1:00 PM and 5:00 PM – 9:30 PM IST
+ */
+export function checkNpciExecutionWindow(now: Date = new Date()): {
+  permitted: boolean;
+  istTime: string;
+  windowLabel: string;
+  nextPermittedWindow: string;
+} {
+  const istMs = now.getTime() + 330 * 60 * 1000;
+  const istDate = new Date(istMs);
+  const hours = istDate.getUTCHours();
+  const minutes = istDate.getUTCMinutes();
+  const totalMinutes = hours * 60 + minutes;
+  const istTime = `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')} IST`;
+
+  const isMorningPeak = totalMinutes >= 10 * 60 && totalMinutes < 13 * 60;
+  const isEveningPeak = totalMinutes >= 17 * 60 && totalMinutes < 21 * 60 + 30;
+  const permitted = !isMorningPeak && !isEveningPeak;
+
+  let windowLabel = 'Off-peak window (10:00–13:00 and 17:00–21:30 restricted)';
+  let nextPermittedWindow = 'Now';
+  if (isMorningPeak) {
+    windowLabel = 'Morning peak hours (10:00 AM – 1:00 PM IST restricted by NPCI)';
+    nextPermittedWindow = '1:00 PM IST today';
+  } else if (isEveningPeak) {
+    windowLabel = 'Evening peak hours (5:00 PM – 9:30 PM IST restricted by NPCI)';
+    nextPermittedWindow = '9:30 PM IST today';
+  } else if (totalMinutes < 10 * 60) {
+    windowLabel = 'Morning AutoPay window (before 10:00 AM IST)';
+  } else if (totalMinutes >= 13 * 60 && totalMinutes < 17 * 60) {
+    windowLabel = 'Afternoon AutoPay window (1:00 PM – 5:00 PM IST)';
+  } else {
+    windowLabel = 'Night AutoPay window (after 9:30 PM IST)';
+  }
+
+  return { permitted, istTime, windowLabel, nextPermittedWindow };
+}
 
 const ZOHO_DC_DOMAINS: Record<
   ZohoDataCenter,
@@ -945,6 +1073,440 @@ export class ZohoPaymentsAdapter {
         reason,
         reference_number: refundReference,
       },
+    };
+  }
+
+  /**
+   * Creates a Zoho Payments Customer via `POST /api/v1/customers?account_id=...`
+   * Required before enrolling a UPI AutoPay mandate.
+   */
+  static async createCustomer(
+    input: ZohoCustomerInput,
+    config: ZohoPaymentsConfig
+  ): Promise<{ customerId: string; endpoint: string; rawResponse: Record<string, any> }> {
+    const accountId = cleanZohoValue(config.accountId);
+    if (!accountId) {
+      throw new Error('Zoho Payments Account ID is required to create an AutoPay customer.');
+    }
+    const tokenMeta = await this.getAccessTokenWithMeta(config);
+    const effectiveDc = tokenMeta.oauthRegion || normalizeZohoRegion(config.region || 'IN');
+    const baseUrl = this.getBaseUrl(config.environment, effectiveDc);
+    const endpoint = `${baseUrl}/customers?account_id=${encodeURIComponent(accountId)}`;
+
+    const cleanPhone = String(input.phone || '').replace(/[^\d]/g, '').slice(-10);
+    const body: Record<string, any> = {
+      name: String(input.name || 'Customer').trim().slice(0, 120),
+      email: String(input.email || '').trim(),
+    };
+    if (cleanPhone.length >= 10) {
+      body.phone = cleanPhone;
+      body.phone_country_code = input.phoneCountryCode || 'IN';
+    }
+
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        Authorization: `Zoho-oauthtoken ${tokenMeta.accessToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(body),
+    });
+
+    const text = await res.text();
+    let parsed: any = {};
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      parsed = { rawText: text };
+    }
+
+    if (!res.ok || (parsed.code !== undefined && Number(parsed.code) !== 0)) {
+      throw new Error(
+        `Zoho Create Customer API (${res.status}): ${parsed.message || parsed.error || text || 'Failed to create customer'}. Ensure your Zoho OAuth connection includes ZohoPay.customers.CREATE.`
+      );
+    }
+
+    const rawCust = parsed.customer || parsed.customers || parsed.data || parsed;
+    const cust = Array.isArray(rawCust) ? rawCust[0] || {} : rawCust || {};
+    const customerId = String(cust.customer_id || cust.id || '').trim();
+    if (!customerId) {
+      throw new Error(`Zoho Create Customer response missing customer_id.`);
+    }
+
+    return { customerId, endpoint, rawResponse: parsed };
+  }
+
+  /**
+   * Creates a Zoho Payments UPI AutoPay Mandate Enrollment Session via
+   * `POST /api/v1/paymentsessions?account_id=...` (`type: 'mandate_enrollment'`).
+   */
+  static async createMandateEnrollmentSession(
+    input: ZohoMandateEnrollmentInput,
+    config: ZohoPaymentsConfig
+  ): Promise<{
+    paymentSessionId: string;
+    mandateId: string;
+    redirectUrl: string;
+    status: string;
+    endpoint: string;
+    rawResponse: Record<string, any>;
+  }> {
+    const accountId = cleanZohoValue(config.accountId);
+    if (!accountId) {
+      throw new Error('Zoho Payments Account ID is required to enroll a UPI AutoPay mandate.');
+    }
+    const reqCurrency = String(input.currency || 'INR').trim().toUpperCase();
+    if (reqCurrency !== 'INR') {
+      throw new Error('Zoho Payments UPI AutoPay supports INR (Domestic India) only.');
+    }
+
+    const tokenMeta = await this.getAccessTokenWithMeta(config);
+    const effectiveDc = tokenMeta.oauthRegion || normalizeZohoRegion(config.region || 'IN');
+    const baseUrl = this.getBaseUrl(config.environment, effectiveDc);
+    const endpoint = `${baseUrl}/paymentsessions?account_id=${encodeURIComponent(accountId)}`;
+
+    const startDate = formatZohoMandateDate(input.startDate);
+    const endDate = formatZohoMandateDate(input.endDate);
+
+    const requestBody: Record<string, any> = {
+      type: 'mandate_enrollment',
+      amount: Number(input.amountMajor.toFixed(2)),
+      currency: 'INR',
+      customer_id: String(input.customerId),
+      payment_method: 'upi',
+      description: String(input.description || input.referenceNumber).slice(0, 200),
+      reference_number: String(input.referenceNumber).slice(0, 80),
+      return_url: input.returnUrl,
+      mandate: {
+        frequency: input.frequency,
+        start_date: startDate,
+        end_date: endDate,
+        max_amount: Number((input.maxAmountMajor ?? input.amountMajor).toFixed(2)),
+        ...(input.frequency !== 'as_presented' && input.debitDay
+          ? { debit_day: Math.min(31, Math.max(1, Math.round(input.debitDay))) }
+          : {}),
+        ...(input.frequency !== 'as_presented' && input.debitRule
+          ? { debit_rule: input.debitRule }
+          : {}),
+      },
+    };
+
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        Authorization: `Zoho-oauthtoken ${tokenMeta.accessToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(requestBody),
+    });
+
+    const text = await res.text();
+    let parsed: any = {};
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      parsed = { rawText: text };
+    }
+
+    if (!res.ok || (parsed.code !== undefined && Number(parsed.code) !== 0)) {
+      throw new Error(
+        `Zoho AutoPay Enrollment API (${res.status}): ${parsed.message || parsed.error_description || parsed.error || text || 'Mandate session creation failed'}`
+      );
+    }
+
+    const rawSess =
+      parsed.payments_session ||
+      parsed.payments_sessions ||
+      parsed.payment_session ||
+      parsed.data ||
+      parsed;
+    const sess = Array.isArray(rawSess) ? rawSess[0] || {} : rawSess || {};
+
+    const paymentSessionId = String(sess.payments_session_id || sess.payment_session_id || sess.id || '').trim();
+    const mandateId = String(sess.mandate_id || sess.mandate?.mandate_id || '').trim();
+    const redirectUrl = String(
+      sess.payment_url || sess.url || sess.checkout_url || sess.mandate_url || parsed.url || ''
+    ).trim();
+
+    return {
+      paymentSessionId,
+      mandateId,
+      redirectUrl,
+      status: String(sess.status || 'pending_authorization'),
+      endpoint,
+      rawResponse: parsed,
+    };
+  }
+
+  /**
+   * Retrieves mandate status & details via `GET /api/v1/mandates/{mandate_id}?account_id=...`
+   */
+  static async fetchMandate(
+    mandateId: string,
+    config: ZohoPaymentsConfig
+  ): Promise<{ endpoint: string; status: string; rawResponse: Record<string, any> }> {
+    const accountId = cleanZohoValue(config.accountId);
+    const tokenMeta = await this.getAccessTokenWithMeta(config);
+    const effectiveDc = tokenMeta.oauthRegion || normalizeZohoRegion(config.region || 'IN');
+    const baseUrl = this.getBaseUrl(config.environment, effectiveDc);
+    const endpoint = `${baseUrl}/mandates/${encodeURIComponent(mandateId)}?account_id=${encodeURIComponent(accountId)}`;
+
+    const res = await fetch(endpoint, {
+      method: 'GET',
+      headers: { Authorization: `Zoho-oauthtoken ${tokenMeta.accessToken}` },
+    });
+    const text = await res.text();
+    let parsed: any = {};
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      parsed = { rawText: text, httpStatus: res.status };
+    }
+
+    if (!res.ok || (parsed.code !== undefined && Number(parsed.code) !== 0)) {
+      throw new Error(
+        `Zoho Fetch Mandate API (${res.status}): ${parsed.message || parsed.error || text || 'Unable to retrieve mandate'}`
+      );
+    }
+
+    const rawMandate = parsed.mandate || parsed.mandates || parsed.data || parsed;
+    const mandate = Array.isArray(rawMandate) ? rawMandate[0] || {} : rawMandate || {};
+    return {
+      endpoint,
+      status: String(mandate.status || 'unknown'),
+      rawResponse: parsed,
+    };
+  }
+
+  /**
+   * Triggers a pre-debit NPCI notification (24h prior to debit) via `POST /api/v1/mandates/notify?account_id=...`
+   */
+  static async sendMandateNotification(
+    input: ZohoMandateNotifyInput,
+    config: ZohoPaymentsConfig
+  ): Promise<{
+    notificationId: string;
+    status: string;
+    executionDate: string;
+    endpoint: string;
+    rawResponse: Record<string, any>;
+  }> {
+    const accountId = cleanZohoValue(config.accountId);
+    const tokenMeta = await this.getAccessTokenWithMeta(config);
+    const effectiveDc = tokenMeta.oauthRegion || normalizeZohoRegion(config.region || 'IN');
+    const baseUrl = this.getBaseUrl(config.environment, effectiveDc);
+    const endpoint = `${baseUrl}/mandates/notify?account_id=${encodeURIComponent(accountId)}`;
+
+    const executionDate = formatZohoMandateDate(input.executionDate);
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        Authorization: `Zoho-oauthtoken ${tokenMeta.accessToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        mandate_id: String(input.mandateId),
+        amount: Number(input.amountMajor.toFixed(2)),
+        execution_date: executionDate,
+      }),
+    });
+
+    const text = await res.text();
+    let parsed: any = {};
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      parsed = { rawText: text };
+    }
+
+    if (!res.ok || (parsed.code !== undefined && Number(parsed.code) !== 0)) {
+      throw new Error(
+        `Zoho Mandate Notify API (${res.status}): ${parsed.message || parsed.error || text || 'Pre-debit notification failed'}`
+      );
+    }
+
+    const rawNotif =
+      parsed.mandate_notification || parsed.notification || parsed.data || parsed;
+    const notif = Array.isArray(rawNotif) ? rawNotif[0] || {} : rawNotif || {};
+    return {
+      notificationId: String(
+        notif.mandate_notification_id || notif.notification_id || notif.id || ''
+      ).trim(),
+      status: String(notif.status || 'sent'),
+      executionDate,
+      endpoint,
+      rawResponse: parsed,
+    };
+  }
+
+  /**
+   * Retrieves mandate pre-debit notification status via `GET /api/v1/mandates/notifications/{id}?account_id=...`
+   */
+  static async fetchMandateNotification(
+    notificationId: string,
+    config: ZohoPaymentsConfig
+  ): Promise<{ endpoint: string; status: string; rawResponse: Record<string, any> }> {
+    const accountId = cleanZohoValue(config.accountId);
+    const tokenMeta = await this.getAccessTokenWithMeta(config);
+    const effectiveDc = tokenMeta.oauthRegion || normalizeZohoRegion(config.region || 'IN');
+    const baseUrl = this.getBaseUrl(config.environment, effectiveDc);
+    const endpoint = `${baseUrl}/mandates/notifications/${encodeURIComponent(notificationId)}?account_id=${encodeURIComponent(accountId)}`;
+
+    const res = await fetch(endpoint, {
+      method: 'GET',
+      headers: { Authorization: `Zoho-oauthtoken ${tokenMeta.accessToken}` },
+    });
+    const text = await res.text();
+    let parsed: any = {};
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      parsed = { rawText: text, httpStatus: res.status };
+    }
+    const rawNotif = parsed.mandate_notification || parsed.notification || parsed.data || parsed;
+    const notif = Array.isArray(rawNotif) ? rawNotif[0] || {} : rawNotif || {};
+    return {
+      endpoint,
+      status: String(notif.status || 'unknown'),
+      rawResponse: parsed,
+    };
+  }
+
+  /**
+   * Creates a payment session specifically for mandate execution (`type: 'mandate_execution'`).
+   */
+  static async createMandateExecutionSession(
+    input: {
+      customerId: string;
+      amountMajor: number;
+      invoiceNumber: string;
+      description: string;
+    },
+    config: ZohoPaymentsConfig
+  ): Promise<{ paymentSessionId: string; endpoint: string; rawResponse: Record<string, any> }> {
+    const accountId = cleanZohoValue(config.accountId);
+    const tokenMeta = await this.getAccessTokenWithMeta(config);
+    const effectiveDc = tokenMeta.oauthRegion || normalizeZohoRegion(config.region || 'IN');
+    const baseUrl = this.getBaseUrl(config.environment, effectiveDc);
+    const endpoint = `${baseUrl}/paymentsessions?account_id=${encodeURIComponent(accountId)}`;
+
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        Authorization: `Zoho-oauthtoken ${tokenMeta.accessToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        type: 'mandate_execution',
+        amount: String(Number(input.amountMajor.toFixed(2))),
+        currency: 'INR',
+        customer_id: String(input.customerId),
+        invoice_number: String(input.invoiceNumber).slice(0, 50),
+        description: String(input.description || 'Recurring UPI AutoPay debit').slice(0, 200),
+      }),
+    });
+
+    const text = await res.text();
+    let parsed: any = {};
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      parsed = { rawText: text };
+    }
+
+    if (!res.ok || (parsed.code !== undefined && Number(parsed.code) !== 0)) {
+      throw new Error(
+        `Zoho Execution Session API (${res.status}): ${parsed.message || parsed.error || text || 'Failed to create execution session'}`
+      );
+    }
+
+    const rawSess =
+      parsed.payments_session ||
+      parsed.payments_sessions ||
+      parsed.payment_session ||
+      parsed.data ||
+      parsed;
+    const sess = Array.isArray(rawSess) ? rawSess[0] || {} : rawSess || {};
+    const paymentSessionId = String(sess.payments_session_id || sess.payment_session_id || sess.id || '').trim();
+    if (!paymentSessionId) {
+      throw new Error('Zoho Execution Session response missing payments_session_id.');
+    }
+
+    return { paymentSessionId, endpoint, rawResponse: parsed };
+  }
+
+  /**
+   * Executes an active UPI AutoPay mandate via `POST /api/v1/mandates/execute?account_id=...`
+   */
+  static async executeMandate(
+    input: ZohoMandateExecuteInput,
+    config: ZohoPaymentsConfig
+  ): Promise<{
+    paymentId: string;
+    status: string;
+    endpoint: string;
+    rawResponse: Record<string, any>;
+  }> {
+    const accountId = cleanZohoValue(config.accountId);
+    const tokenMeta = await this.getAccessTokenWithMeta(config);
+    const effectiveDc = tokenMeta.oauthRegion || normalizeZohoRegion(config.region || 'IN');
+    const baseUrl = this.getBaseUrl(config.environment, effectiveDc);
+    const endpoint = `${baseUrl}/mandates/execute?account_id=${encodeURIComponent(accountId)}`;
+
+    const body: Record<string, any> = {
+      customer_id: String(input.customerId),
+      mandate_id: String(input.mandateId),
+      payments_session_id: String(input.paymentsSessionId),
+      invoice_number: String(input.invoiceNumber).slice(0, 50),
+      amount: Number(input.amountMajor.toFixed(2)),
+    };
+    if (input.mandateNotificationId) {
+      body.mandate_notification_id = String(input.mandateNotificationId);
+    }
+    if (input.receiptEmail && input.receiptEmail.includes('@')) {
+      body.receipt_email = input.receiptEmail.trim();
+    }
+    if (input.phone) {
+      const cleanPhone = String(input.phone).replace(/[^\d]/g, '').slice(-10);
+      if (cleanPhone.length >= 10) {
+        body.phone = cleanPhone;
+        body.phone_country_code = input.phoneCountryCode || 'IN';
+      }
+    }
+    if (input.description) {
+      body.description = String(input.description).slice(0, 200);
+    }
+
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        Authorization: `Zoho-oauthtoken ${tokenMeta.accessToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(body),
+    });
+
+    const text = await res.text();
+    let parsed: any = {};
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      parsed = { rawText: text };
+    }
+
+    if (!res.ok || (parsed.code !== undefined && Number(parsed.code) !== 0)) {
+      throw new Error(
+        `Zoho Execute Mandate API (${res.status}): ${parsed.message || parsed.error || text || 'Mandate execution failed'}`
+      );
+    }
+
+    const rawPay = parsed.payment || parsed.payments || parsed.mandate_execution || parsed.data || parsed;
+    const pay = Array.isArray(rawPay) ? rawPay[0] || {} : rawPay || {};
+    return {
+      paymentId: String(pay.payment_id || pay.id || '').trim(),
+      status: String(pay.status || 'initiated'),
+      endpoint,
+      rawResponse: parsed,
     };
   }
 }
