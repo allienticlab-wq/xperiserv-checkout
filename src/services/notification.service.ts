@@ -452,14 +452,39 @@ export class NotificationService {
     const effectiveSmtpPort = Number(config.smtpPort || 587);
     const effectiveSmtpPass = (config.smtpPassword || token || '').trim();
 
-    if (effectiveSmtpHost && config.smtpUser?.trim() && effectiveSmtpPass) {
+    if (emailDispatched && sendTestEmailTo) {
+      steps.push({
+        step: `3. Zoho SMTP Relay (${effectiveSmtpHost}:${effectiveSmtpPort})`,
+        status: 'SKIP',
+        latencyMs: 0,
+        detail: 'Skipped SMTP socket because Zoho CPaaS HTTPS REST API already delivered the email.',
+      });
+    } else if (effectiveSmtpHost && config.smtpUser?.trim() && effectiveSmtpPass) {
       const smtpStart = Date.now();
       let activeSocket: net.Socket | tls.TLSSocket | null = null;
       try {
         const isImplicitTls = effectiveSmtpPort === 465;
         const connectedSocket = await new Promise<net.Socket | tls.TLSSocket>((resolve, reject) => {
+          let sock: net.Socket | tls.TLSSocket | null = null;
+          let settled = false;
+          const finishResolve = (s: net.Socket | tls.TLSSocket) => {
+            if (settled) {
+              s.destroy();
+              return;
+            }
+            settled = true;
+            clearTimeout(timer);
+            resolve(s);
+          };
+          const finishReject = (err: Error) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            if (sock) sock.destroy();
+            reject(err);
+          };
           const timer = setTimeout(() => {
-            reject(
+            finishReject(
               new Error(
                 `SMTP connection to ${effectiveSmtpHost}:${effectiveSmtpPort} timed out (cloud egress port may be restricted; REST API HTTPS 443 recommended)`
               )
@@ -469,31 +494,24 @@ export class NotificationService {
           if (isImplicitTls) {
             const tlsSock = tls.connect(
               { host: effectiveSmtpHost, port: effectiveSmtpPort, servername: effectiveSmtpHost },
-              () => {
-                clearTimeout(timer);
-                resolve(tlsSock);
-              }
+              () => finishResolve(tlsSock)
             );
-            tlsSock.once('error', (e) => {
-              clearTimeout(timer);
-              reject(e);
-            });
+            sock = tlsSock;
+            tlsSock.on('error', (e) => finishReject(e));
           } else {
             const rawSock = net.createConnection(
               { host: effectiveSmtpHost, port: effectiveSmtpPort },
-              () => {
-                clearTimeout(timer);
-                resolve(rawSock);
-              }
+              () => finishResolve(rawSock)
             );
-            rawSock.once('error', (e) => {
-              clearTimeout(timer);
-              reject(e);
-            });
+            sock = rawSock;
+            rawSock.on('error', (e) => finishReject(e));
           }
         });
 
         activeSocket = connectedSocket;
+        activeSocket.on('error', () => {
+          // Swallow late socket errors after a command/read listener detaches
+        });
         const banner = await readSmtpResponse(activeSocket, 5000);
         if (banner.code !== 220) {
           throw new Error(`Unexpected SMTP banner (${banner.code}): ${banner.raw}`);
@@ -507,7 +525,10 @@ export class NotificationService {
               { socket: activeSocket as net.Socket, servername: effectiveSmtpHost },
               () => resolve(tlsSock)
             );
-            tlsSock.once('error', reject);
+            tlsSock.on('error', reject);
+          });
+          upgraded.on('error', () => {
+            // Swallow late TLS socket errors after command listeners detach
           });
           activeSocket = upgraded;
           await sendSmtpCommand(activeSocket, 'EHLO checkout.allienticlab.in', 5000);
@@ -997,38 +1018,49 @@ export class NotificationService {
     try {
       const isImplicitTls = effectiveSmtpPort === 465;
       const connectedSocket = await new Promise<net.Socket | tls.TLSSocket>((resolve, reject) => {
+        let sock: net.Socket | tls.TLSSocket | null = null;
+        let settled = false;
+        const finishResolve = (s: net.Socket | tls.TLSSocket) => {
+          if (settled) {
+            s.destroy();
+            return;
+          }
+          settled = true;
+          clearTimeout(timer);
+          resolve(s);
+        };
+        const finishReject = (err: Error) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          if (sock) sock.destroy();
+          reject(err);
+        };
         const timer = setTimeout(() => {
-          reject(new Error(`SMTP connection to ${effectiveSmtpHost}:${effectiveSmtpPort} timed out`));
+          finishReject(new Error(`SMTP connection to ${effectiveSmtpHost}:${effectiveSmtpPort} timed out`));
         }, 6000);
 
         if (isImplicitTls) {
           const tlsSock = tls.connect(
             { host: effectiveSmtpHost, port: effectiveSmtpPort, servername: effectiveSmtpHost },
-            () => {
-              clearTimeout(timer);
-              resolve(tlsSock);
-            }
+            () => finishResolve(tlsSock)
           );
-          tlsSock.once('error', (e) => {
-            clearTimeout(timer);
-            reject(e);
-          });
+          sock = tlsSock;
+          tlsSock.on('error', (e) => finishReject(e));
         } else {
           const rawSock = net.createConnection(
             { host: effectiveSmtpHost, port: effectiveSmtpPort },
-            () => {
-              clearTimeout(timer);
-              resolve(rawSock);
-            }
+            () => finishResolve(rawSock)
           );
-          rawSock.once('error', (e) => {
-            clearTimeout(timer);
-            reject(e);
-          });
+          sock = rawSock;
+          rawSock.on('error', (e) => finishReject(e));
         }
       });
 
       activeSocket = connectedSocket;
+      activeSocket.on('error', () => {
+        // Swallow late socket errors after listeners detach
+      });
       const banner = await readSmtpResponse(activeSocket, 5000);
       if (banner.code !== 220) {
         throw new Error(`Unexpected SMTP banner (${banner.code})`);
@@ -1043,7 +1075,10 @@ export class NotificationService {
             { socket: activeSocket as net.Socket, servername: effectiveSmtpHost },
             () => resolve(tlsSock)
           );
-          tlsSock.once('error', reject);
+          tlsSock.on('error', reject);
+        });
+        upgraded.on('error', () => {
+          // Swallow late TLS socket errors after listeners detach
         });
         activeSocket = upgraded;
         await sendSmtpCommand(activeSocket, 'EHLO checkout.allienticlab.in', 5000);

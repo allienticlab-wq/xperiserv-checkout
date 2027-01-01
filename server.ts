@@ -201,6 +201,13 @@ import {
 
 dotenv.config();
 
+process.on('unhandledRejection', (reason: any) => {
+  console.error('[server] unhandledRejection:', reason?.message || reason);
+});
+process.on('uncaughtException', (err: any) => {
+  console.error('[server] uncaughtException:', err?.stack || err?.message || err);
+});
+
 // In-memory OTP store for Public Order Tracking verification
 const orderTrackingOtpMap = new Map<
   string,
