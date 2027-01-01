@@ -257,6 +257,11 @@ export default function App() {
   const [adminOtpCooldown, setAdminOtpCooldown] = useState<number>(0);
   const [adminOtpNotice, setAdminOtpNotice] = useState<string | null>(null);
   const [resendingAdminOtp, setResendingAdminOtp] = useState<boolean>(false);
+  const [adminNeedsSetup, setAdminNeedsSetup] = useState<boolean>(false);
+  const [setupUserId, setSetupUserId] = useState<string>('');
+  const [setupPassword, setSetupPassword] = useState<string>('');
+  const [setupPasswordConfirm, setSetupPasswordConfirm] = useState<string>('');
+  const [setupSuccessNotice, setSetupSuccessNotice] = useState<string | null>(null);
 
   // Admin credential update & data purge state
   const [credentialUpdateForm, setCredentialUpdateForm] = useState({
@@ -810,6 +815,79 @@ export default function App() {
     return () => clearInterval(timer);
   }, [adminOtpCooldown]);
 
+  useEffect(() => {
+    if (!isAdminRoute || adminSession?.authenticated) return;
+    let active = true;
+    fetch('/api/v1/auth/admin-setup-status')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (active && d && typeof d.needsSetup === 'boolean') {
+          setAdminNeedsSetup(d.needsSetup);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [isAdminRoute, adminSession?.authenticated]);
+
+  const handleFirstTimeAdminSetup = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoginError(null);
+    setSetupSuccessNotice(null);
+    if (setupPassword.length < 10) {
+      setLoginError('Super Admin password must be at least 10 characters long.');
+      return;
+    }
+    if (setupPassword !== setupPasswordConfirm) {
+      setLoginError('Passwords do not match.');
+      return;
+    }
+    setLoginLoading(true);
+    try {
+      const res = await fetch('/api/v1/auth/admin-setup', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          userId: setupUserId.trim(),
+          password: setupPassword,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setLoginError(data.error || 'Could not create Super Admin credentials.');
+        if (res.status === 409) setAdminNeedsSetup(false);
+        return;
+      }
+      setAdminNeedsSetup(false);
+      setLoginUserId(data.userId || setupUserId.trim());
+      setSetupPassword('');
+      setSetupPasswordConfirm('');
+      if (data.authenticated && data.admin && (data.token || data.sessionToken)) {
+        const issuedToken = data.token || data.sessionToken;
+        setInMemoryAdminToken(issuedToken);
+        setAdminSession({
+          authenticated: true,
+          userId: data.admin.userId,
+          name: data.admin.name,
+          role: data.admin.role,
+          token: issuedToken,
+        });
+        showToast(
+          'Super Admin login created! Configure SMTP in Settings to enable OTP & welcome emails.'
+        );
+        return;
+      }
+      setSetupSuccessNotice(
+        'First-time Super Admin credentials created! Sign in below with your new email and password.'
+      );
+    } catch (err: any) {
+      setLoginError(err.message || 'Network error saving credentials.');
+    } finally {
+      setLoginLoading(false);
+    }
+  };
+
   const handleAdminPasswordLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoginError(null);
@@ -826,6 +904,9 @@ export default function App() {
       });
       const data = await res.json();
       if (!res.ok) {
+        if (data.needsSetup) {
+          setAdminNeedsSetup(true);
+        }
         if (data.retryAfterSeconds) {
           setAdminOtpCooldown(Number(data.retryAfterSeconds));
         }
@@ -1297,19 +1378,32 @@ export default function App() {
                     Admin Portal · {!adminOtpChallenge ? 'Step 1 of 2' : 'Step 2 of 2'}
                   </p>
                   <span className="text-xs font-mono text-slate-400">
-                    allienticlab.in
+                    checkout.allienticlab.in
                   </span>
                 </div>
                 <h1 className="font-display text-2xl font-semibold tracking-tight text-slate-900">
-                  {!adminOtpChallenge ? 'Sign in to your console' : 'Enter verification code'}
+                  {adminNeedsSetup
+                    ? 'First-time Super Admin setup'
+                    : !adminOtpChallenge
+                    ? 'Sign in to your console'
+                    : 'Enter verification code'}
                 </h1>
                 <p className="text-[13px] text-slate-500 leading-relaxed">
-                  {!adminOtpChallenge
+                  {adminNeedsSetup
+                    ? 'Create the initial Super Admin email and password. Once claimed, this setup locks automatically and existing server data is never altered.'
+                    : !adminOtpChallenge
                     ? 'Enter your administrator credentials to receive a one-time email verification code.'
                     : adminOtpNotice ||
                       `We sent a 6-digit verification code to ${adminOtpChallenge.maskedEmail}.`}
                 </p>
               </div>
+
+              {setupSuccessNotice && (
+                <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl p-3.5 text-[13px] flex items-center gap-2.5">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                  <span>{setupSuccessNotice}</span>
+                </div>
+              )}
 
               {loginError && (
                 <div className="bg-rose-50 border border-rose-200 text-rose-800 rounded-xl p-3.5 text-[13px] flex items-center gap-2.5">
@@ -1318,7 +1412,57 @@ export default function App() {
                 </div>
               )}
 
-              {!adminOtpChallenge ? (
+              {adminNeedsSetup ? (
+                <form onSubmit={handleFirstTimeAdminSetup} className="space-y-4 text-xs">
+                  <div className="space-y-1.5">
+                    <label className="block text-slate-700 font-medium">
+                      Super Admin Email / User ID
+                    </label>
+                    <input
+                      type="email"
+                      required
+                      value={setupUserId}
+                      onChange={(e) => setSetupUserId(e.target.value)}
+                      placeholder="admin@allienticlab.in"
+                      className="w-full bg-[#F5F7F9] border border-slate-300/80 rounded-lg px-3.5 py-2.5 text-sm text-slate-900 font-mono focus:outline-none focus:border-blue-600 transition-colors"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="block text-slate-700 font-medium">
+                      Create Super Admin Password (min 10 chars)
+                    </label>
+                    <input
+                      type="password"
+                      required
+                      minLength={10}
+                      value={setupPassword}
+                      onChange={(e) => setSetupPassword(e.target.value)}
+                      placeholder="Create a strong password"
+                      className="w-full bg-[#F5F7F9] border border-slate-300/80 rounded-lg px-3.5 py-2.5 text-sm text-slate-900 font-mono focus:outline-none focus:border-blue-600 transition-colors"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="block text-slate-700 font-medium">Confirm Password</label>
+                    <input
+                      type="password"
+                      required
+                      minLength={10}
+                      value={setupPasswordConfirm}
+                      onChange={(e) => setSetupPasswordConfirm(e.target.value)}
+                      placeholder="Re-enter password"
+                      className="w-full bg-[#F5F7F9] border border-slate-300/80 rounded-lg px-3.5 py-2.5 text-sm text-slate-900 font-mono focus:outline-none focus:border-blue-600 transition-colors"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={loginLoading}
+                    className="w-full mt-2 py-3 px-4 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-semibold rounded-lg flex items-center justify-center gap-2 transition-colors"
+                  >
+                    <Shield className="w-3.5 h-3.5" />
+                    <span>{loginLoading ? 'Saving credentials...' : 'Create Super Admin Login'}</span>
+                  </button>
+                </form>
+              ) : !adminOtpChallenge ? (
                 <form onSubmit={handleAdminPasswordLogin} className="space-y-4 text-xs">
                   <div className="space-y-1.5">
                     <label className="block text-slate-700 font-medium">
@@ -2731,7 +2875,7 @@ export default function App() {
                       className="text-left bg-white border border-slate-200 rounded-xl p-4 space-y-1.5 hover:border-slate-300 hover:bg-slate-50 transition-all"
                     >
                       <div className="text-xs text-slate-500 flex items-center justify-between">
-                        <span>allienticlab.in Policies</span>
+                        <span>checkout.allienticlab.in Policies</span>
                         <Scale className="w-3.5 h-3.5 text-emerald-600" />
                       </div>
                       <div className="font-display text-lg font-semibold tabular-nums text-emerald-600">
@@ -3768,7 +3912,7 @@ export default function App() {
                               const liveOrigin =
                                 typeof window !== 'undefined'
                                   ? window.location.origin
-                                  : 'https://allienticlab.in';
+                                  : 'https://checkout.allienticlab.in';
 
                               return (
                                 <tr key={p.id} className="hover:bg-slate-800/30 transition-colors">
@@ -4305,7 +4449,7 @@ export default function App() {
                       </thead>
                       <tbody className="divide-y divide-slate-200">
                         {sessionsList.map((sess: any) => {
-                          const url = `https://allienticlab.in/checkout/${sess.sessionToken}`;
+                          const url = `https://checkout.allienticlab.in/checkout/${sess.sessionToken}`;
                           return (
                             <tr key={sess.id} className="hover:bg-slate-800/30">
                               <td className="py-3 px-4">
@@ -4745,7 +4889,7 @@ export default function App() {
                                     >
                                       {typeof window !== 'undefined'
                                         ? `${window.location.origin}/api/v1/webhooks/payu`
-                                        : 'https://allienticlab.in/api/v1/webhooks/payu'}{' '}
+                                        : 'https://checkout.allienticlab.in/api/v1/webhooks/payu'}{' '}
                                       (Copy)
                                     </button>
                                   </div>
@@ -4762,7 +4906,7 @@ export default function App() {
                                     >
                                       {typeof window !== 'undefined'
                                         ? `${window.location.origin}/api/v1/callbacks/payu`
-                                        : 'https://allienticlab.in/api/v1/callbacks/payu'}{' '}
+                                        : 'https://checkout.allienticlab.in/api/v1/callbacks/payu'}{' '}
                                       (Copy)
                                     </button>
                                   </div>
@@ -4826,7 +4970,7 @@ export default function App() {
                                     >
                                       {typeof window !== 'undefined'
                                         ? `${window.location.origin}/api/v1/callbacks/easebuzz`
-                                        : 'https://allienticlab.in/api/v1/callbacks/easebuzz'}{' '}
+                                        : 'https://checkout.allienticlab.in/api/v1/callbacks/easebuzz'}{' '}
                                       (Copy)
                                     </button>
                                   </div>
@@ -4843,7 +4987,7 @@ export default function App() {
                                     >
                                       {typeof window !== 'undefined'
                                         ? `${window.location.origin}/api/v1/webhooks/easebuzz`
-                                        : 'https://allienticlab.in/api/v1/webhooks/easebuzz'}{' '}
+                                        : 'https://checkout.allienticlab.in/api/v1/webhooks/easebuzz'}{' '}
                                       (Copy)
                                     </button>
                                   </div>
@@ -5272,7 +5416,7 @@ export default function App() {
                   <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-3 text-xs">
                     <div className="flex items-center justify-between">
                       <h3 className="text-sm font-bold text-slate-900">
-                        Merchant REST API v1 Endpoints (https://allienticlab.in/api/v1)
+                        Merchant REST API v1 Endpoints (https://checkout.allienticlab.in/api/v1)
                       </h3>
                       <a
                         href="/api/v1/openapi.json"
@@ -6242,7 +6386,7 @@ export default function App() {
                           <span className="text-slate-500 block mb-1">Primary Production Domain</span>
                           <div className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 font-mono text-emerald-600">
                             {snapshot?.merchantTaxConfig?.websiteUrl ||
-                              'https://allienticlab.in'}
+                              'https://checkout.allienticlab.in'}
                           </div>
                         </div>
                       <div className="grid grid-cols-2 gap-3">
@@ -6286,7 +6430,7 @@ export default function App() {
                           desc: 'App + PostgreSQL 16 + Redis 7 + Nginx 1.27 stack',
                         },
                         {
-                          path: '/infra/nginx/allienticlab.in.conf',
+                          path: '/infra/nginx/checkout.allienticlab.in.conf',
                           desc: 'TLS 1.3, HSTS, and rate-limited reverse proxy',
                         },
                         {
@@ -6318,6 +6462,9 @@ export default function App() {
                       <Lock className="w-4 h-4 text-emerald-600" />
                       Update Admin Portal User ID &amp; Password
                     </h3>
+                    <p className="text-[11px] text-slate-500">
+                      Updates administrator login credentials only — all existing orders, payments, plans, settings, and server data remain untouched.
+                    </p>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div>
                         <label className="text-slate-500 block mb-1">New Admin User ID / Email *</label>
@@ -6708,7 +6855,7 @@ export default function App() {
                         <p className="text-[11px] text-slate-500 mt-0.5">
                           Automatically generates a cryptographically random{' '}
                           <span className="font-mono text-amber-800">
-                            https://allienticlab.in/pay/token
+                            https://checkout.allienticlab.in/pay/token
                           </span>{' '}
                           link
                         </p>
@@ -7065,7 +7212,7 @@ export default function App() {
                                 const liveOrigin =
                                   typeof window !== 'undefined'
                                     ? window.location.origin
-                                    : 'https://allienticlab.in';
+                                    : 'https://checkout.allienticlab.in';
                                 const fullUrl = `${liveOrigin}/pay/${lnk.linkToken}`;
                                 const isNeverExpiring =
                                   lnk.neverExpires ||
@@ -7582,7 +7729,7 @@ export default function App() {
                           Order Policy Acceptance Audit Log
                         </h3>
                         <p className="text-xs text-slate-500">
-                          Every checkout order stores the accepted allienticlab.in policy version and UTC
+                          Every checkout order stores the accepted checkout.allienticlab.in policy version and UTC
                           consent timestamp
                         </p>
                       </div>

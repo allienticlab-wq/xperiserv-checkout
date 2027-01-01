@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# ONE-CLICK CLOUDPANEL DEPLOYMENT SCRIPT — ALLIENTIC CHECKOUT (checkout.xperiserv.in)
+# ONE-CLICK CLOUDPANEL DEPLOYMENT SCRIPT — ALLIENTIC CHECKOUT (checkout.allienticlab.in)
 # Run inside your CloudPanel site folder: bash deploy-cloudpanel.sh
 # ==============================================================================
 set -e
@@ -13,7 +13,7 @@ if [ ! -f .env ]; then
   cat << 'EOF' > .env
 NODE_ENV=production
 PORT=3000
-APP_URL=https://checkout.xperiserv.in
+APP_URL=https://checkout.allienticlab.in
 
 # Paste your PostgreSQL URL below (Cloud SQL, Neon, Supabase, or local Postgres)
 DATABASE_URL="postgresql://postgres:password@127.0.0.1:5432/allientic_checkout"
@@ -64,5 +64,5 @@ pm2 save
 
 echo "=================================================================="
 echo "✅ DONE! Allientic Checkout is now running on Port 3000!"
-echo "🌐 Visit: https://checkout.xperiserv.in"
+echo "🌐 Visit: https://checkout.allienticlab.in"
 echo "=================================================================="

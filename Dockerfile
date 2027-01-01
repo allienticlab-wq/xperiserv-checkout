@@ -1,5 +1,5 @@
 # Allientic Checkout — Production Self-Hosted Dockerfile (Easypanel & Docker Ready)
-# Target Domain: https://checkout.xperiserv.in
+# Target Domain: https://checkout.allienticlab.in
 
 FROM node:22-alpine
 WORKDIR /app

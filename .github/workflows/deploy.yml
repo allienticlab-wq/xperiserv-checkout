@@ -35,7 +35,7 @@ jobs:
     runs-on: ubuntu-latest
     if: github.ref == 'refs/heads/main'
     steps:
-      - name: Deploy to Self-Hosted Ubuntu Server (checkout.xperiserv.in)
+      - name: Deploy to Self-Hosted Ubuntu Server (checkout.allienticlab.in)
         run: |
           echo "Triggering zero-downtime Docker Compose rollout with automated rollback healthcheck..."
-          # ssh deploy@checkout.xperiserv.in 'cd /opt/allientic-checkout && ./scripts/backup-db.sh && docker compose up -d --build'
+          # ssh deploy@checkout.allienticlab.in 'cd /opt/allientic-checkout && ./scripts/backup-db.sh && docker compose up -d --build'

@@ -32,6 +32,7 @@ export interface TransactionalEmailInput {
     | 'email.verification'
     | 'admin.login_otp'
     | 'account.login_otp'
+    | 'account.welcome'
     | 'subscription.reminder'
     | 'subscription.overdue'
     | 'enterprise.quote';
@@ -497,7 +498,7 @@ export class NotificationService {
         if (banner.code !== 220) {
           throw new Error(`Unexpected SMTP banner (${banner.code}): ${banner.raw}`);
         }
-        const ehlo1 = await sendSmtpCommand(activeSocket, 'EHLO checkout.xperiserv.in', 5000);
+        const ehlo1 = await sendSmtpCommand(activeSocket, 'EHLO checkout.allienticlab.in', 5000);
         if (!isImplicitTls && ehlo1.raw.toUpperCase().includes('STARTTLS')) {
           const stls = await sendSmtpCommand(activeSocket, 'STARTTLS', 5000);
           if (stls.code !== 220) throw new Error(`STARTTLS failed: ${stls.raw}`);
@@ -509,7 +510,7 @@ export class NotificationService {
             tlsSock.once('error', reject);
           });
           activeSocket = upgraded;
-          await sendSmtpCommand(activeSocket, 'EHLO checkout.xperiserv.in', 5000);
+          await sendSmtpCommand(activeSocket, 'EHLO checkout.allienticlab.in', 5000);
         }
 
         const authInit = await sendSmtpCommand(activeSocket, 'AUTH LOGIN', 5000);
@@ -687,9 +688,15 @@ export class NotificationService {
       },
       'account.login_otp': {
         subject: `Your Account Portal Sign-In Code`,
-        badge: 'Customer Portal Verification',
-        color: '#10b981',
+        badge: 'Account Verification',
+        color: '#2563eb',
         template: 'account_login_otp_v1',
+      },
+      'account.welcome': {
+        subject: `Welcome to Allientic Checkout — Your Merchant Login Is Ready`,
+        badge: 'Welcome',
+        color: '#2563eb',
+        template: 'merchant_welcome_v1',
       },
       'subscription.reminder': {
         subject: `[Allientic Global] Subscription Renewal Reminder — ${input.orderNumber}`,
@@ -833,7 +840,7 @@ export class NotificationService {
     </p>
     <div class="footer">
       ${safeBrand} · ${footerSubtitle}<br/>
-      https://checkout.xperiserv.in
+      https://checkout.allienticlab.in
     </div>
   </div>
 </body>
@@ -958,5 +965,272 @@ export class NotificationService {
       console.error('Failed to record email notification:', error);
       return null;
     }
+  }
+
+  private static escapeHtml(raw: string): string {
+    return String(raw || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  private static async sendViaDirectSmtp(params: {
+    config: ZohoCpaasMailConfig;
+    toEmail: string;
+    subject: string;
+    htmlBody: string;
+  }): Promise<{ ok: boolean; error?: string }> {
+    const { config, toEmail, subject, htmlBody } = params;
+    const ep = getZohoCpaasEndpoints(config.zohoRegion);
+    const effectiveSmtpHost = (config.smtpHost || ep.smtpHost).trim();
+    const effectiveSmtpPort = Number(config.smtpPort || 587);
+    const effectiveSmtpPass = (config.smtpPassword || config.sendMailToken || '').trim();
+    const effectiveSmtpUser = (config.smtpUser || '').trim();
+
+    if (!effectiveSmtpHost || !effectiveSmtpUser || !effectiveSmtpPass) {
+      return { ok: false, error: 'SMTP host, user, or password is not configured.' };
+    }
+
+    let activeSocket: net.Socket | tls.TLSSocket | null = null;
+    try {
+      const isImplicitTls = effectiveSmtpPort === 465;
+      const connectedSocket = await new Promise<net.Socket | tls.TLSSocket>((resolve, reject) => {
+        const timer = setTimeout(() => {
+          reject(new Error(`SMTP connection to ${effectiveSmtpHost}:${effectiveSmtpPort} timed out`));
+        }, 6000);
+
+        if (isImplicitTls) {
+          const tlsSock = tls.connect(
+            { host: effectiveSmtpHost, port: effectiveSmtpPort, servername: effectiveSmtpHost },
+            () => {
+              clearTimeout(timer);
+              resolve(tlsSock);
+            }
+          );
+          tlsSock.once('error', (e) => {
+            clearTimeout(timer);
+            reject(e);
+          });
+        } else {
+          const rawSock = net.createConnection(
+            { host: effectiveSmtpHost, port: effectiveSmtpPort },
+            () => {
+              clearTimeout(timer);
+              resolve(rawSock);
+            }
+          );
+          rawSock.once('error', (e) => {
+            clearTimeout(timer);
+            reject(e);
+          });
+        }
+      });
+
+      activeSocket = connectedSocket;
+      const banner = await readSmtpResponse(activeSocket, 5000);
+      if (banner.code !== 220) {
+        throw new Error(`Unexpected SMTP banner (${banner.code})`);
+      }
+
+      const ehlo1 = await sendSmtpCommand(activeSocket, 'EHLO checkout.allienticlab.in', 5000);
+      if (!isImplicitTls && ehlo1.raw.toUpperCase().includes('STARTTLS')) {
+        const stls = await sendSmtpCommand(activeSocket, 'STARTTLS', 5000);
+        if (stls.code !== 220) throw new Error('STARTTLS handshake failed');
+        const upgraded = await new Promise<tls.TLSSocket>((resolve, reject) => {
+          const tlsSock = tls.connect(
+            { socket: activeSocket as net.Socket, servername: effectiveSmtpHost },
+            () => resolve(tlsSock)
+          );
+          tlsSock.once('error', reject);
+        });
+        activeSocket = upgraded;
+        await sendSmtpCommand(activeSocket, 'EHLO checkout.allienticlab.in', 5000);
+      }
+
+      const authInit = await sendSmtpCommand(activeSocket, 'AUTH LOGIN', 5000);
+      if (authInit.code !== 334) throw new Error('SMTP AUTH LOGIN rejected');
+      await sendSmtpCommand(activeSocket, Buffer.from(effectiveSmtpUser, 'utf8').toString('base64'), 5000);
+      const passStep = await sendSmtpCommand(
+        activeSocket,
+        Buffer.from(effectiveSmtpPass, 'utf8').toString('base64'),
+        5000
+      );
+      if (passStep.code !== 235) {
+        throw new Error(`SMTP authentication failed (${passStep.code})`);
+      }
+
+      const fromEmail = (config.fromEmail || 'support@allienticlab.in').trim().replace(/[\r\n]/g, '');
+      const fromName = (config.fromName || 'Allientic Checkout').trim().replace(/["\r\n]/g, '');
+      const safeTo = toEmail.trim().replace(/[\r\n]/g, '');
+      const safeSubject = subject.replace(/[\r\n]/g, ' ');
+
+      await sendSmtpCommand(activeSocket, `MAIL FROM:<${fromEmail}>`, 5000);
+      await sendSmtpCommand(activeSocket, `RCPT TO:<${safeTo}>`, 5000);
+      await sendSmtpCommand(activeSocket, 'DATA', 5000);
+      const mime = [
+        `From: "${fromName}" <${fromEmail}>`,
+        `To: <${safeTo}>`,
+        `Subject: ${safeSubject}`,
+        `MIME-Version: 1.0`,
+        `Content-Type: text/html; charset=UTF-8`,
+        `Date: ${new Date().toUTCString()}`,
+        ``,
+        htmlBody.replace(/\r?\n\./g, '\r\n..'),
+        `.`,
+      ].join('\r\n');
+      const done = await sendSmtpCommand(activeSocket, mime, 10000);
+      try {
+        await sendSmtpCommand(activeSocket, 'QUIT', 1500);
+      } catch {
+        // ignore
+      }
+      activeSocket.destroy();
+      if (done.code === 250) {
+        return { ok: true };
+      }
+      return { ok: false, error: `SMTP relay returned status ${done.code}` };
+    } catch (err: any) {
+      if (activeSocket) activeSocket.destroy();
+      return { ok: false, error: err?.message || 'SMTP delivery failed' };
+    }
+  }
+
+  static async sendWelcomeEmail(input: {
+    email: string;
+    name: string;
+    companyName?: string;
+    loginUrl: string;
+    accountRole?: string;
+  }): Promise<{ dispatched: boolean; via?: 'SMTP' | 'REST_API'; error?: string }> {
+    const config = await this.getSavedZohoCpaasConfig();
+    const ep = getZohoCpaasEndpoints(config.zohoRegion);
+    const brandName = 'Allientic Checkout';
+    const safeName = this.escapeHtml(input.name || 'Merchant');
+    const safeEmail = this.escapeHtml(input.email);
+    const safeCompany = input.companyName ? this.escapeHtml(input.companyName) : '';
+    const safeRole = this.escapeHtml(input.accountRole || 'Merchant Admin');
+    const safeLoginUrl = /^https?:\/\//i.test(input.loginUrl)
+      ? this.escapeHtml(input.loginUrl)
+      : 'https://checkout.allienticlab.in/account';
+
+    const subject = `Welcome to ${brandName} — Your Merchant Login Is Ready`;
+    const html = `<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8"/></head>
+<body style="margin:0;padding:24px;background:#f8fafc;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#0f172a;">
+  <div style="max-width:560px;margin:0 auto;background:#ffffff;border:1px solid #e2e8f0;border-radius:14px;overflow:hidden;">
+    <div style="background:#050912;padding:22px 26px;color:#ffffff;">
+      <div style="font-size:18px;font-weight:700;letter-spacing:-0.01em;">Allientic Checkout</div>
+      <div style="font-size:12px;color:#93c5fd;margin-top:4px;">By Allientic Global Internet Services</div>
+    </div>
+    <div style="padding:26px;line-height:1.6;font-size:14px;color:#334155;">
+      <h2 style="margin:0 0 12px;font-size:18px;color:#0f172a;">Welcome, ${safeName}!</h2>
+      <p style="margin:0 0 14px;">Your <strong>${safeRole}</strong> account${safeCompany ? ` for <strong>${safeCompany}</strong>` : ''} has been created on Allientic Checkout.</p>
+      <div style="background:#f1f5f9;border:1px solid #e2e8f0;border-radius:10px;padding:14px 16px;margin:18px 0;font-size:13px;">
+        <div><strong>Login Email:</strong> ${safeEmail}</div>
+        <div style="margin-top:4px;"><strong>Role:</strong> ${safeRole}</div>
+        <div style="margin-top:4px;"><strong>Portal URL:</strong> <a href="${safeLoginUrl}" style="color:#2563eb;text-decoration:none;">${safeLoginUrl}</a></div>
+      </div>
+      <p style="margin:0 0 18px;">Sign in anytime using the email and password you created (or one-time email verification code) to build payment pages, generate QR codes, connect your PayU India or Zoho Payments keys, and manage webhooks.</p>
+      <a href="${safeLoginUrl}" style="display:inline-block;background:#2563eb;color:#ffffff;text-decoration:none;font-weight:600;font-size:13px;padding:11px 22px;border-radius:8px;">Open Merchant Portal</a>
+    </div>
+    <div style="padding:14px 26px;border-top:1px solid #e2e8f0;background:#f8fafc;font-size:11px;color:#64748b;">
+      For your security, passwords are never sent by email. Need help? Contact support@allienticlab.in<br/>
+      https://checkout.allienticlab.in
+    </div>
+  </div>
+</body>
+</html>`;
+
+    let dispatched = false;
+    let via: 'SMTP' | 'REST_API' | undefined;
+    let errorMsg: string | undefined;
+
+    // 1. Try direct SMTP relay first as requested
+    const smtpAttempt = await this.sendViaDirectSmtp({
+      config,
+      toEmail: input.email,
+      subject,
+      htmlBody: html,
+    });
+
+    if (smtpAttempt.ok) {
+      dispatched = true;
+      via = 'SMTP';
+    } else if (config.sendMailToken) {
+      // 2. Fallback to Zoho REST API if cloud host blocks outbound SMTP ports
+      const diag = await this.runLiveDiagnostics({
+        config,
+        sendTestEmailTo: input.email,
+        subject,
+        htmlBody: html,
+      });
+      if (diag.emailDispatched) {
+        dispatched = true;
+        via = diag.apiWorking ? 'REST_API' : 'SMTP';
+      } else {
+        errorMsg = smtpAttempt.error || 'Email delivery failed.';
+      }
+    } else {
+      errorMsg = smtpAttempt.error || 'SMTP credentials are not configured yet.';
+    }
+
+    try {
+      await db.insert(notificationLogs).values({
+        eventType: 'account.welcome',
+        recipientEmail: input.email,
+        subject,
+        status: dispatched
+          ? via === 'SMTP'
+            ? 'Delivered (Live SMTP 250 OK)'
+            : 'Delivered (Live REST API)'
+          : `Pending / Failed (${errorMsg || 'SMTP Not Configured'})`,
+        smtpHost: via === 'SMTP' ? config.smtpHost || ep.smtpHost : ep.restHost,
+        templateName: 'MerchantWelcome',
+        previewHtml: html,
+      });
+    } catch {
+      // ignore logging errors
+    }
+
+    return { dispatched, via, error: errorMsg };
+  }
+
+  static async sendSecurityCredentialChangedEmail(input: {
+    email: string;
+    adminUserId: string;
+    actionLabel: string;
+  }) {
+    const config = await this.getSavedZohoCpaasConfig();
+    if (!config.smtpPassword && !config.sendMailToken) return { dispatched: false };
+
+    const safeUser = this.escapeHtml(input.adminUserId);
+    const safeAction = this.escapeHtml(input.actionLabel);
+    const subject = `[Security Alert] ${input.actionLabel} — Allientic Checkout`;
+    const html = `<div style="font-family:sans-serif;max-width:520px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:12px;">
+      <h3 style="margin:0 0 10px;color:#0f172a;">${safeAction}</h3>
+      <p style="font-size:13px;color:#334155;">The administrator credentials for <strong>${safeUser}</strong> on <strong>https://checkout.allienticlab.in/admin</strong> were updated on ${new Date().toUTCString()}.</p>
+      <p style="font-size:12px;color:#64748b;">Existing orders, payments, plans, and server data were not modified. If you did not perform this change, contact support@allienticlab.in immediately.</p>
+    </div>`;
+
+    const smtpAttempt = await this.sendViaDirectSmtp({
+      config,
+      toEmail: input.email,
+      subject,
+      htmlBody: html,
+    });
+    if (smtpAttempt.ok) return { dispatched: true, via: 'SMTP' };
+    if (config.sendMailToken) {
+      const diag = await this.runLiveDiagnostics({
+        config,
+        sendTestEmailTo: input.email,
+        subject,
+        htmlBody: html,
+      });
+      return { dispatched: diag.emailDispatched, via: diag.apiWorking ? 'REST_API' : 'SMTP' };
+    }
+    return { dispatched: false };
   }
 }

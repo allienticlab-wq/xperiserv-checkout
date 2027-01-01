@@ -189,7 +189,7 @@ export const PayPalEasySetupCard: React.FC<PayPalEasySetupCardProps> = ({
   const [copiedField, setCopiedField] = useState<string | null>(null);
 
   const origin =
-    typeof window !== 'undefined' ? window.location.origin : 'https://allienticlab.in';
+    typeof window !== 'undefined' ? window.location.origin : 'https://checkout.allienticlab.in';
   const webhookUrl = `${origin}/api/v1/webhooks/paypal`;
   const returnUrl = `${origin}/api/v1/callbacks/paypal`;
 

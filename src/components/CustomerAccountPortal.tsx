@@ -22,6 +22,8 @@ import {
   Users,
   Moon,
   Sun,
+  Lock,
+  UserPlus,
 } from 'lucide-react';
 import { InvoicePreviewModal } from './AdminModals.tsx';
 import { MerchantConnectPanel } from './MerchantConnectPanel.tsx';
@@ -60,7 +62,11 @@ export const CustomerAccountPortal: React.FC<CustomerAccountPortalProps> = ({
 }) => {
   // Keep customer bearer token strictly in memory (never localStorage)
   const [customerToken, setCustomerToken] = useState<string | null>(null);
+  const [authMode, setAuthMode] = useState<'signup' | 'password' | 'otp'>('signup');
   const [emailInput, setEmailInput] = useState('');
+  const [passwordInput, setPasswordInput] = useState('');
+  const [nameInput, setNameInput] = useState('');
+  const [companyInput, setCompanyInput] = useState('');
   const [otpInput, setOtpInput] = useState('');
   const [otpSent, setOtpSent] = useState(false);
   const [authBusy, setAuthBusy] = useState(false);
@@ -183,6 +189,73 @@ export const CustomerAccountPortal: React.FC<CustomerAccountPortalProps> = ({
     }
   };
 
+  const handleMerchantSignup = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAuthBusy(true);
+    setAuthError(null);
+    setAuthMessage(null);
+    try {
+      const res = await fetch('/api/v1/account/auth/signup', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: nameInput.trim(),
+          companyName: companyInput.trim() || undefined,
+          email: emailInput.trim(),
+          password: passwordInput,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setAuthError(data.error || 'Could not create account.');
+      } else {
+        setCustomerToken(data.sessionToken);
+        setPasswordInput('');
+        setFeedback({
+          type: data.welcomeEmail?.sent ? 'ok' : 'err',
+          text:
+            data.welcomeEmail?.sent
+              ? `Account created! A welcome email was sent to ${data.email} via ${data.welcomeEmail.via || 'SMTP'}.`
+              : data.welcomeEmail?.message ||
+                'Account created! Configure SMTP in /admin to deliver welcome emails.',
+        });
+      }
+    } catch {
+      setAuthError('Network error creating account.');
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleMerchantPasswordLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAuthBusy(true);
+    setAuthError(null);
+    setAuthMessage(null);
+    try {
+      const res = await fetch('/api/v1/account/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: emailInput.trim(),
+          password: passwordInput,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setAuthError(data.error || 'Invalid email or password.');
+      } else {
+        setCustomerToken(data.sessionToken);
+        setPasswordInput('');
+        setAuthMessage(null);
+      }
+    } catch {
+      setAuthError('Network error signing in.');
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
   const handleSignOut = async () => {
     if (customerToken) {
       fetch('/api/v1/account/auth/logout', {
@@ -249,11 +322,41 @@ export const CustomerAccountPortal: React.FC<CustomerAccountPortalProps> = ({
               {COMPANY_LEGAL_NAME}
             </p>
             <h1 className="font-display text-2xl font-semibold text-slate-900 tracking-tight">
-              Customer Subscription Portal
+              {authMode === 'signup' ? 'Create Merchant Admin Account' : 'Merchant Admin Sign In'}
             </h1>
             <p className="text-[13px] text-slate-500 leading-relaxed">
-              Sign in with a one-time email code to manage active SaaS plans, track service delivery, and download GST invoices.
+              {authMode === 'signup'
+                ? 'Sign up to get instant merchant login access and receive a welcome email via SMTP.'
+                : authMode === 'password'
+                ? 'Sign in with your email and password to manage payment pages, API keys, and billing.'
+                : 'Sign in with a one-time email code to manage active SaaS plans, track service delivery, and download GST invoices.'}
             </p>
+          </div>
+
+          <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-slate-100 border border-slate-200/80 text-xs font-medium">
+            {[
+              { id: 'signup' as const, label: 'Sign Up' },
+              { id: 'password' as const, label: 'Password' },
+              { id: 'otp' as const, label: 'Email OTP' },
+            ].map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                onClick={() => {
+                  setAuthMode(m.id);
+                  setAuthError(null);
+                  setAuthMessage(null);
+                  setOtpSent(false);
+                }}
+                className={`py-2 rounded-lg transition-colors ${
+                  authMode === m.id
+                    ? 'bg-white text-slate-900 shadow-sm font-semibold'
+                    : 'text-slate-500 hover:text-slate-800'
+                }`}
+              >
+                {m.label}
+              </button>
+            ))}
           </div>
 
           {authError && (
@@ -270,7 +373,112 @@ export const CustomerAccountPortal: React.FC<CustomerAccountPortalProps> = ({
             </div>
           )}
 
-          {!otpSent ? (
+          {authMode === 'signup' ? (
+            <form onSubmit={handleMerchantSignup} className="space-y-3.5">
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">Full Name *</label>
+                <input
+                  type="text"
+                  required
+                  minLength={2}
+                  value={nameInput}
+                  onChange={(e) => setNameInput(e.target.value)}
+                  placeholder="Priya Nair"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50/70 text-sm text-slate-900 focus:outline-none focus:border-blue-600 focus:bg-white transition-colors"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  Company / Business Name (optional)
+                </label>
+                <input
+                  type="text"
+                  value={companyInput}
+                  onChange={(e) => setCompanyInput(e.target.value)}
+                  placeholder="Acme Digital Pvt Ltd"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50/70 text-sm text-slate-900 focus:outline-none focus:border-blue-600 focus:bg-white transition-colors"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">Work Email *</label>
+                <div className="relative">
+                  <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="email"
+                    required
+                    value={emailInput}
+                    onChange={(e) => setEmailInput(e.target.value)}
+                    placeholder="you@company.com"
+                    className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 bg-slate-50/70 text-sm text-slate-900 focus:outline-none focus:border-blue-600 focus:bg-white transition-colors"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  Create Password (min 8 characters) *
+                </label>
+                <div className="relative">
+                  <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="password"
+                    required
+                    minLength={8}
+                    value={passwordInput}
+                    onChange={(e) => setPasswordInput(e.target.value)}
+                    placeholder="Create a strong password"
+                    className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 bg-slate-50/70 text-sm text-slate-900 focus:outline-none focus:border-blue-600 focus:bg-white transition-colors"
+                  />
+                </div>
+              </div>
+              <button
+                type="submit"
+                disabled={authBusy}
+                className="w-full py-3 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-sm font-semibold flex items-center justify-center gap-2 transition-colors shadow-[0_8px_18px_-8px_rgba(37,99,235,0.55)]"
+              >
+                <UserPlus className="w-4 h-4" />
+                <span>{authBusy ? 'Creating account...' : 'Create Account & Send Welcome Email'}</span>
+              </button>
+            </form>
+          ) : authMode === 'password' ? (
+            <form onSubmit={handleMerchantPasswordLogin} className="space-y-4">
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1.5">Email Address</label>
+                <div className="relative">
+                  <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="email"
+                    required
+                    value={emailInput}
+                    onChange={(e) => setEmailInput(e.target.value)}
+                    placeholder="you@company.com"
+                    className="w-full pl-10 pr-4 py-3 rounded-xl border border-slate-200 bg-slate-50/70 text-sm text-slate-900 focus:outline-none focus:border-blue-600 focus:bg-white transition-colors"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1.5">Password</label>
+                <div className="relative">
+                  <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="password"
+                    required
+                    value={passwordInput}
+                    onChange={(e) => setPasswordInput(e.target.value)}
+                    placeholder="Enter your password"
+                    className="w-full pl-10 pr-4 py-3 rounded-xl border border-slate-200 bg-slate-50/70 text-sm text-slate-900 focus:outline-none focus:border-blue-600 focus:bg-white transition-colors"
+                  />
+                </div>
+              </div>
+              <button
+                type="submit"
+                disabled={authBusy}
+                className="w-full py-3 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-sm font-semibold flex items-center justify-center gap-2 transition-colors shadow-[0_8px_18px_-8px_rgba(37,99,235,0.55)]"
+              >
+                <span>{authBusy ? 'Signing in...' : 'Sign In'}</span>
+                <ArrowRight className="w-4 h-4" />
+              </button>
+            </form>
+          ) : !otpSent ? (
             <form onSubmit={handleSendOtp} className="space-y-4">
               <div>
                 <label className="block text-xs font-medium text-slate-700 mb-1.5">

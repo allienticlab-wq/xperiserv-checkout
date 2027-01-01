@@ -581,3 +581,19 @@ export const paymentsRelations = relations(payments, ({ one, many }) => ({
   }),
   refunds: many(refunds),
 }));
+
+export const merchantAuthAccounts = pgTable('merchant_auth_accounts', {
+  id: serial('id').primaryKey(),
+  email: text('email').notNull().unique(),
+  name: text('name').notNull(),
+  companyName: text('company_name'),
+  passwordHash: text('password_hash').notNull(),
+  role: text('role').notNull().default('Merchant Admin'),
+  status: text('status').notNull().default('Active'),
+  welcomeEmailSent: boolean('welcome_email_sent').notNull().default(false),
+  lastLoginAt: timestamp('last_login_at').defaultNow(),
+  createdAt: timestamp('created_at').defaultNow(),
+});
+
+export type MerchantAuthAccount = typeof merchantAuthAccounts.$inferSelect;
+

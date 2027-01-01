@@ -343,7 +343,7 @@ export const ZohoAutoPayPanel: React.FC<ZohoAutoPayPanelProps> = ({
   const webhookUrl =
     typeof window !== 'undefined'
       ? `${window.location.origin}/api/v1/webhooks/zoho`
-      : 'https://allienticlab.in/api/v1/webhooks/zoho';
+      : 'https://checkout.allienticlab.in/api/v1/webhooks/zoho';
 
   const loadData = useCallback(async () => {
     setLoading(true);

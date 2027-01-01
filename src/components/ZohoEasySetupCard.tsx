@@ -87,7 +87,7 @@ export const ZohoEasySetupCard: React.FC<ZohoEasySetupCardProps> = ({
   const apiConsoleUrl = 'https://api-console.zoho.in/add?client_type=ORG';
   const clientAppName = 'Allientic Checkout';
   const origin =
-    typeof window !== 'undefined' ? window.location.origin : 'https://allienticlab.in';
+    typeof window !== 'undefined' ? window.location.origin : 'https://checkout.allienticlab.in';
   const redirectUri = `${origin}/api/v1/oauth/zoho/callback`;
   const paymentCallbackUrl = `${origin}/api/v1/callbacks/zoho`;
   const webhookUrl = `${origin}/api/v1/webhooks/zoho`;

@@ -68,7 +68,7 @@ export class WebhookService {
           api_version: '2026-11-01',
           created: Math.floor(Date.now() / 1000),
           type: eventType,
-          domain: 'https://checkout.xperiserv.in',
+          domain: 'https://checkout.allienticlab.in',
           data,
         };
         const payloadJson = JSON.stringify(envelope);
@@ -79,8 +79,8 @@ export class WebhookService {
         let status = 'Delivered';
         let latencyMs = 38 + Math.floor(Math.random() * 45);
 
-        // If URL is an external reachable endpoint (not checkout.xperiserv.in self-reference), attempt non-blocking fetch with 2.5s timeout
-        if (ep.url.startsWith('http') && !ep.url.includes('xperiserv.in')) {
+        // If URL is an external reachable endpoint (not checkout.allienticlab.in self-reference), attempt non-blocking fetch with 2.5s timeout
+        if (ep.url.startsWith('http') && !ep.url.includes('checkout.allienticlab.in')) {
           const start = Date.now();
           try {
             const controller = new AbortController();

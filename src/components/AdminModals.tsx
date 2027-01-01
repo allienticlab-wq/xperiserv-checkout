@@ -128,7 +128,7 @@ export const CreateOrderModal: React.FC<{
               Create Order &amp; Hosted Checkout Session
             </h2>
             <p className="text-xs text-slate-500">
-              Generates an immutable order record and unique checkout link on allienticlab.in
+              Generates an immutable order record and unique checkout link on checkout.allienticlab.in
             </p>
           </div>
           <button
@@ -545,7 +545,7 @@ export const InvoicePreviewModal: React.FC<{
       billingMeta.merchantEmail || merchantTaxConfig?.supportEmail || '',
     supportPhone:
       billingMeta.merchantPhone || merchantTaxConfig?.supportPhone || '',
-    websiteUrl: merchantTaxConfig?.websiteUrl || 'https://allienticlab.in',
+    websiteUrl: merchantTaxConfig?.websiteUrl || 'https://checkout.allienticlab.in',
     bankName: merchantTaxConfig?.bankName || '',
     bankAccountName: merchantTaxConfig?.bankAccountName || '',
     bankAccountNumber: merchantTaxConfig?.bankAccountNumber || '',

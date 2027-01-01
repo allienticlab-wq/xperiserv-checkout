@@ -82,6 +82,16 @@ import {
   verifyMerchantCustomDomainDns,
 } from './src/services/merchantVault.service.ts';
 import {
+  hashPasswordScrypt,
+  isUnclaimedLegacySeedCredential,
+  safeEqualStrings,
+  verifyPasswordHash,
+} from './src/services/authPassword.service.ts';
+import {
+  loginMerchantAccount,
+  signupMerchantAccount,
+} from './src/services/merchantAuth.service.ts';
+import {
   createCheckoutFromPublicPage,
   createMerchantPaymentPage,
   deleteMerchantPaymentPage,
@@ -182,12 +192,12 @@ function getRequestBaseUrl(req: express.Request): string {
   const protoHeader = (req.headers['x-forwarded-proto'] as string) || req.protocol || 'https';
   const proto = protoHeader.split(',')[0].trim() || 'https';
   const hostHeader =
-    (req.headers['x-forwarded-host'] as string) || req.get('host') || 'allienticlab.in';
+    (req.headers['x-forwarded-host'] as string) || req.get('host') || 'checkout.allienticlab.in';
   const host = hostHeader.split(',')[0].trim();
   if (host.includes('localhost') || host.includes('127.0.0.1')) {
     return `http://${host}`;
   }
-  return `${proto === 'http' && host.includes('allienticlab.in') ? 'https' : proto}://${host}`;
+  return `${proto === 'http' && host.includes('checkout.allienticlab.in') ? 'https' : proto}://${host}`;
 }
 
 // Enterprise Security Headers (TLS/HSTS, CSP, Frame/XSS Protection)
@@ -228,6 +238,157 @@ function safeHashEqual(a: string, b: string): boolean {
   return crypto.timingSafeEqual(bufA, bufB);
 }
 
+// Check whether first-time Super Admin credential setup is required
+app.get('/api/v1/auth/admin-setup-status', async (_req, res) => {
+  try {
+    await ensureSeeded();
+    const envAdminUser = String(process.env.ADMIN_USER_ID || 'admin@allienticlab.in')
+      .trim()
+      .toLowerCase();
+    const hasEnvPassword = Boolean(process.env.ADMIN_PASSWORD && process.env.ADMIN_PASSWORD.trim());
+
+    let hasSavedCredential = false;
+    let savedAdminUserId = envAdminUser;
+    const credRows = await db
+      .select()
+      .from(systemSettings)
+      .where(eq(systemSettings.settingKey, 'admin_auth_credentials'));
+    if (credRows[0]) {
+      try {
+        const parsed = JSON.parse(credRows[0].settingValueJson);
+        if (!isUnclaimedLegacySeedCredential(parsed)) {
+          hasSavedCredential = true;
+        }
+        if (parsed.adminUserId) {
+          savedAdminUserId = String(parsed.adminUserId).trim().toLowerCase();
+        }
+      } catch {
+        // treat malformed record as unclaimed
+      }
+    }
+
+    const needsSetup = !hasEnvPassword && !hasSavedCredential;
+    res.json({
+      needsSetup,
+      hasEnvPassword,
+      hasSavedCredential,
+      adminUserId: needsSetup ? '' : savedAdminUserId,
+    });
+  } catch (error: any) {
+    res.status(500).json({ error: error.message || 'Could not check setup status' });
+  }
+});
+
+// One-time First-Time Super Admin Credential Claim (locks permanently once claimed or when ADMIN_PASSWORD env is set)
+app.post('/api/v1/auth/admin-setup', async (req, res) => {
+  try {
+    await ensureSeeded();
+    const hasEnvPassword = Boolean(process.env.ADMIN_PASSWORD && process.env.ADMIN_PASSWORD.trim());
+    if (hasEnvPassword) {
+      return res.status(409).json({
+        error: 'Super Admin password is already managed by server environment settings.',
+      });
+    }
+
+    const existing = await db
+      .select()
+      .from(systemSettings)
+      .where(eq(systemSettings.settingKey, 'admin_auth_credentials'));
+    if (existing[0]) {
+      try {
+        const parsed = JSON.parse(existing[0].settingValueJson);
+        if (!isUnclaimedLegacySeedCredential(parsed)) {
+          return res.status(409).json({
+            error:
+              'Super Admin credentials are already configured. Sign in or update credentials from /admin Settings.',
+          });
+        }
+      } catch {
+        // allow claiming malformed empty row
+      }
+    }
+
+    const { userId, password } = req.body || {};
+    const cleanUserId = String(userId || '').trim().toLowerCase();
+    const cleanPassword = String(password || '');
+
+    if (!cleanUserId || !isValidCheckoutEmail(cleanUserId)) {
+      return res.status(400).json({ error: 'Please enter a valid Super Admin email address.' });
+    }
+    if (cleanPassword.length < 10) {
+      return res
+        .status(400)
+        .json({ error: 'Super Admin password must be at least 10 characters long.' });
+    }
+
+    const passwordHash = hashPasswordScrypt(cleanPassword);
+    const payload = JSON.stringify({
+      adminUserId: cleanUserId,
+      alternateUserId: 'swayamsiddhantn@gmail.com',
+      passwordHash,
+      hashAlgo: 'scrypt',
+      claimedAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    });
+
+    if (existing[0]) {
+      await db
+        .update(systemSettings)
+        .set({ settingValueJson: payload, updatedBy: cleanUserId, updatedAt: new Date() })
+        .where(eq(systemSettings.settingKey, 'admin_auth_credentials'));
+    } else {
+      await db.insert(systemSettings).values({
+        settingKey: 'admin_auth_credentials',
+        settingValueJson: payload,
+        updatedBy: cleanUserId,
+      });
+    }
+
+    const { token: sessionToken, expiresAt } = createAdminSession({
+      userId: cleanUserId,
+      email: cleanUserId,
+      name: 'Allientic Super Administrator',
+      role: 'Super Administrator',
+    });
+
+    await db.insert(auditLogs).values({
+      actorEmail: cleanUserId,
+      actorRole: 'Super Administrator',
+      action: 'ADMIN_FIRST_TIME_SETUP_CLAIMED',
+      resourceType: 'auth',
+      resourceId: cleanUserId,
+      ipAddress: req.ip || '127.0.0.1',
+      severity: 'INFO',
+      detailsJson: JSON.stringify({ claimedAt: new Date().toISOString(), dataUntouched: true }),
+    });
+
+    NotificationService.sendSecurityCredentialChangedEmail({
+      email: cleanUserId,
+      adminUserId: cleanUserId,
+      actionLabel: 'First-Time Super Admin Credentials Created',
+    }).catch(() => {});
+
+    res.status(201).json({
+      created: true,
+      authenticated: true,
+      token: sessionToken,
+      sessionToken,
+      expiresAt,
+      userId: cleanUserId,
+      adminUserId: cleanUserId,
+      admin: {
+        userId: cleanUserId,
+        email: cleanUserId,
+        name: 'Allientic Super Administrator',
+        role: 'Super Administrator',
+      },
+      message: 'Super Admin credentials created. Existing server data was not modified.',
+    });
+  } catch (error: any) {
+    res.status(500).json({ error: error.message || 'Failed to create Super Admin credentials' });
+  }
+});
+
 // Production Admin Authentication Step 1 (User ID & Password -> Dispatch 6-digit Email OTP)
 app.post('/api/v1/auth/admin-login', async (req, res) => {
   try {
@@ -238,19 +399,14 @@ app.post('/api/v1/auth/admin-login', async (req, res) => {
     }
 
     const normalizedUser = String(userId).trim().toLowerCase();
-    const inputHash = crypto
-      .createHash('sha256')
-      .update(`allientic_admin_salt_v1:${String(password)}`)
-      .digest('hex');
+    const rawPassword = String(password);
 
     const envAdminUser = (process.env.ADMIN_USER_ID || 'admin@allienticlab.in').toLowerCase();
-    const envAdminPassHash = crypto
-      .createHash('sha256')
-      .update(`allientic_admin_salt_v1:${process.env.ADMIN_PASSWORD || 'XperiServ@2026#Admin'}`)
-      .digest('hex');
+    const envAdminPassword = process.env.ADMIN_PASSWORD ? String(process.env.ADMIN_PASSWORD) : '';
 
     let storedUser = envAdminUser;
-    let storedHash = envAdminPassHash;
+    let storedHash: string | null = null;
+    let alternateUser = 'swayamsiddhantn@gmail.com';
 
     const credRows = await db
       .select()
@@ -260,19 +416,32 @@ app.post('/api/v1/auth/admin-login', async (req, res) => {
       try {
         const parsed = JSON.parse(credRows[0].settingValueJson);
         if (parsed.adminUserId) storedUser = String(parsed.adminUserId).toLowerCase();
-        if (parsed.passwordHash) storedHash = String(parsed.passwordHash);
+        if (parsed.alternateUserId) alternateUser = String(parsed.alternateUserId).toLowerCase();
+        if (!isUnclaimedLegacySeedCredential(parsed) && parsed.passwordHash) {
+          storedHash = String(parsed.passwordHash);
+        }
       } catch {
-        // Use env defaults
+        // Ignore parse error
       }
+    }
+
+    if (!envAdminPassword && !storedHash) {
+      return res.status(409).json({
+        needsSetup: true,
+        error: 'No Super Admin password is set yet. Complete the first-time setup first.',
+      });
     }
 
     const validUser =
       normalizedUser === storedUser ||
       normalizedUser === envAdminUser ||
-      normalizedUser === 'admin' ||
-      normalizedUser === 'swayamsiddhantn@gmail.com';
-    const validPassword =
-      safeHashEqual(inputHash, storedHash) || safeHashEqual(inputHash, envAdminPassHash);
+      normalizedUser === alternateUser ||
+      normalizedUser === 'admin';
+
+    // Configured process.env ADMIN_PASSWORD always takes precedence; otherwise verify scrypt / legacy SHA-256 hash
+    const validPassword = envAdminPassword
+      ? safeEqualStrings(rawPassword, envAdminPassword)
+      : verifyPasswordHash(rawPassword, storedHash);
 
     if (!validUser || !validPassword) {
       await db.insert(auditLogs).values({
@@ -485,34 +654,58 @@ app.post('/api/v1/auth/admin-login/resend-otp', async (req, res) => {
   }
 });
 
-// Update Production Admin User ID & Password
+// Update EXISTING Production Admin User ID & Password ONLY (never modifies orders, plans, settings, or server data)
 app.post('/api/v1/auth/admin-password', requireAdminAuth, async (req: AuthRequest, res) => {
   try {
     await ensureSeeded();
-    const { newUserId, newPassword } = req.body;
+    const { currentPassword, newUserId, newPassword } = req.body || {};
     if (!newUserId || !newPassword || String(newPassword).length < 8) {
       return res
         .status(400)
         .json({ error: 'Admin User ID and a password of at least 8 characters are required' });
     }
 
-    const cleanUserId = String(newUserId).trim().toLowerCase();
-    const newPasswordHash = crypto
-      .createHash('sha256')
-      .update(`allientic_admin_salt_v1:${String(newPassword)}`)
-      .digest('hex');
-
-    const payload = JSON.stringify({
-      adminUserId: cleanUserId,
-      alternateUserId: 'swayamsiddhantn@gmail.com',
-      passwordHash: newPasswordHash,
-      updatedAt: new Date().toISOString(),
-    });
-
     const existing = await db
       .select()
       .from(systemSettings)
       .where(eq(systemSettings.settingKey, 'admin_auth_credentials'));
+
+    let prevAlternate = 'swayamsiddhantn@gmail.com';
+    let existingHash: string | null = null;
+    if (existing[0]) {
+      try {
+        const parsedPrev = JSON.parse(existing[0].settingValueJson);
+        if (parsedPrev.alternateUserId) prevAlternate = String(parsedPrev.alternateUserId).toLowerCase();
+        if (parsedPrev.passwordHash) existingHash = String(parsedPrev.passwordHash);
+      } catch {
+        // ignore parse error
+      }
+    }
+
+    const envAdminPassword = process.env.ADMIN_PASSWORD ? String(process.env.ADMIN_PASSWORD) : '';
+    if (envAdminPassword || existingHash) {
+      if (!currentPassword) {
+        return res.status(400).json({ error: 'Current password is required to update credentials.' });
+      }
+      const okCurrent = envAdminPassword
+        ? safeEqualStrings(String(currentPassword), envAdminPassword)
+        : verifyPasswordHash(String(currentPassword), existingHash);
+      if (!okCurrent) {
+        return res.status(401).json({ error: 'Current password is incorrect.' });
+      }
+    }
+
+    const cleanUserId = String(newUserId).trim().toLowerCase();
+    const newPasswordHash = hashPasswordScrypt(String(newPassword));
+
+    const payload = JSON.stringify({
+      adminUserId: cleanUserId,
+      alternateUserId: prevAlternate,
+      passwordHash: newPasswordHash,
+      hashAlgo: 'scrypt',
+      updatedAt: new Date().toISOString(),
+    });
+
     if (existing[0]) {
       await db
         .update(systemSettings)
@@ -533,10 +726,22 @@ app.post('/api/v1/auth/admin-password', requireAdminAuth, async (req: AuthReques
       resourceType: 'auth',
       resourceId: cleanUserId,
       severity: 'INFO',
-      detailsJson: JSON.stringify({ updatedAt: new Date().toISOString() }),
+      detailsJson: JSON.stringify({ updatedAt: new Date().toISOString(), dataUntouched: true }),
     });
 
-    res.json({ updated: true, adminUserId: cleanUserId });
+    const alertRecipient = isValidCheckoutEmail(cleanUserId) ? cleanUserId : prevAlternate;
+    NotificationService.sendSecurityCredentialChangedEmail({
+      email: alertRecipient,
+      adminUserId: cleanUserId,
+      actionLabel: 'Admin Portal Credentials Updated',
+    }).catch(() => {});
+
+    res.json({
+      updated: true,
+      userId: cleanUserId,
+      adminUserId: cleanUserId,
+      message: 'Admin credentials updated. All existing platform and server data remained untouched.',
+    });
   } catch (error: any) {
     res.status(500).json({ error: error.message || 'Failed to update admin credentials' });
   }
@@ -601,7 +806,7 @@ app.get('/api/v1/health', async (_req, res) => {
       status: 'healthy',
       platform: 'Allientic Checkout',
       company: 'Allientic Global Internet Services',
-      domain: 'https://allienticlab.in',
+      domain: 'https://checkout.allienticlab.in',
       timestamp: new Date().toISOString(),
       services: {
         postgresql: { status: 'Operational', latencyMs: dbLatencyMs },
@@ -780,7 +985,7 @@ async function getMerchantTaxConfig() {
     corporateOfficeAddress: '',
     supportEmail: '',
     supportPhone: '',
-    websiteUrl: 'https://allienticlab.in',
+    websiteUrl: 'https://checkout.allienticlab.in',
     invoicePrefix: 'INV-',
     bankName: '',
     bankAccountName: '',
@@ -1581,7 +1786,7 @@ app.post('/api/v1/checkout/sessions', requireAdminAuth, async (req: AuthRequest,
     res.status(201).json({
       checkoutSession: result.checkoutSession,
       order: result.order,
-      checkoutUrl: `https://allienticlab.in/checkout/${result.checkoutSession.sessionToken}`,
+      checkoutUrl: `https://checkout.allienticlab.in/checkout/${result.checkoutSession.sessionToken}`,
     });
   } catch (error: any) {
     res.status(500).json({ error: error.message || 'Failed to create checkout session' });
@@ -1809,7 +2014,7 @@ app.post('/api/v1/checkout/activate-product', async (req, res) => {
       product,
       order: result.order,
       checkoutSession: result.checkoutSession,
-      checkoutUrl: `https://allienticlab.in/checkout/${result.checkoutSession.sessionToken}`,
+      checkoutUrl: `https://checkout.allienticlab.in/checkout/${result.checkoutSession.sessionToken}`,
     });
   } catch (error: any) {
     res.status(500).json({
@@ -1818,7 +2023,7 @@ app.post('/api/v1/checkout/activate-product', async (req, res) => {
   }
 });
 
-// Dedicated Private Purchase Link Verification & Single-Product Lookup (https://allienticlab.in/pay/:token)
+// Dedicated Private Purchase Link Verification & Single-Product Lookup (https://checkout.allienticlab.in/pay/:token)
 app.get('/api/v1/pay/:token', async (req, res) => {
   try {
     await ensureSeeded();
@@ -3993,8 +4198,8 @@ app.post('/api/v1/gateways/:code/verify', requireAdminAuth, async (req: AuthRequ
             firstname: 'Admin',
             email: 'admin@allienticlab.in',
             phone: '9876543210',
-            surl: 'https://allienticlab.in/api/v1/callbacks/easebuzz',
-            furl: 'https://allienticlab.in/api/v1/callbacks/easebuzz',
+            surl: 'https://checkout.allienticlab.in/api/v1/callbacks/easebuzz',
+            furl: 'https://checkout.allienticlab.in/api/v1/callbacks/easebuzz',
           },
           {
             ...easebuzzConfig,
@@ -4262,7 +4467,7 @@ app.post('/api/v1/products', requireAdminAuth, async (req: AuthRequest, res) => 
         customerName: 'Allientic Administrator',
         orderNumber: createdProduct.sku,
         amountFormatted: `₹${(createdProduct.unitPricePaise / 100).toFixed(2)}`,
-        extraNote: `${cleanIsPrivate ? 'Private' : 'Public'} Purchase Link generated: https://allienticlab.in/pay/${linkToken} (Max uses: ${createdLink.maxPurchases >= 99999 ? 'Unlimited' : createdLink.maxPurchases}, Expiry: ${isIndefinite ? 'Never Expires' : expiresAt.toISOString()})`,
+        extraNote: `${cleanIsPrivate ? 'Private' : 'Public'} Purchase Link generated: https://checkout.allienticlab.in/pay/${linkToken} (Max uses: ${createdLink.maxPurchases >= 99999 ? 'Unlimited' : createdLink.maxPurchases}, Expiry: ${isIndefinite ? 'Never Expires' : expiresAt.toISOString()})`,
       });
     }
 
@@ -4501,13 +4706,13 @@ app.post('/api/v1/payment-links', requireAdminAuth, async (req: AuthRequest, res
         customerName: product.isPrivate ? 'Designated Private Client' : 'Customer',
         orderNumber: product.sku,
         amountFormatted: `₹${(product.unitPricePaise / 100).toFixed(2)}`,
-        extraNote: `${product.isPrivate ? 'Private' : 'Public'} Purchase Link: https://allienticlab.in/pay/${linkToken}${isIndefinite ? ' (Never Expires)' : ''}`,
+        extraNote: `${product.isPrivate ? 'Private' : 'Public'} Purchase Link: https://checkout.allienticlab.in/pay/${linkToken}${isIndefinite ? ' (Never Expires)' : ''}`,
       });
     }
 
     res.status(201).json({
       paymentLink: { ...inserted[0], zohoConfig: savedZohoCfg },
-      purchaseUrl: `https://allienticlab.in/pay/${linkToken}`,
+      purchaseUrl: `https://checkout.allienticlab.in/pay/${linkToken}`,
     });
   } catch (error: any) {
     res.status(400).json({ error: error.message || 'Failed to generate payment link' });
@@ -4907,7 +5112,7 @@ app.get('/api/v1/policies', async (_req, res) => {
         });
         return res.json({
           version: parsed.version || XPERISERV_POLICY_VERSION,
-          domain: parsed.domain || 'https://allienticlab.in',
+          domain: parsed.domain || 'https://checkout.allienticlab.in',
           policies: mergedPolicies,
           updatedAt: row[0].updatedAt,
         });
@@ -4917,7 +5122,7 @@ app.get('/api/v1/policies', async (_req, res) => {
     }
     res.json({
       version: XPERISERV_POLICY_VERSION,
-      domain: 'https://allienticlab.in',
+      domain: 'https://checkout.allienticlab.in',
       policies: XPERISERV_POLICIES,
     });
   } catch (error: any) {
@@ -4936,7 +5141,7 @@ app.put('/api/v1/policies', requireAdminAuth, async (req: AuthRequest, res) => {
 
     const payload = {
       version: version || XPERISERV_POLICY_VERSION,
-      domain: domain || 'https://allienticlab.in',
+      domain: domain || 'https://checkout.allienticlab.in',
       policies,
       lastUpdated: new Date().toISOString(),
       updatedBy: req.dbUser?.email || 'admin@allienticlab.in',
@@ -5593,6 +5798,39 @@ app.post('/api/v1/account/auth/verify-otp', async (req, res) => {
   }
 });
 
+// Merchant Admin Sign-Up (creates isolated Merchant Admin login + sends SMTP Welcome Email)
+app.post('/api/v1/account/auth/signup', async (req, res) => {
+  try {
+    const result = await signupMerchantAccount({
+      name: req.body?.name,
+      email: req.body?.email,
+      password: req.body?.password,
+      companyName: req.body?.companyName,
+      loginBaseUrl: getRequestBaseUrl(req),
+      ipAddress: req.ip || '127.0.0.1',
+    });
+    res.status(201).json(result);
+  } catch (error: any) {
+    const msg = error?.message || 'Could not create account';
+    const isConflict = /already exists/i.test(msg);
+    res.status(isConflict ? 409 : 400).json({ error: msg });
+  }
+});
+
+// Merchant Admin Password Sign-In
+app.post('/api/v1/account/auth/login', async (req, res) => {
+  try {
+    const result = await loginMerchantAccount({
+      email: req.body?.email,
+      password: req.body?.password,
+      ipAddress: req.ip || '127.0.0.1',
+    });
+    res.json(result);
+  } catch (error: any) {
+    res.status(401).json({ error: error?.message || 'Invalid email or password' });
+  }
+});
+
 app.post('/api/v1/account/auth/logout', (req, res) => {
   revokeCustomerSession(req.headers.authorization);
   res.json({ ok: true });
@@ -6076,7 +6314,7 @@ app.get('/api/v1/openapi.json', (_req, res) => {
       description:
         'Production-grade SaaS pricing, multi-gateway checkout, and order management API owned by Allientic Global Internet Services.',
     },
-    servers: [{ url: 'https://allienticlab.in/api/v1', description: 'Primary Production Server' }],
+    servers: [{ url: 'https://checkout.allienticlab.in/api/v1', description: 'Primary Production Server' }],
     paths: {
       '/orders': {
         get: { summary: 'List all orders with filtering and status breakdown' },

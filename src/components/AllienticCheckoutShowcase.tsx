@@ -104,7 +104,7 @@ export const AllienticCheckoutShowcase: React.FC<AllienticCheckoutShowcaseProps>
     return `${clean || 'merchant'}/${modeSlug}`;
   }, [businessName, paymentMode]);
 
-  const hostDomain = whiteLabel ? 'pay.yourbrand.com' : 'checkout.allientic.com';
+  const hostDomain = whiteLabel ? 'pay.yourbrand.com' : 'checkout.allienticlab.in';
   const shareUrl = `https://${hostDomain}/p/${pageSlug}`;
 
   useEffect(() => {

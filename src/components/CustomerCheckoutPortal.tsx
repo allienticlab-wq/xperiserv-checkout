@@ -746,7 +746,7 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
     const form = document.createElement('form');
     form.method = 'POST';
     form.action = actionUrl;
-    // Navigate directly in top-level browser tabs (e.g. allienticlab.in); use _blank only inside embedded preview iframes where PayU sets X-Frame-Options
+    // Navigate directly in top-level browser tabs (e.g. checkout.allienticlab.in); use _blank only inside embedded preview iframes where PayU sets X-Frame-Options
     try {
       form.target = window.self === window.top ? '_self' : '_blank';
     } catch {
@@ -1084,7 +1084,7 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
     )
   );
   const effectiveBrandLogo = sanitizeSafeHttpUrl(activeBranding.logoUrl || '');
-  const effectiveHeaderTagline = activeBranding.headerTagline || 'allienticlab.in';
+  const effectiveHeaderTagline = activeBranding.headerTagline || 'checkout.allienticlab.in';
 
   // Post-payment auto-redirect countdown timer (only when safe http/https URL is configured)
   useEffect(() => {
@@ -1455,7 +1455,7 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
             </div>
           ) : privateLinkLoading ? (
             <div className="bg-white border border-slate-200 rounded-xl p-12 text-center text-xs text-slate-500">
-              Validating cryptographic purchase token with allienticlab.in...
+              Validating cryptographic purchase token with checkout.allienticlab.in...
             </div>
           ) : !privateLinkData?.valid ? (
             /* Professional Expired / Revoked / Unavailable Purchase Link Page */
@@ -2476,7 +2476,7 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div className="space-y-1">
                 <span className="text-[11px] font-mono text-blue-600">
-                  https://allienticlab.in/track-order
+                  https://checkout.allienticlab.in/track-order
                 </span>
                 <h1 className="text-lg font-bold text-slate-900">Public Order Tracking</h1>
                 <p className="text-xs text-slate-500">

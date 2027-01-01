@@ -757,7 +757,7 @@ export class PayGlocalAdapter {
       merchantTxnId: `VERIFY${Date.now()}`,
       merchantUniqueId: `UNQVERIFY${Date.now()}`,
       paymentData: { totalAmount: '1.00', txnCurrency: 'INR' },
-      merchantCallbackURL: 'https://checkout.xperiserv.in/api/v1/callbacks/payglocal',
+      merchantCallbackURL: 'https://checkout.allienticlab.in/api/v1/callbacks/payglocal',
     });
 
     if (hasPubPem) {

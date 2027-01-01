@@ -197,7 +197,7 @@ export const SaasPricingSection: React.FC<SaasPricingSectionProps> = ({
     return formatINR(effectivePaise);
   };
 
-  const integrationSnippet = `curl -X POST ${typeof window !== 'undefined' ? window.location.origin : 'https://checkout.allientic.com'}/api/v1/merchant/checkout/sessions \\
+  const integrationSnippet = `curl -X POST ${typeof window !== 'undefined' ? window.location.origin : 'https://checkout.allienticlab.in'}/api/v1/merchant/checkout/sessions \\
   -H "Authorization: Bearer ak_live_YOUR_API_KEY" \\
   -H "Content-Type: application/json" \\
   -d '{

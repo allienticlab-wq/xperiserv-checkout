@@ -152,19 +152,21 @@ export async function verifyCustomerPortalOtp(rawEmail: string, rawOtp: string) 
 
   customerOtpStore.delete(email);
 
-  // Prune expired sessions lazily
+  return issueCustomerSession(email);
+}
+
+export function issueCustomerSession(rawEmail: string) {
+  const email = normalizeEmail(rawEmail);
   const now = Date.now();
   for (const [tok, sess] of customerSessionStore.entries()) {
     if (now > sess.expiresAt) customerSessionStore.delete(tok);
   }
-
   const sessionToken = crypto.randomBytes(32).toString('hex');
   customerSessionStore.set(sessionToken, {
     email,
     createdAt: now,
     expiresAt: now + SESSION_TTL_MS,
   });
-
   return {
     ok: true,
     sessionToken,

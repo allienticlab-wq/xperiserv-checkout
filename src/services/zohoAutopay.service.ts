@@ -241,7 +241,7 @@ export async function enrollZohoMandate(input: {
       : null;
 
   const mandateRef = `ZAP-${Date.now().toString(36).toUpperCase()}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
-  const cleanBase = String(input.returnUrlBase || 'https://checkout.xperiserv.in').replace(/\/+$/, '');
+  const cleanBase = String(input.returnUrlBase || 'https://checkout.allienticlab.in').replace(/\/+$/, '');
   const returnUrl = `${cleanBase}/api/v1/callbacks/zoho?mandate_ref=${encodeURIComponent(mandateRef)}`;
 
   // 1. Create Zoho Payments Customer

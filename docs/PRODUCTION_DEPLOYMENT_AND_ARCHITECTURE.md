@@ -3,11 +3,11 @@
 ## 1. Platform Overview
 - **Product**: Allientic Checkout
 - **Organization**: Allientic Lab Technologies
-- **Primary Domain**: `https://checkout.xperiserv.in`
-- **Admin Portal**: `https://checkout.xperiserv.in/admin`
-- **Customer Checkout**: `https://checkout.xperiserv.in/checkout/{session_token}`
-- **Merchant API Base**: `https://checkout.xperiserv.in/api/v1`
-- **Webhook Endpoint**: `https://checkout.xperiserv.in/api/v1/webhooks`
+- **Primary Domain**: `https://checkout.allienticlab.in`
+- **Admin Portal**: `https://checkout.allienticlab.in/admin`
+- **Customer Checkout**: `https://checkout.allienticlab.in/checkout/{session_token}`
+- **Merchant API Base**: `https://checkout.allienticlab.in/api/v1`
+- **Webhook Endpoint**: `https://checkout.allienticlab.in/api/v1/webhooks`
 
 ## 2. Independent Payment Gateway Integrations
 1. **PayU India (`src/services/gateways/payu.adapter.ts`)**

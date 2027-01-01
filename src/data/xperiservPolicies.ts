@@ -25,7 +25,7 @@ export interface XperiservPolicy {
 
 export const COMPANY_LEGAL_NAME = 'Allientic Global Internet Services';
 export const COMPANY_SHORT_NAME = 'Allientic Global';
-export const COMPANY_DOMAIN = 'https://allienticlab.in';
+export const COMPANY_DOMAIN = 'https://checkout.allienticlab.in';
 export const COMPANY_SUPPORT_EMAIL = 'support@allienticlab.in';
 export const COMPANY_BILLING_EMAIL = 'support@allienticlab.in';
 export const COMPANY_REGISTERED_ADDRESS =
@@ -272,7 +272,7 @@ export const XPERISERV_POLICIES: XperiservPolicy[] = [
       },
       {
         heading: '2. Support, Billing & Grievance Desk',
-        body: 'All Support, Billing, GST Invoices, Refunds & DPDP Requests: support@allienticlab.in · Primary Website: https://allienticlab.in · Grievance Acknowledgement: Within 48 business hours (Resolution target: 7–15 business days).',
+        body: 'All Support, Billing, GST Invoices, Refunds & DPDP Requests: support@allienticlab.in · Primary Website: https://checkout.allienticlab.in · Grievance Acknowledgement: Within 48 business hours (Resolution target: 7–15 business days).',
       },
       {
         heading: '3. Business Hours',

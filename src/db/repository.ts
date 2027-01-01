@@ -1,4 +1,5 @@
 import crypto from 'crypto';
+import { hashPasswordScrypt } from '../services/authPassword.service.ts';
 import { desc, eq, sql } from 'drizzle-orm';
 import { db } from './index.ts';
 import {
@@ -745,12 +746,9 @@ export async function ensureSeeded() {
       ])
       .onConflictDoNothing();
 
-    // 3. Ensure Production System Settings & Default Admin Credentials
-    const defaultAdminPassword = process.env.ADMIN_PASSWORD || 'XperiServ@2026#Admin';
-    const defaultPasswordHash = crypto
-      .createHash('sha256')
-      .update(`allientic_admin_salt_v1:${defaultAdminPassword}`)
-      .digest('hex');
+    // 3. Ensure Production System Settings (never auto-seed a hardcoded admin password; allow first-time claim unless ADMIN_PASSWORD env is set)
+    const envAdminPassword = (process.env.ADMIN_PASSWORD || '').trim();
+    const envAdminPasswordHash = envAdminPassword ? hashPasswordScrypt(envAdminPassword) : null;
 
     // Remove any legacy Mailgun settings row from PostgreSQL
     try {
@@ -792,11 +790,11 @@ export async function ensureSeeded() {
           settingValueJson: JSON.stringify({
             productName: 'Allientic Checkout',
             companyName: 'Allientic Global Internet Services',
-            primaryDomain: 'https://checkout.xperiserv.in',
-            adminPortalUrl: 'https://checkout.xperiserv.in/admin',
-            checkoutBaseUrl: 'https://checkout.xperiserv.in/checkout',
-            apiBaseUrl: 'https://checkout.xperiserv.in/api/v1',
-            webhookBaseUrl: 'https://checkout.xperiserv.in/api/v1/webhooks',
+            primaryDomain: 'https://checkout.allienticlab.in',
+            adminPortalUrl: 'https://checkout.allienticlab.in/admin',
+            checkoutBaseUrl: 'https://checkout.allienticlab.in/checkout',
+            apiBaseUrl: 'https://checkout.allienticlab.in/api/v1',
+            webhookBaseUrl: 'https://checkout.allienticlab.in/api/v1/webhooks',
             brandPrimaryColor: '#10b981',
             brandAccentColor: '#059669',
             checkoutExpiryMinutes: 30,
@@ -813,16 +811,21 @@ export async function ensureSeeded() {
           }),
           updatedBy: adminEmail,
         },
-        {
-          settingKey: 'admin_auth_credentials',
-          settingValueJson: JSON.stringify({
-            adminUserId: adminEmail,
-            alternateUserId: 'swayamsiddhantn@gmail.com',
-            passwordHash: defaultPasswordHash,
-            updatedAt: new Date().toISOString(),
-          }),
-          updatedBy: adminEmail,
-        },
+        ...(envAdminPasswordHash
+          ? [
+              {
+                settingKey: 'admin_auth_credentials',
+                settingValueJson: JSON.stringify({
+                  adminUserId: adminEmail,
+                  alternateUserId: 'swayamsiddhantn@gmail.com',
+                  passwordHash: envAdminPasswordHash,
+                  hashAlgo: 'scrypt',
+                  updatedAt: new Date().toISOString(),
+                }),
+                updatedBy: adminEmail,
+              },
+            ]
+          : []),
       ])
       .onConflictDoNothing();
 
@@ -950,7 +953,7 @@ export async function getPlatformSnapshot() {
       corporateOfficeAddress: '',
       supportEmail: '',
       supportPhone: '',
-      websiteUrl: 'https://checkout.xperiserv.in',
+      websiteUrl: 'https://checkout.allienticlab.in',
       invoicePrefix: 'INV-',
       bankName: '',
       bankAccountName: '',
@@ -1167,7 +1170,7 @@ export async function getPublicStorefrontSnapshot() {
       websiteUrl:
         typeof rawSettings.websiteUrl === 'string' && rawSettings.websiteUrl.trim()
           ? rawSettings.websiteUrl.trim()
-          : 'https://checkout.xperiserv.in',
+          : 'https://checkout.allienticlab.in',
       logoUrl: typeof rawSettings.logoUrl === 'string' ? rawSettings.logoUrl.trim() : '',
       defaultCurrency:
         typeof rawSettings.defaultCurrency === 'string' && rawSettings.defaultCurrency.trim()
@@ -1255,7 +1258,7 @@ export async function createOrderAndCheckoutSession(input: {
       registeredAddress: '',
       supportEmail: '',
       supportPhone: '',
-      websiteUrl: 'https://checkout.xperiserv.in',
+      websiteUrl: 'https://checkout.allienticlab.in',
       invoicePrefix: 'INV-',
     };
     try {
@@ -1472,8 +1475,8 @@ export async function createOrderAndCheckoutSession(input: {
         }),
         couponCode: order.couponCode,
         idempotencyKey: `idem_${sessionToken}`,
-        returnUrl: `https://checkout.xperiserv.in/checkout/${sessionToken}/success`,
-        cancelUrl: `https://checkout.xperiserv.in/checkout/${sessionToken}/cancel`,
+        returnUrl: `https://checkout.allienticlab.in/checkout/${sessionToken}/success`,
+        cancelUrl: `https://checkout.allienticlab.in/checkout/${sessionToken}/cancel`,
         expiresAt,
       })
       .returning();
@@ -1490,8 +1493,8 @@ export async function createOrderAndCheckoutSession(input: {
     await WebhookService.dispatchEvent('checkout.created', {
       sessionToken,
       checkoutUrl: input.paymentLinkToken
-        ? `https://checkout.xperiserv.in/pay/${input.paymentLinkToken}`
-        : `https://checkout.xperiserv.in/checkout/${sessionToken}`,
+        ? `https://checkout.allienticlab.in/pay/${input.paymentLinkToken}`
+        : `https://checkout.allienticlab.in/checkout/${sessionToken}`,
       orderNumber: order.orderNumber,
       amountPaise: order.totalAmountPaise,
       expiresAt: expiresAt.toISOString(),
@@ -1505,7 +1508,7 @@ export async function createOrderAndCheckoutSession(input: {
       amountFormatted: `₹${(order.totalAmountPaise / 100).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`,
       extraNote: input.paymentLinkToken
         ? `Private Purchase Link Order (${input.paymentLinkToken}) · Policy ${policyVersion}`
-        : `Hosted checkout link: https://checkout.xperiserv.in/checkout/${sessionToken}`,
+        : `Hosted checkout link: https://checkout.allienticlab.in/checkout/${sessionToken}`,
     });
 
     return { order, checkoutSession: insertedSession[0] };
@@ -1627,7 +1630,7 @@ export async function processCheckoutPayment(input: {
       input.acceptedPolicyVersion || order.acceptedPolicyVersion || XPERISERV_POLICY_VERSION;
 
     const rawSavedSecret = (gateway.encryptedSecretOrSalt || '').replace(/^enc_aes256_/, '').trim();
-    const baseUrl = (input.callbackBaseUrl || 'https://checkout.xperiserv.in').replace(/\/+$/, '');
+    const baseUrl = (input.callbackBaseUrl || 'https://checkout.allienticlab.in').replace(/\/+$/, '');
 
     if (input.gatewayCode === 'PAYU') {
       const resolvedPayu = resolvePayUCredentials(gateway);
@@ -2345,7 +2348,7 @@ export async function processCheckoutPayment(input: {
       const baseUrl = (
         input.callbackBaseUrl ||
         process.env.PUBLIC_APP_URL ||
-        'https://checkout.xperiserv.in'
+        'https://checkout.allienticlab.in'
       ).replace(/\/+$/, '');
       const callbackUrl = `${baseUrl}/api/v1/callbacks/zoho?txnid=${encodeURIComponent(txnid)}`;
 
@@ -2718,7 +2721,7 @@ export async function processCheckoutPayment(input: {
       amountFormatted: `₹${(order.totalAmountPaise / 100).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`,
       transactionId: txnid,
       gatewayName: `${input.gatewayCode} (${resolvedMethod})`,
-      extraNote: `Policy Accepted: ${finalPolicyVersion} · Track Order at https://checkout.xperiserv.in/track-order`,
+      extraNote: `Policy Accepted: ${finalPolicyVersion} · Track Order at https://checkout.allienticlab.in/track-order`,
     });
 
     return {

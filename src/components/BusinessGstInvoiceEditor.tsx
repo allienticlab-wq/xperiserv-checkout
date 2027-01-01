@@ -52,7 +52,7 @@ const DEFAULT_GST_CONFIG: BusinessGstConfig = {
   corporateOfficeAddress: '',
   supportEmail: '',
   supportPhone: '',
-  websiteUrl: 'https://allienticlab.in',
+  websiteUrl: 'https://checkout.allienticlab.in',
   invoicePrefix: 'INV-',
   bankName: '',
   bankAccountName: '',
@@ -261,7 +261,7 @@ export const BusinessGstInvoiceEditor: React.FC<{
                   type="text"
                   value={form.websiteUrl}
                   onChange={(e) => setForm({ ...form, websiteUrl: e.target.value })}
-                  placeholder="https://allienticlab.in"
+                  placeholder="https://checkout.allienticlab.in"
                   className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 font-mono text-emerald-600"
                 />
               </div>

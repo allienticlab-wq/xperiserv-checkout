@@ -303,7 +303,7 @@ export const PayGlocalEasySetupCard: React.FC<PayGlocalEasySetupCardProps> = ({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const origin =
-    typeof window !== 'undefined' ? window.location.origin : 'https://allienticlab.in';
+    typeof window !== 'undefined' ? window.location.origin : 'https://checkout.allienticlab.in';
   const callbackUrl = `${origin}/api/v1/callbacks/payglocal`;
   const webhookUrl = `${origin}/api/v1/webhooks/payglocal`;
 
