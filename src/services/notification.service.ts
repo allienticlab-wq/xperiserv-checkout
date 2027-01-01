@@ -356,6 +356,7 @@ export class NotificationService {
               Authorization: `Zoho-enczapikey ${token}`,
             },
             body: JSON.stringify(payload),
+            signal: AbortSignal.timeout(8000),
           });
           const bodyText = await resp.text();
           let parsed: any = {};
@@ -402,6 +403,7 @@ export class NotificationService {
             body: JSON.stringify({
               from: { address: config.fromEmail.trim() },
             }),
+            signal: AbortSignal.timeout(8000),
           });
           const bodyText = await resp.text();
           let parsed: any = {};
@@ -521,11 +523,32 @@ export class NotificationService {
           const stls = await sendSmtpCommand(activeSocket, 'STARTTLS', 5000);
           if (stls.code !== 220) throw new Error(`STARTTLS failed: ${stls.raw}`);
           const upgraded = await new Promise<tls.TLSSocket>((resolve, reject) => {
+            let settled = false;
             const tlsSock = tls.connect(
               { socket: activeSocket as net.Socket, servername: effectiveSmtpHost },
-              () => resolve(tlsSock)
+              () => {
+                if (settled) {
+                  tlsSock.destroy();
+                  return;
+                }
+                settled = true;
+                clearTimeout(tlsTimer);
+                resolve(tlsSock);
+              }
             );
-            tlsSock.on('error', reject);
+            const tlsTimer = setTimeout(() => {
+              if (settled) return;
+              settled = true;
+              tlsSock.destroy();
+              reject(new Error('STARTTLS handshake timed out'));
+            }, 6000);
+            tlsSock.on('error', (err) => {
+              if (settled) return;
+              settled = true;
+              clearTimeout(tlsTimer);
+              tlsSock.destroy();
+              reject(err);
+            });
           });
           upgraded.on('error', () => {
             // Swallow late TLS socket errors after command listeners detach
@@ -1071,11 +1094,32 @@ export class NotificationService {
         const stls = await sendSmtpCommand(activeSocket, 'STARTTLS', 5000);
         if (stls.code !== 220) throw new Error('STARTTLS handshake failed');
         const upgraded = await new Promise<tls.TLSSocket>((resolve, reject) => {
+          let settled = false;
           const tlsSock = tls.connect(
             { socket: activeSocket as net.Socket, servername: effectiveSmtpHost },
-            () => resolve(tlsSock)
+            () => {
+              if (settled) {
+                tlsSock.destroy();
+                return;
+              }
+              settled = true;
+              clearTimeout(tlsTimer);
+              resolve(tlsSock);
+            }
           );
-          tlsSock.on('error', reject);
+          const tlsTimer = setTimeout(() => {
+            if (settled) return;
+            settled = true;
+            tlsSock.destroy();
+            reject(new Error('STARTTLS handshake timed out'));
+          }, 6000);
+          tlsSock.on('error', (err) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(tlsTimer);
+            tlsSock.destroy();
+            reject(err);
+          });
         });
         upgraded.on('error', () => {
           // Swallow late TLS socket errors after listeners detach

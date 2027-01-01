@@ -848,6 +848,11 @@ app.post('/api/v1/admin/reset-stats', requireAdminAuth, async (req: AuthRequest,
   }
 });
 
+// 0. Fast zero-DB liveness probe for Docker / Easypanel health checks
+app.get('/api/v1/live', (_req, res) => {
+  res.status(200).json({ ok: true, timestamp: new Date().toISOString() });
+});
+
 // 1. Health & System Monitoring Endpoint
 app.get('/api/v1/health', async (_req, res) => {
   const start = Date.now();
@@ -6975,13 +6980,28 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  const httpServer = app.listen(PORT, '0.0.0.0', () => {
     console.log(`Allientic Checkout Server listening on http://0.0.0.0:${PORT} (NODE_ENV=${process.env.NODE_ENV || 'development'})`);
     // Run additive schema compatibility check in the background so Easypanel health checks never time out into 502
     ensureEasypanelSchemaCompat().catch((err: any) => {
       console.warn('[startup] schema compat warning:', err?.message || err);
     });
   });
+
+  // Prevent sporadic HTTP 502s behind Traefik / Nginx (which keep upstream connections alive ~60s)
+  httpServer.keepAliveTimeout = 65000;
+  httpServer.headersTimeout = 66000;
+  httpServer.requestTimeout = 120000;
+
+  const shutdown = (signal: string) => {
+    console.log(`[server] Received ${signal}, draining active connections...`);
+    httpServer.close(() => {
+      process.exit(0);
+    });
+    setTimeout(() => process.exit(0), 10000).unref();
+  };
+  process.once('SIGTERM', () => shutdown('SIGTERM'));
+  process.once('SIGINT', () => shutdown('SIGINT'));
 }
 
 startServer().catch((err) => {
