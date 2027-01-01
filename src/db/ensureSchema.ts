@@ -175,7 +175,7 @@ export async function ensureEasypanelSchemaCompat(): Promise<void> {
           is_private_link_order BOOLEAN NOT NULL DEFAULT false,
           payment_link_id INTEGER,
           payment_link_token TEXT,
-          accepted_policy_version TEXT DEFAULT 'XPERISERV-POL-2026.11-V2.4',
+          accepted_policy_version TEXT DEFAULT 'AGIS-POL-2026.12-V3.0',
           accepted_policy_timestamp TIMESTAMP DEFAULT NOW(),
           shipping_tracking_number TEXT,
           estimated_delivery_date TEXT,
@@ -369,7 +369,7 @@ export async function ensureEasypanelSchemaCompat(): Promise<void> {
           recipient_email TEXT NOT NULL,
           subject TEXT NOT NULL,
           status TEXT NOT NULL DEFAULT 'Sent',
-          smtp_host TEXT DEFAULT 'smtp.xperiserv.in',
+          smtp_host TEXT DEFAULT 'smtp.zeptomail.in',
           template_name TEXT NOT NULL,
           preview_html TEXT,
           created_at TIMESTAMP DEFAULT NOW()

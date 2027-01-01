@@ -3492,7 +3492,7 @@ export default function App() {
                                     </div>
                                     <div className="text-[11px] font-mono text-slate-500">
                                       Ref: {ord.customReference || '—'} ·{' '}
-                                      {ord.acceptedPolicyVersion || 'XPERISERV-POL-2026.11-V2.4'}
+                                      {ord.acceptedPolicyVersion || XPERISERV_POLICY_VERSION}
                                     </div>
                                   </td>
                                   <td className="py-3 px-4">
@@ -5134,8 +5134,8 @@ export default function App() {
                                       : isZoho
                                       ? 'e.g. 60029481920'
                                       : isPayPal
-                                      ? 'e.g. XPERISERV_PAYPAL_MERCHANT_ID'
-                                      : 'e.g. xperiserv_payglocal_prod'
+                                      ? 'e.g. ALLIENTIC_PAYPAL_MERCHANT_ID'
+                                      : 'e.g. allientic_payglocal_prod'
                                   }
                                   className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 font-mono text-slate-900 focus:outline-none focus:border-emerald-500"
                                 />
@@ -7838,7 +7838,7 @@ export default function App() {
                                 {ord.customerName} ({ord.customerEmail})
                               </td>
                               <td className="py-3 px-4 font-mono text-emerald-600">
-                                {ord.acceptedPolicyVersion || 'XPERISERV-POL-2026.11-V2.4'}
+                                {ord.acceptedPolicyVersion || XPERISERV_POLICY_VERSION}
                               </td>
                               <td className="py-3 px-4 font-mono text-slate-500">
                                 {ord.acceptedPolicyTimestamp

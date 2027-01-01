@@ -2343,7 +2343,7 @@ app.post('/api/v1/pay/:token/checkout', async (req, res) => {
     if (!acceptedTermsAndPrivacy) {
       return res.status(400).json({
         error:
-          'You must accept the Xperiserv.in Terms & Conditions and Privacy Policy before completing payment.',
+          'You must accept the Allientic Global Internet Services Terms & Conditions and Privacy Policy before completing payment.',
       });
     }
 
@@ -2901,7 +2901,7 @@ app.post('/api/v1/checkout/sessions/:id/pay', async (req, res) => {
     if (acceptedTermsAndPrivacy === false) {
       return res.status(400).json({
         error:
-          'Please accept the Xperiserv.in Terms & Conditions and Privacy Policy before proceeding.',
+          'Please accept the Allientic Global Internet Services Terms & Conditions and Privacy Policy before proceeding.',
       });
     }
 
@@ -5223,7 +5223,7 @@ app.delete('/api/v1/payment-links/:id', requireAdminAuth, async (req: AuthReques
   }
 });
 
-// Official Xperiserv.in Legal Policies API (Read from Database or Fallback to Canonical Defaults)
+// Official Allientic Global Internet Services Legal Policies API (Read from Database or Canonical Defaults)
 app.get('/api/v1/policies', async (_req, res) => {
   try {
     await ensureSeeded();
@@ -5233,7 +5233,36 @@ app.get('/api/v1/policies', async (_req, res) => {
       .where(eq(systemSettings.settingKey, 'merchant_policies_config'));
     if (row[0]) {
       try {
-        const parsed = JSON.parse(row[0].settingValueJson);
+        const rawJson = String(row[0].settingValueJson || '');
+        const parsed = JSON.parse(rawJson);
+        const isLegacyRebrandRow =
+          String(parsed?.version || '').startsWith('XPERISERV-POL-') ||
+          /xperiserv\.in|xperiserv technologies|allientic lab technologies|developer\.support@xperiserv/i.test(
+            rawJson
+          );
+
+        if (isLegacyRebrandRow) {
+          const freshPayload = {
+            version: XPERISERV_POLICY_VERSION,
+            domain: 'https://checkout.allienticlab.in',
+            policies: XPERISERV_POLICIES,
+          };
+          await db
+            .update(systemSettings)
+            .set({
+              settingValueJson: JSON.stringify(freshPayload),
+              updatedBy: 'system:policy-migration',
+              updatedAt: new Date(),
+            })
+            .where(eq(systemSettings.settingKey, 'merchant_policies_config'))
+            .catch(() => {});
+
+          return res.json({
+            ...freshPayload,
+            updatedAt: new Date().toISOString(),
+          });
+        }
+
         const storedPolicies: any[] = Array.isArray(parsed.policies) ? parsed.policies : [];
         const mergedPolicies = XPERISERV_POLICIES.map((canon) => {
           const custom = storedPolicies.find((p) => p.id === canon.id);

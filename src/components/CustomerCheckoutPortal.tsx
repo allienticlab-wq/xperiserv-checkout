@@ -826,7 +826,7 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
     if (!session) return;
     if (!acceptedTermsAndPrivacy) {
       setErrorMessage(
-        'Please accept the Xperiserv.in Terms & Conditions and Privacy Policy before completing payment.'
+        `Please accept the ${COMPANY_LEGAL_NAME} Terms & Conditions and Privacy Policy before completing payment.`
       );
       return;
     }
@@ -915,7 +915,7 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
     if (!privateLinkData?.valid) return;
     if (!acceptedTermsAndPrivacy) {
       setErrorMessage(
-        'Please accept the Xperiserv.in Terms & Conditions and Privacy Policy before completing payment.'
+        `Please accept the ${COMPANY_LEGAL_NAME} Terms & Conditions and Privacy Policy before completing payment.`
       );
       return;
     }
@@ -2605,7 +2605,7 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                   <Truck className="w-4 h-4 text-slate-500" />
                 </div>
                 <div className="bg-slate-50 border border-slate-200 rounded-lg p-3.5">
-                  <span className="text-slate-500 block">Accepted Xperiserv.in Policy Audit</span>
+                  <span className="text-slate-500 block">Accepted {COMPANY_LEGAL_NAME} Policy Audit</span>
                   <span className="font-mono text-blue-600 font-medium">
                     {trackedData.order.acceptedPolicyVersion || XPERISERV_POLICY_VERSION}
                   </span>

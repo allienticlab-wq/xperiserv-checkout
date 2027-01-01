@@ -922,7 +922,7 @@ export const PayGlocalEasySetupCard: React.FC<PayGlocalEasySetupCardProps> = ({
                           setAutoFilledBadges((p) => ({ ...p, merchantId: false }));
                           onChangeDraft({ merchantId: e.target.value, payglocalAuthMode: 'TOKEN' });
                         }}
-                        placeholder="e.g. xperiserv_prod"
+                        placeholder="e.g. allientic_prod"
                         className="w-full bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
                       />
                     </div>
@@ -1044,7 +1044,7 @@ export const PayGlocalEasySetupCard: React.FC<PayGlocalEasySetupCardProps> = ({
                             payglocalAuthMode: 'API_KEY',
                           })
                         }
-                        placeholder="e.g. xperiserv_prod"
+                        placeholder="e.g. allientic_prod"
                         className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"
                       />
                     </div>
