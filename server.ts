@@ -514,6 +514,48 @@ app.post('/api/v1/auth/admin-login', async (req, res) => {
       : envAdminUser;
     const clientIp = req.ip || '127.0.0.1';
 
+    // Email OTP (CPaaS) verification is disabled by default so admins are never locked out
+    // when mail credentials are not configured. Set ADMIN_REQUIRE_EMAIL_OTP=true to re-enable.
+    const requireAdminEmailOtp =
+      normalizeEnvValue(process.env.ADMIN_REQUIRE_EMAIL_OTP).toLowerCase() === 'true';
+
+    if (!requireAdminEmailOtp) {
+      const { token: sessionToken, expiresAt } = createAdminSession({
+        userId: storedUser,
+        email: targetEmail,
+        name: 'Allientic Super Administrator',
+        role: 'Super Administrator',
+      });
+
+      await db.insert(auditLogs).values({
+        actorEmail: targetEmail,
+        actorRole: 'Super Administrator',
+        action: 'ADMIN_LOGIN_SUCCESS',
+        resourceType: 'auth',
+        resourceId: storedUser,
+        ipAddress: clientIp,
+        severity: 'INFO',
+        detailsJson: JSON.stringify({
+          method: 'Admin ID & Password (Email OTP Disabled)',
+          authSource: envAdminPassword ? 'ENV' : 'DATABASE',
+        }),
+      });
+
+      return res.json({
+        authenticated: true,
+        otpRequired: false,
+        token: sessionToken,
+        sessionToken,
+        expiresAt,
+        admin: {
+          userId: storedUser,
+          email: targetEmail,
+          name: 'Allientic Super Administrator',
+          role: 'Super Administrator',
+        },
+      });
+    }
+
     const challenge = createAdminLoginOtpChallenge({
       email: targetEmail,
       userId: storedUser,
@@ -536,7 +578,7 @@ app.post('/api/v1/auth/admin-login', async (req, res) => {
 
     if (!mailResult.dispatched) {
       rollbackAdminLoginOtpChallenge(challenge.challengeId, clientIp);
-      return res.status(mailResult.notConfigured ? 503 : 502).json({
+      return res.status(424).json({
         error:
           mailResult.error ||
           'We could not deliver your sign-in verification email right now. Please try again shortly.',
@@ -674,7 +716,7 @@ app.post('/api/v1/auth/admin-login/resend-otp', async (req, res) => {
 
     if (!mailResult.dispatched) {
       rollbackAdminLoginOtpResend(resent.challengeId, clientIp);
-      return res.status(mailResult.notConfigured ? 503 : 502).json({
+      return res.status(424).json({
         error:
           mailResult.error ||
           'We could not resend the sign-in verification email right now. Please try again shortly.',
@@ -2794,7 +2836,7 @@ app.post('/api/v1/checkout/email-verification/send', async (req, res) => {
 
     if (!sendResult.dispatched) {
       rollbackCheckoutEmailOtpSend(otpChallenge.email);
-      return res.status(sendResult.notConfigured ? 503 : 502).json({
+      return res.status(424).json({
         error:
           sendResult.error ||
           'Unable to send verification code right now. Please try again shortly.',
@@ -5873,7 +5915,7 @@ app.post('/api/v1/account/auth/send-otp', async (req, res) => {
   try {
     const result = await sendCustomerPortalOtp(req.body?.email);
     if (!result.ok) {
-      return res.status(result.notConfigured ? 503 : 502).json({ error: result.error });
+      return res.status(424).json({ error: result.error });
     }
     res.json(result);
   } catch (error: any) {

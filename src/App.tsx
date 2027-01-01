@@ -976,12 +976,16 @@ export default function App() {
       }
 
       if (data.authenticated && data.admin) {
+        const issuedToken = data.token || data.sessionToken;
+        if (issuedToken) {
+          setInMemoryAdminToken(issuedToken);
+        }
         setAdminSession({
           authenticated: true,
           userId: data.admin.userId,
           name: data.admin.name,
           role: data.admin.role,
-          token: data.token || data.sessionToken,
+          token: issuedToken,
         });
         setLoginPassword('');
         showToast(`Authenticated as ${data.admin.userId}`);
@@ -1471,7 +1475,7 @@ export default function App() {
                   {adminNeedsSetup
                     ? 'Create the initial Super Admin email and password. Once claimed, this setup locks automatically and existing server data is never altered.'
                     : !adminOtpChallenge
-                    ? 'Enter your administrator credentials to receive a one-time email verification code.'
+                    ? 'Enter your administrator credentials to sign in to the operations console.'
                     : adminOtpNotice ||
                       `We sent a 6-digit verification code to ${adminOtpChallenge.maskedEmail}.`}
                 </p>

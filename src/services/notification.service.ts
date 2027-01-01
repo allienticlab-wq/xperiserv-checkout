@@ -952,17 +952,23 @@ export class NotificationService {
       if (diag.emailDispatched) {
         return { dispatched: true };
       }
+      const failedSteps = diag.steps
+        .filter((s) => s.status === 'FAIL')
+        .map((s) => `${s.step}: ${s.detail}`)
+        .join(' | ');
+      console.warn(`[mail-otp] Dispatch failed for purpose=${input.purpose || 'checkout'}: ${failedSteps || diag.summary}`);
       return {
         dispatched: false,
         error: isAdminLogin
-          ? 'We could not deliver the sign-in verification email right now. Please try again in a moment.'
+          ? 'We could not deliver the sign-in verification email right now. Check your Easypanel mail logs (Zoho CPaaS token/region/sender or SMTP) and try again.'
           : 'We could not deliver the verification email right now. Please double-check your email address and try again.',
       };
-    } catch {
+    } catch (err: any) {
+      console.warn(`[mail-otp] Exception for purpose=${input.purpose || 'checkout'}:`, err?.message || err);
       return {
         dispatched: false,
         error: isAdminLogin
-          ? 'We could not deliver the sign-in verification email right now. Please try again in a moment.'
+          ? 'We could not deliver the sign-in verification email right now. Check your Easypanel mail logs and try again.'
           : 'We could not deliver the verification email right now. Please try again in a moment.',
       };
     }
