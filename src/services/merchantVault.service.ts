@@ -259,6 +259,8 @@ export async function resolvePublicTenantByHost(rawHost: string) {
     brandName: ws.brandName || ws.businessName,
     brandAccentColor: sanitizeHexColor(ws.brandAccentColor),
     brandLogoUrl: ws.brandLogoUrl || '',
+    isSuspended: Boolean(ws.isSuspended),
+    suspendedReason: ws.isSuspended ? ws.suspendedReason || 'Workspace temporarily suspended.' : null,
   };
 }
 
@@ -344,6 +346,8 @@ function formatWorkspaceSafe(
     whiteLabelPlanName: whiteLabel.planName,
     whiteLabelReason: whiteLabel.reason,
     whiteLabelOverride: Boolean(ws.whiteLabelOverride),
+    isSuspended: Boolean(ws.isSuspended),
+    suspendedReason: ws.suspendedReason || '',
     createdAt: ws.createdAt,
     updatedAt: ws.updatedAt,
   };
@@ -973,7 +977,12 @@ export async function listMerchantWorkspacesForAdmin() {
 
 export async function adminUpdateMerchantWorkspace(
   workspaceId: number,
-  body: { whiteLabelOverride?: boolean; domainStatus?: string },
+  body: {
+    whiteLabelOverride?: boolean;
+    domainStatus?: string;
+    isSuspended?: boolean;
+    suspendedReason?: string | null;
+  },
   actorEmail: string
 ) {
   const updates: Record<string, any> = { updatedAt: new Date() };
@@ -984,6 +993,12 @@ export async function adminUpdateMerchantWorkspace(
     updates.domainStatus = body.domainStatus;
     if (body.domainStatus === 'Verified') updates.domainVerifiedAt = new Date();
   }
+  if (body.isSuspended !== undefined) {
+    updates.isSuspended = Boolean(body.isSuspended);
+    updates.suspendedReason = body.isSuspended
+      ? String(body.suspendedReason || 'Suspended by platform administrator.').trim().slice(0, 300)
+      : null;
+  }
   const [updated] = await db
     .update(merchantWorkspaces)
     .set(updates)
@@ -991,13 +1006,20 @@ export async function adminUpdateMerchantWorkspace(
     .returning();
   if (!updated) throw new Error('Merchant workspace not found.');
 
+  const action =
+    body.isSuspended !== undefined
+      ? body.isSuspended
+        ? 'MERCHANT_WORKSPACE_SUSPENDED'
+        : 'MERCHANT_WORKSPACE_REACTIVATED'
+      : 'MERCHANT_WORKSPACE_ADMIN_UPDATED';
+
   await db.insert(auditLogs).values({
     actorEmail,
     actorRole: 'Super Administrator',
-    action: 'MERCHANT_WORKSPACE_ADMIN_UPDATED',
+    action,
     resourceType: 'merchant_workspace',
     resourceId: updated.workspaceCode,
-    severity: 'INFO',
+    severity: body.isSuspended ? 'WARNING' : 'INFO',
     detailsJson: JSON.stringify(updates),
   });
 

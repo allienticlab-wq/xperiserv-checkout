@@ -21,6 +21,8 @@ import {
   Mail,
   MessageSquare,
   Building2,
+  Ban,
+  PlayCircle,
 } from 'lucide-react';
 import { adminFetch } from '../lib/adminAuthClient.ts';
 import { KpiGrowthBadge, computePeriodGrowth } from './KpiGrowthBadge.tsx';
@@ -134,6 +136,8 @@ export const SuperadminSaasPanel: React.FC<SuperadminSaasPanelProps> = ({
   const [merchantsList, setMerchantsList] = useState<any[]>([]);
   const [exportingCsv, setExportingCsv] = useState<string | null>(null);
   const [sendingReminders, setSendingReminders] = useState(false);
+  const [suspendTarget, setSuspendTarget] = useState<any | null>(null);
+  const [suspendReason, setSuspendReason] = useState('');
 
   const loadOverview = useCallback(async () => {
     setLoading(true);
@@ -238,6 +242,50 @@ export const SuperadminSaasPanel: React.FC<SuperadminSaasPanelProps> = ({
       showToast(`Quote marked as ${status}`);
     } catch (err: any) {
       showToast(err.message || 'Failed to update quote');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleToggleMerchantSuspension = async (
+    merchant: any,
+    isSuspended: boolean,
+    reason?: string
+  ) => {
+    setBusyId(`merchant-${merchant.id}`);
+    try {
+      const res = await adminFetch(`/api/v1/superadmin/saas/merchants/${merchant.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          isSuspended,
+          suspendedReason: isSuspended
+            ? (reason || '').trim() || 'Suspended by platform administrator.'
+            : null,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || 'Failed to update merchant workspace');
+      setMerchantsList((prev) =>
+        prev.map((m) =>
+          m.id === merchant.id
+            ? {
+                ...m,
+                isSuspended: Boolean(json.workspace?.isSuspended),
+                suspendedReason: json.workspace?.suspendedReason || '',
+              }
+            : m
+        )
+      );
+      setSuspendTarget(null);
+      setSuspendReason('');
+      showToast(
+        isSuspended
+          ? `Suspended workspace "${merchant.brandName || merchant.businessName}"`
+          : `Reactivated workspace "${merchant.brandName || merchant.businessName}"`
+      );
+    } catch (err: any) {
+      showToast(err.message || 'Could not update workspace status');
     } finally {
       setBusyId(null);
     }
@@ -567,26 +615,26 @@ export const SuperadminSaasPanel: React.FC<SuperadminSaasPanelProps> = ({
 
   const statusTone = (status: string) => {
     if (status === 'Active' || status === 'Completed') {
-      return 'bg-blue-50 text-blue-700 border-blue-200';
+      return 'bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/40 dark:text-blue-300 dark:border-blue-800/70';
     }
     if (status === 'Paused' || status === 'Provisioning' || status === 'PastDue') {
-      return 'bg-amber-50 text-amber-800 border-amber-200';
+      return 'bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800/70';
     }
     if (status === 'Cancelled' || status === 'Suspended' || status === 'Expired') {
-      return 'bg-rose-50 text-rose-700 border-rose-200';
+      return 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-800/70';
     }
-    return 'bg-sky-50 text-sky-700 border-sky-200';
+    return 'bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-950/40 dark:text-sky-300 dark:border-sky-800/70';
   };
 
   return (
     <div className="space-y-6 animate-fade-up">
       {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-5">
+      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 dark:border-slate-700 pb-5">
         <div>
-          <h1 className="font-display text-2xl font-semibold text-slate-900 tracking-tight">
+          <h1 className="font-display text-2xl font-semibold text-slate-900 dark:text-slate-100 tracking-tight">
             Superadmin SaaS Console
           </h1>
-          <p className="text-[13px] text-slate-500 mt-1">
+          <p className="text-[13px] text-slate-500 dark:text-slate-400 mt-1">
             Manage pricing plans, recurring payment collection, provisioned services, and platform users
           </p>
         </div>
@@ -594,9 +642,9 @@ export const SuperadminSaasPanel: React.FC<SuperadminSaasPanelProps> = ({
           <button
             type="button"
             onClick={loadOverview}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-medium bg-white border border-slate-200 text-slate-700 hover:bg-slate-50"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-medium bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
           >
-            <RefreshCw className="w-3.5 h-3.5 text-slate-500" />
+            <RefreshCw className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
             Refresh
           </button>
           <button
@@ -609,7 +657,7 @@ export const SuperadminSaasPanel: React.FC<SuperadminSaasPanelProps> = ({
                 'subs'
               )
             }
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium bg-white border border-slate-200 hover:bg-slate-50 text-slate-700"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300"
           >
             <Download className="w-3.5 h-3.5" />
             {exportingCsv === 'subs' ? 'Exporting...' : 'Subscriptions CSV'}
@@ -624,7 +672,7 @@ export const SuperadminSaasPanel: React.FC<SuperadminSaasPanelProps> = ({
                 'gst'
               )
             }
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium bg-white border border-slate-200 hover:bg-slate-50 text-slate-700"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300"
           >
             <Download className="w-3.5 h-3.5" />
             {exportingCsv === 'gst' ? 'Exporting...' : 'GST Ledger CSV'}
@@ -699,8 +747,8 @@ export const SuperadminSaasPanel: React.FC<SuperadminSaasPanelProps> = ({
           return (
             <>
               <div className="surface-card rounded-2xl p-5 space-y-2.5">
-                <div className="text-xs font-medium text-slate-500">Monthly Recurring Revenue</div>
-                <div className="font-display text-2xl font-semibold tabular-nums text-slate-900">
+                <div className="text-xs font-medium text-slate-500 dark:text-slate-400">Monthly Recurring Revenue</div>
+                <div className="font-display text-2xl font-semibold tabular-nums text-slate-900 dark:text-slate-100">
                   {formatINR(kpis.mrrPaise || 0)}
                 </div>
                 <KpiGrowthBadge
@@ -708,13 +756,13 @@ export const SuperadminSaasPanel: React.FC<SuperadminSaasPanelProps> = ({
                   comparisonLabel={label}
                   tooltip={`New MRR added: ${formatINR(g.currentMrrAddedPaise || 0)} (last ${days}d) vs ${formatINR(g.previousMrrAddedPaise || 0)} (prior ${days}d)`}
                 />
-                <div className="text-xs text-slate-500">
-                  ARR <span className="font-mono text-blue-700">{formatINR(kpis.arrPaise || 0)}</span>
+                <div className="text-xs text-slate-500 dark:text-slate-400">
+                  ARR <span className="font-mono text-blue-700 dark:text-blue-400">{formatINR(kpis.arrPaise || 0)}</span>
                 </div>
               </div>
               <div className="surface-card rounded-2xl p-5 space-y-2.5">
-                <div className="text-xs font-medium text-slate-500">Subscriptions &amp; Collection</div>
-                <div className="font-display text-2xl font-semibold tabular-nums text-slate-900">
+                <div className="text-xs font-medium text-slate-500 dark:text-slate-400">Subscriptions &amp; Collection</div>
+                <div className="font-display text-2xl font-semibold tabular-nums text-slate-900 dark:text-slate-100">
                   {kpis.activeSubscriptions || 0} Active
                 </div>
                 <KpiGrowthBadge
@@ -722,13 +770,13 @@ export const SuperadminSaasPanel: React.FC<SuperadminSaasPanelProps> = ({
                   comparisonLabel={label}
                   tooltip={`Collected: ${formatINR(g.currentCollectedPaise || 0)} (last ${days}d) vs ${formatINR(g.previousCollectedPaise || 0)} (prior ${days}d)`}
                 />
-                <div className="text-xs text-slate-500">
+                <div className="text-xs text-slate-500 dark:text-slate-400">
                   {kpis.pendingSubscriptions || 0} pending · {formatINR(kpis.collectedRevenuePaise || 0)} collected
                 </div>
               </div>
               <div className="surface-card rounded-2xl p-5 space-y-2.5">
-                <div className="text-xs font-medium text-slate-500">Services Provided</div>
-                <div className="font-display text-2xl font-semibold tabular-nums text-slate-900">
+                <div className="text-xs font-medium text-slate-500 dark:text-slate-400">Services Provided</div>
+                <div className="font-display text-2xl font-semibold tabular-nums text-slate-900 dark:text-slate-100">
                   {kpis.activeServices || 0} Active
                 </div>
                 <KpiGrowthBadge
@@ -736,13 +784,13 @@ export const SuperadminSaasPanel: React.FC<SuperadminSaasPanelProps> = ({
                   comparisonLabel={label}
                   tooltip={`Activated: ${g.currentActiveServices || 0} (last ${days}d) vs ${g.previousActiveServices || 0} (prior ${days}d)`}
                 />
-                <div className="text-xs text-slate-500">
+                <div className="text-xs text-slate-500 dark:text-slate-400">
                   {kpis.pendingServices || 0} in queue · {kpis.totalServices || 0} total
                 </div>
               </div>
               <div className="surface-card rounded-2xl p-5 space-y-2.5">
-                <div className="text-xs font-medium text-slate-500">Platform Users</div>
-                <div className="font-display text-2xl font-semibold tabular-nums text-slate-900">
+                <div className="text-xs font-medium text-slate-500 dark:text-slate-400">Platform Users</div>
+                <div className="font-display text-2xl font-semibold tabular-nums text-slate-900 dark:text-slate-100">
                   {kpis.activeUsers || 0} Active
                 </div>
                 <KpiGrowthBadge
@@ -750,7 +798,7 @@ export const SuperadminSaasPanel: React.FC<SuperadminSaasPanelProps> = ({
                   comparisonLabel={label}
                   tooltip={`New accounts: ${g.currentNewUsers || 0} (last ${days}d) vs ${g.previousNewUsers || 0} (prior ${days}d)`}
                 />
-                <div className="text-xs text-slate-500">
+                <div className="text-xs text-slate-500 dark:text-slate-400">
                   {kpis.suspendedUsers || 0} suspended · {kpis.totalUsers || 0} total accounts
                 </div>
               </div>
@@ -760,7 +808,7 @@ export const SuperadminSaasPanel: React.FC<SuperadminSaasPanelProps> = ({
       </div>
 
       {/* Sub-Navigation Tabs */}
-      <div className="flex items-center gap-1 border-b border-slate-200 overflow-x-auto">
+      <div className="flex items-center gap-1 border-b border-slate-200 dark:border-slate-700 overflow-x-auto">
         {(
           [
             { id: 'subscriptions', label: 'Subscriptions & Billing', icon: CreditCard, count: subscriptions.length },
@@ -796,13 +844,13 @@ export const SuperadminSaasPanel: React.FC<SuperadminSaasPanelProps> = ({
       </div>
 
       {error && (
-        <div className="bg-rose-50 border border-rose-200 text-rose-800 rounded-xl p-4 text-[13px]">
+        <div className="bg-rose-50 dark:bg-rose-950/35 border border-rose-200 dark:border-rose-800/70 text-rose-800 dark:text-rose-300 rounded-xl p-4 text-[13px]">
           {error}
         </div>
       )}
 
       {loading && !data ? (
-        <div className="surface-card rounded-2xl p-12 text-center text-sm text-slate-500">
+        <div className="surface-card rounded-2xl p-12 text-center text-sm text-slate-500 dark:text-slate-400">
           Loading Superadmin console...
         </div>
       ) : (
@@ -816,12 +864,12 @@ export const SuperadminSaasPanel: React.FC<SuperadminSaasPanelProps> = ({
                     <div className="flex items-start justify-between gap-3">
                       <div>
                         <div className="flex items-center gap-2">
-                          <h3 className="font-display text-lg font-semibold text-slate-900">{plan.name}</h3>
+                          <h3 className="font-display text-lg font-semibold text-slate-900 dark:text-slate-100">{plan.name}</h3>
                           {plan.isFeatured && (
-                            <span className="text-[11px] font-semibold text-blue-700">Featured</span>
+                            <span className="text-[11px] font-semibold text-blue-700 dark:text-blue-400">Featured</span>
                           )}
                         </div>
-                        <p className="text-xs text-slate-500">{plan.tagline}</p>
+                        <p className="text-xs text-slate-500 dark:text-slate-400">{plan.tagline}</p>
                       </div>
                       <span
                         className={`text-[11px] font-medium px-2 py-0.5 rounded-md border ${
@@ -834,38 +882,38 @@ export const SuperadminSaasPanel: React.FC<SuperadminSaasPanelProps> = ({
                       </span>
                     </div>
 
-                    <div className="py-3 border-y border-slate-100 flex items-baseline justify-between gap-2">
+                    <div className="py-3 border-y border-slate-100 dark:border-slate-800 flex items-baseline justify-between gap-2">
                       <div>
-                        <span className="font-mono text-xl font-semibold text-slate-900 tabular-nums">
+                        <span className="font-mono text-xl font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
                           {formatINR(plan.monthlyPricePaise)}
                         </span>
-                        <span className="text-xs text-slate-500"> / mo</span>
+                        <span className="text-xs text-slate-500 dark:text-slate-400"> / mo</span>
                       </div>
-                      <div className="text-xs font-mono text-slate-500 tabular-nums">
+                      <div className="text-xs font-mono text-slate-500 dark:text-slate-400 tabular-nums">
                         {formatINR(plan.yearlyPricePaise)} / yr
                       </div>
                     </div>
 
-                    <div className="text-xs text-slate-600 flex items-center justify-between">
+                    <div className="text-xs text-slate-600 dark:text-slate-400 flex items-center justify-between">
                       <span>{plan.seatLimit} seats</span>
                       <span>{plan.usageQuotaLabel}</span>
                     </div>
 
                     <div className="space-y-1">
-                      <div className="text-[11px] font-semibold text-slate-500">Included Services</div>
+                      <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">Included Services</div>
                       {(plan.servicesIncluded || []).map((svc: any, idx: number) => (
-                        <div key={idx} className="text-xs text-slate-700 truncate">
+                        <div key={idx} className="text-xs text-slate-700 dark:text-slate-300 truncate">
                           · {typeof svc === 'string' ? svc : svc.name}
                         </div>
                       ))}
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2 pt-3 border-t border-slate-100">
+                  <div className="flex items-center gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">
                     <button
                       type="button"
                       onClick={() => openEditPlan(plan)}
-                      className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium bg-white border border-slate-200 text-slate-700 hover:bg-slate-50"
+                      className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
                     >
                       <Pencil className="w-3.5 h-3.5" />
                       Edit
@@ -874,7 +922,7 @@ export const SuperadminSaasPanel: React.FC<SuperadminSaasPanelProps> = ({
                       type="button"
                       disabled={busyId === `plan-${plan.id}`}
                       onClick={() => handleTogglePlan(plan)}
-                      className="px-3 py-2 rounded-lg text-xs font-medium bg-slate-50 border border-slate-200 text-slate-700 hover:bg-slate-100"
+                      className="px-3 py-2 rounded-lg text-xs font-medium bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700"
                     >
                       {plan.active ? 'Hide' : 'Publish'}
                     </button>
@@ -883,7 +931,7 @@ export const SuperadminSaasPanel: React.FC<SuperadminSaasPanelProps> = ({
                       disabled={busyId === `del-plan-${plan.id}`}
                       onClick={() => handleDeletePlan(plan)}
                       aria-label={`Delete ${plan.name}`}
-                      className="p-2 rounded-lg text-rose-600 hover:bg-rose-50 border border-slate-200"
+                      className="p-2 rounded-lg text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 border border-slate-200 dark:border-slate-700"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
@@ -894,18 +942,18 @@ export const SuperadminSaasPanel: React.FC<SuperadminSaasPanelProps> = ({
           )}
 
           {tab === 'plans' && (
-            <div className="rounded-2xl border border-blue-200 bg-blue-50/50 p-6 space-y-4">
+            <div className="rounded-2xl border border-blue-200 dark:border-blue-800/70 bg-blue-50/50 dark:bg-blue-950/25 p-6 space-y-4">
               <div>
-                <h3 className="text-sm font-bold text-slate-900">
+                <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
                   Wildcard DNS Setup for Auto-Generated Subdomains
                 </h3>
-                <p className="text-xs text-slate-600 mt-0.5">
-                  Every subscriber automatically receives a checkout subdomain like <span className="font-mono text-slate-900">brand.checkout.allienticlab.in</span>. Add these DNS records in your DNS provider (Cloudflare, Hostinger, GoDaddy, Namecheap, or Route 53) pointing to your Easypanel / VPS server:
+                <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
+                  Every subscriber automatically receives a checkout subdomain like <span className="font-mono text-slate-900 dark:text-slate-100">brand.checkout.allienticlab.in</span>. Add these DNS records in your DNS provider (Cloudflare, Hostinger, GoDaddy, Namecheap, or Route 53) pointing to your Easypanel / VPS server:
                 </p>
               </div>
-              <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+              <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900">
                 <table className="w-full text-left text-xs">
-                  <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase tracking-wider text-[10px]">
+                  <thead className="bg-slate-50 dark:bg-slate-800/70 border-b border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400 uppercase tracking-wider text-[10px]">
                     <tr>
                       <th className="px-4 py-2.5 font-semibold">Type</th>
                       <th className="px-4 py-2.5 font-semibold">Host / Name</th>
@@ -914,32 +962,32 @@ export const SuperadminSaasPanel: React.FC<SuperadminSaasPanelProps> = ({
                       <th className="px-4 py-2.5 font-semibold">Purpose</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100 font-mono text-[11px]">
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800 font-mono text-[11px]">
                     <tr>
-                      <td className="px-4 py-2.5 font-semibold text-blue-700">A</td>
-                      <td className="px-4 py-2.5 text-slate-900">checkout</td>
-                      <td className="px-4 py-2.5 text-slate-700">&lt;YOUR_SERVER_PUBLIC_IP&gt;</td>
-                      <td className="px-4 py-2.5 text-slate-500 font-sans">Auto / DNS Only (for SSL)</td>
-                      <td className="px-4 py-2.5 text-slate-600 font-sans">Main SaaS dashboard &amp; API</td>
+                      <td className="px-4 py-2.5 font-semibold text-blue-700 dark:text-blue-400">A</td>
+                      <td className="px-4 py-2.5 text-slate-900 dark:text-slate-100">checkout</td>
+                      <td className="px-4 py-2.5 text-slate-700 dark:text-slate-300">&lt;YOUR_SERVER_PUBLIC_IP&gt;</td>
+                      <td className="px-4 py-2.5 text-slate-500 dark:text-slate-400 font-sans">Auto / DNS Only (for SSL)</td>
+                      <td className="px-4 py-2.5 text-slate-600 dark:text-slate-400 font-sans">Main SaaS dashboard &amp; API</td>
                     </tr>
                     <tr>
-                      <td className="px-4 py-2.5 font-semibold text-blue-700">A</td>
-                      <td className="px-4 py-2.5 text-slate-900">*.checkout</td>
-                      <td className="px-4 py-2.5 text-slate-700">&lt;YOUR_SERVER_PUBLIC_IP&gt;</td>
-                      <td className="px-4 py-2.5 text-slate-500 font-sans">Auto / DNS Only (or CF Wildcard SSL)</td>
-                      <td className="px-4 py-2.5 text-slate-600 font-sans">Auto-generated merchant subdomains</td>
+                      <td className="px-4 py-2.5 font-semibold text-blue-700 dark:text-blue-400">A</td>
+                      <td className="px-4 py-2.5 text-slate-900 dark:text-slate-100">*.checkout</td>
+                      <td className="px-4 py-2.5 text-slate-700 dark:text-slate-300">&lt;YOUR_SERVER_PUBLIC_IP&gt;</td>
+                      <td className="px-4 py-2.5 text-slate-500 dark:text-slate-400 font-sans">Auto / DNS Only (or CF Wildcard SSL)</td>
+                      <td className="px-4 py-2.5 text-slate-600 dark:text-slate-400 font-sans">Auto-generated merchant subdomains</td>
                     </tr>
                     <tr>
-                      <td className="px-4 py-2.5 font-semibold text-blue-700">CNAME</td>
-                      <td className="px-4 py-2.5 text-slate-900">*.checkout</td>
-                      <td className="px-4 py-2.5 text-slate-700">checkout.allienticlab.in</td>
-                      <td className="px-4 py-2.5 text-slate-500 font-sans">Alternative to wildcard A</td>
-                      <td className="px-4 py-2.5 text-slate-600 font-sans">Use instead of A record if preferred</td>
+                      <td className="px-4 py-2.5 font-semibold text-blue-700 dark:text-blue-400">CNAME</td>
+                      <td className="px-4 py-2.5 text-slate-900 dark:text-slate-100">*.checkout</td>
+                      <td className="px-4 py-2.5 text-slate-700 dark:text-slate-300">checkout.allienticlab.in</td>
+                      <td className="px-4 py-2.5 text-slate-500 dark:text-slate-400 font-sans">Alternative to wildcard A</td>
+                      <td className="px-4 py-2.5 text-slate-600 dark:text-slate-400 font-sans">Use instead of A record if preferred</td>
                     </tr>
                   </tbody>
                 </table>
               </div>
-              <p className="text-[11px] text-slate-500">
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
                 In <strong>Easypanel / Traefik</strong>, add both <code className="font-mono">checkout.allienticlab.in</code> and <code className="font-mono">*.checkout.allienticlab.in</code> as domains on your app service. For wildcard SSL via Let&apos;s Encrypt, enable Cloudflare DNS-01 challenge in your reverse proxy (or use Cloudflare&apos;s Free Proxied SSL on both records).
               </p>
             </div>
@@ -956,13 +1004,13 @@ export const SuperadminSaasPanel: React.FC<SuperadminSaasPanelProps> = ({
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
                     placeholder="Search subscriber, company, order..."
-                    className="w-full bg-white border border-slate-200 rounded-lg pl-9 pr-3 py-2 text-[13px] text-slate-900 focus:outline-none focus:border-blue-600"
+                    className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg pl-9 pr-3 py-2 text-[13px] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-blue-600"
                   />
                 </div>
                 <select
                   value={subStatusFilter}
                   onChange={(e) => setSubStatusFilter(e.target.value)}
-                  className="bg-white border border-slate-200 rounded-lg px-3 py-2 text-xs text-slate-700"
+                  className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-700 dark:text-slate-300"
                 >
                   <option value="ALL">All Statuses</option>
                   <option value="Active">Active</option>
@@ -977,7 +1025,7 @@ export const SuperadminSaasPanel: React.FC<SuperadminSaasPanelProps> = ({
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-[13px]">
                     <thead>
-                      <tr className="border-b border-slate-200 bg-slate-50 text-xs font-medium text-slate-500">
+                      <tr className="border-b border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-xs font-medium text-slate-500 dark:text-slate-400">
                         <th className="py-3 px-4">Subscriber</th>
                         <th className="py-3 px-4">Plan &amp; Cycle</th>
                         <th className="py-3 px-4 text-right">Amount</th>
@@ -986,30 +1034,30 @@ export const SuperadminSaasPanel: React.FC<SuperadminSaasPanelProps> = ({
                         <th className="py-3 px-4 text-right">Actions</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-100">
+                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                       {filteredSubs.length === 0 ? (
                         <tr>
-                          <td colSpan={6} className="py-12 text-center text-slate-500 text-sm">
+                          <td colSpan={6} className="py-12 text-center text-slate-500 dark:text-slate-400 text-sm">
                             No subscriptions yet. When customers subscribe from the Pricing page, they appear here automatically.
                           </td>
                         </tr>
                       ) : (
                         filteredSubs.map((sub) => (
-                          <tr key={sub.id} className="hover:bg-slate-50/70 transition-colors">
+                          <tr key={sub.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/50 transition-colors">
                             <td className="py-3.5 px-4">
-                              <div className="font-medium text-slate-900">{sub.subscriberName}</div>
-                              <div className="text-xs font-mono text-slate-500">{sub.subscriberEmail}</div>
+                              <div className="font-medium text-slate-900 dark:text-slate-100">{sub.subscriberName}</div>
+                              <div className="text-xs font-mono text-slate-500 dark:text-slate-400">{sub.subscriberEmail}</div>
                               {sub.companyName && (
                                 <div className="text-xs text-slate-400">{sub.companyName}</div>
                               )}
                             </td>
                             <td className="py-3.5 px-4">
-                              <div className="font-medium text-slate-900">{sub.planName}</div>
-                              <div className="text-xs font-mono text-slate-500">
+                              <div className="font-medium text-slate-900 dark:text-slate-100">{sub.planName}</div>
+                              <div className="text-xs font-mono text-slate-500 dark:text-slate-400">
                                 {sub.billingCycle} · {sub.subscriptionCode}
                               </div>
                             </td>
-                            <td className="py-3.5 px-4 text-right font-mono tabular-nums font-medium text-slate-900">
+                            <td className="py-3.5 px-4 text-right font-mono tabular-nums font-medium text-slate-900 dark:text-slate-100">
                               {formatINR(sub.totalAmountPaise)}
                             </td>
                             <td className="py-3.5 px-4">
@@ -1026,7 +1074,7 @@ export const SuperadminSaasPanel: React.FC<SuperadminSaasPanelProps> = ({
                                 {sub.status}
                               </span>
                             </td>
-                            <td className="py-3.5 px-4 text-xs text-slate-500">
+                            <td className="py-3.5 px-4 text-xs text-slate-500 dark:text-slate-400">
                               <div className="font-mono">{sub.orderNumber || '—'}</div>
                               {sub.nextBillingDate && (
                                 <div>Next: {new Date(sub.nextBillingDate).toLocaleDateString('en-IN')}</div>
@@ -1057,7 +1105,7 @@ export const SuperadminSaasPanel: React.FC<SuperadminSaasPanelProps> = ({
                                     onClick={() =>
                                       handleUpdateSubscription(sub, { status: 'Paused' }, 'Subscription paused')
                                     }
-                                    className="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-amber-50 border border-amber-200 text-amber-800 hover:bg-amber-100"
+                                    className="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-amber-50 dark:bg-amber-950/35 border border-amber-200 dark:border-amber-800/70 text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-950/60"
                                   >
                                     Pause
                                   </button>
@@ -1069,7 +1117,7 @@ export const SuperadminSaasPanel: React.FC<SuperadminSaasPanelProps> = ({
                                   onClick={() =>
                                     handleUpdateSubscription(sub, { action: 'EXTEND_30_DAYS' }, 'Extended by 30 days')
                                   }
-                                  className="p-1.5 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-100"
+                                  className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-700"
                                 >
                                   <CalendarPlus className="w-3.5 h-3.5" />
                                 </button>
@@ -1078,7 +1126,7 @@ export const SuperadminSaasPanel: React.FC<SuperadminSaasPanelProps> = ({
                                   title="Send renewal or overdue reminder email"
                                   disabled={busyId === `remind-${sub.id}`}
                                   onClick={() => handleSendSubReminder(sub)}
-                                  className="p-1.5 rounded-lg border border-slate-200 text-slate-600 hover:bg-sky-50 hover:text-sky-700 hover:border-sky-200"
+                                  className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:bg-sky-50 dark:hover:bg-sky-950/40 hover:text-sky-700 hover:border-sky-200"
                                 >
                                   <Mail className="w-3.5 h-3.5" />
                                 </button>
@@ -1089,7 +1137,7 @@ export const SuperadminSaasPanel: React.FC<SuperadminSaasPanelProps> = ({
                                     onClick={() =>
                                       handleUpdateSubscription(sub, { status: 'Cancelled' }, 'Subscription cancelled')
                                     }
-                                    className="px-2 py-1.5 rounded-lg text-xs text-rose-600 hover:bg-rose-50"
+                                    className="px-2 py-1.5 rounded-lg text-xs text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40"
                                   >
                                     Cancel
                                   </button>
@@ -1117,11 +1165,11 @@ export const SuperadminSaasPanel: React.FC<SuperadminSaasPanelProps> = ({
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
                     placeholder="Search brand, owner email, subdomain..."
-                    className="w-full bg-white border border-slate-200 rounded-lg pl-9 pr-3 py-2 text-[13px] text-slate-900 focus:outline-none focus:border-blue-600"
+                    className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg pl-9 pr-3 py-2 text-[13px] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-blue-600"
                   />
                 </div>
-                <div className="text-xs text-slate-500">
-                  Showing <span className="font-semibold text-slate-900">{filteredMerchants.length}</span> of {merchantsList.length} merchant workspace(s)
+                <div className="text-xs text-slate-500 dark:text-slate-400">
+                  Showing <span className="font-semibold text-slate-900 dark:text-slate-100">{filteredMerchants.length}</span> of {merchantsList.length} merchant workspace(s)
                 </div>
               </div>
 
@@ -1129,7 +1177,7 @@ export const SuperadminSaasPanel: React.FC<SuperadminSaasPanelProps> = ({
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-xs">
                     <thead>
-                      <tr className="border-b border-slate-200 bg-slate-50 text-slate-500 uppercase tracking-wider text-[10px]">
+                      <tr className="border-b border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-slate-500 dark:text-slate-400 uppercase tracking-wider text-[10px]">
                         <th className="py-3 px-4">Merchant &amp; Owner</th>
                         <th className="py-3 px-4">Subdomain / Domain</th>
                         <th className="py-3 px-4">Plan &amp; Status</th>
@@ -1138,25 +1186,32 @@ export const SuperadminSaasPanel: React.FC<SuperadminSaasPanelProps> = ({
                         <th className="py-3 px-4 text-right">Orders</th>
                         <th className="py-3 px-4 text-right">Customers</th>
                         <th className="py-3 px-4 text-right">Paid Volume</th>
+                        <th className="py-3 px-4">Workspace</th>
+                        <th className="py-3 px-4 text-right">Actions</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-100">
+                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                       {filteredMerchants.length === 0 ? (
                         <tr>
-                          <td colSpan={8} className="py-12 text-center text-slate-500 text-sm">
+                          <td colSpan={10} className="py-12 text-center text-slate-500 dark:text-slate-400 text-sm">
                             No merchant workspaces found yet. When businesses sign up at /account, their isolated workspaces and subdomains appear here.
                           </td>
                         </tr>
                       ) : (
                         filteredMerchants.map((m) => (
-                          <tr key={m.id} className="hover:bg-slate-50/70 transition-colors">
+                          <tr
+                            key={m.id}
+                            className={`hover:bg-slate-50/70 dark:hover:bg-slate-800/50 transition-colors ${
+                              m.isSuspended ? 'bg-rose-50/30 dark:bg-rose-950/15' : ''
+                            }`}
+                          >
                             <td className="py-3.5 px-4">
-                              <div className="font-semibold text-slate-900">
+                              <div className="font-semibold text-slate-900 dark:text-slate-100">
                                 {m.brandName || m.businessName}
                               </div>
-                              <div className="font-mono text-[11px] text-slate-500">{m.ownerEmail}</div>
+                              <div className="font-mono text-[11px] text-slate-500 dark:text-slate-400">{m.ownerEmail}</div>
                               {m.merchantGstin && (
-                                <div className="font-mono text-[10px] text-blue-700 mt-0.5">
+                                <div className="font-mono text-[10px] text-blue-700 dark:text-blue-400 mt-0.5">
                                   GSTIN: {m.merchantGstin}
                                 </div>
                               )}
@@ -1167,7 +1222,7 @@ export const SuperadminSaasPanel: React.FC<SuperadminSaasPanelProps> = ({
                                   href={m.checkoutUrl || `https://${m.checkoutHost}`}
                                   target="_blank"
                                   rel="noopener noreferrer"
-                                  className="inline-flex items-center gap-1 font-mono text-[11px] text-blue-700 hover:underline"
+                                  className="inline-flex items-center gap-1 font-mono text-[11px] text-blue-700 dark:text-blue-400 hover:underline"
                                 >
                                   <span>{m.checkoutHost}</span>
                                   <ExternalLink className="w-3 h-3 shrink-0" />
@@ -1176,13 +1231,13 @@ export const SuperadminSaasPanel: React.FC<SuperadminSaasPanelProps> = ({
                                 <span className="text-slate-400">—</span>
                               )}
                               {m.customDomain && (
-                                <div className="text-[10px] font-mono text-slate-500 mt-0.5">
+                                <div className="text-[10px] font-mono text-slate-500 dark:text-slate-400 mt-0.5">
                                   {m.customDomain} · {m.domainStatus}
                                 </div>
                               )}
                             </td>
                             <td className="py-3.5 px-4">
-                              <div className="font-medium text-slate-900">
+                              <div className="font-medium text-slate-900 dark:text-slate-100">
                                 {m.activePlanName || 'No Active Plan'}
                               </div>
                               <div className="flex items-center gap-1.5 mt-0.5">
@@ -1200,20 +1255,69 @@ export const SuperadminSaasPanel: React.FC<SuperadminSaasPanelProps> = ({
                                 )}
                               </div>
                             </td>
-                            <td className="py-3.5 px-4 text-right font-mono tabular-nums text-slate-800">
+                            <td className="py-3.5 px-4 text-right font-mono tabular-nums text-slate-800 dark:text-slate-200">
                               {m.activeProductsCount ?? 0}/{m.productsCount ?? 0}
                             </td>
-                            <td className="py-3.5 px-4 text-right font-mono tabular-nums text-slate-800">
+                            <td className="py-3.5 px-4 text-right font-mono tabular-nums text-slate-800 dark:text-slate-200">
                               {m.pagesCount ?? 0}
                             </td>
-                            <td className="py-3.5 px-4 text-right font-mono tabular-nums text-slate-800">
+                            <td className="py-3.5 px-4 text-right font-mono tabular-nums text-slate-800 dark:text-slate-200">
                               {m.ordersCount ?? 0}
                             </td>
-                            <td className="py-3.5 px-4 text-right font-mono tabular-nums text-slate-800">
+                            <td className="py-3.5 px-4 text-right font-mono tabular-nums text-slate-800 dark:text-slate-200">
                               {m.customersCount ?? 0}
                             </td>
-                            <td className="py-3.5 px-4 text-right font-mono tabular-nums font-semibold text-slate-900">
+                            <td className="py-3.5 px-4 text-right font-mono tabular-nums font-semibold text-slate-900 dark:text-slate-100">
                               {formatINR(m.grossRevenueMinor || 0)}
+                            </td>
+                            <td className="py-3.5 px-4">
+                              {m.isSuspended ? (
+                                <div>
+                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-semibold border bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-800">
+                                    <Ban className="w-2.5 h-2.5" />
+                                    Suspended
+                                  </span>
+                                  {m.suspendedReason && (
+                                    <div
+                                      className="text-[10px] text-rose-600 dark:text-rose-400 mt-0.5 max-w-[160px] truncate"
+                                      title={m.suspendedReason}
+                                    >
+                                      {m.suspendedReason}
+                                    </div>
+                                  )}
+                                </div>
+                              ) : (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-semibold border bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800">
+                                  <CheckCircle2 className="w-2.5 h-2.5" />
+                                  Active
+                                </span>
+                              )}
+                            </td>
+                            <td className="py-3.5 px-4 text-right">
+                              {m.isSuspended ? (
+                                <button
+                                  type="button"
+                                  disabled={busyId === `merchant-${m.id}`}
+                                  onClick={() => handleToggleMerchantSuspension(m, false)}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-emerald-600 hover:bg-emerald-700 text-white disabled:opacity-60 whitespace-nowrap"
+                                >
+                                  <PlayCircle className="w-3 h-3" />
+                                  Reactivate
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  disabled={busyId === `merchant-${m.id}`}
+                                  onClick={() => {
+                                    setSuspendTarget(m);
+                                    setSuspendReason('');
+                                  }}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-300 dark:hover:bg-rose-950/70 disabled:opacity-60 whitespace-nowrap"
+                                >
+                                  <Ban className="w-3 h-3" />
+                                  Suspend
+                                </button>
+                              )}
                             </td>
                           </tr>
                         ))
@@ -1228,25 +1332,25 @@ export const SuperadminSaasPanel: React.FC<SuperadminSaasPanelProps> = ({
           {/* TAB 5: ENTERPRISE QUOTE REQUESTS */}
           {tab === 'quotes' && (
             <div className="surface-card rounded-2xl overflow-hidden">
-              <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+              <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-700 flex items-center justify-between">
                 <div>
-                  <h3 className="font-display text-sm font-semibold text-slate-900">
+                  <h3 className="font-display text-sm font-semibold text-slate-900 dark:text-slate-100">
                     Custom Enterprise Quote Requests
                   </h3>
-                  <p className="text-xs text-slate-500">
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
                     Submitted directly from the public pricing page form under Allientic Global Internet Services.
                   </p>
                 </div>
               </div>
               {quotesList.length === 0 ? (
-                <div className="p-12 text-center text-sm text-slate-500">
+                <div className="p-12 text-center text-sm text-slate-500 dark:text-slate-400">
                   No enterprise quote requests received yet.
                 </div>
               ) : (
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-xs">
                     <thead>
-                      <tr className="border-b border-slate-200 bg-slate-50/80 text-slate-500">
+                      <tr className="border-b border-slate-200 dark:border-slate-700 bg-slate-50/80 dark:bg-slate-800/60 text-slate-500 dark:text-slate-400">
                         <th className="py-3 px-4">Reference &amp; Company</th>
                         <th className="py-3 px-4">Contact</th>
                         <th className="py-3 px-4">Scale</th>
@@ -1254,28 +1358,28 @@ export const SuperadminSaasPanel: React.FC<SuperadminSaasPanelProps> = ({
                         <th className="py-3 px-4">Status</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-100">
+                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                       {quotesList.map((q) => (
-                        <tr key={q.id} className="hover:bg-slate-50/50 align-top">
+                        <tr key={q.id} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/40 align-top">
                           <td className="py-3.5 px-4">
-                            <div className="font-mono text-[11px] text-blue-700 font-semibold">
+                            <div className="font-mono text-[11px] text-blue-700 dark:text-blue-400 font-semibold">
                               {q.referenceCode}
                             </div>
-                            <div className="font-semibold text-slate-900">{q.companyName}</div>
+                            <div className="font-semibold text-slate-900 dark:text-slate-100">{q.companyName}</div>
                             <div className="text-[11px] text-slate-400 font-mono">
                               {new Date(q.createdAt).toLocaleDateString('en-IN')}
                             </div>
                           </td>
                           <td className="py-3.5 px-4">
-                            <div className="font-medium text-slate-900">{q.name}</div>
-                            <div className="text-slate-500 font-mono text-[11px]">{q.email}</div>
+                            <div className="font-medium text-slate-900 dark:text-slate-100">{q.name}</div>
+                            <div className="text-slate-500 dark:text-slate-400 font-mono text-[11px]">{q.email}</div>
                             {q.phone && <div className="text-slate-400 text-[11px]">{q.phone}</div>}
                           </td>
                           <td className="py-3.5 px-4">
-                            <div className="font-mono text-slate-800">{q.expectedSeats} seats</div>
-                            <div className="text-[11px] text-slate-500">{q.monthlyVolume}</div>
+                            <div className="font-mono text-slate-800 dark:text-slate-200">{q.expectedSeats} seats</div>
+                            <div className="text-[11px] text-slate-500 dark:text-slate-400">{q.monthlyVolume}</div>
                           </td>
-                          <td className="py-3.5 px-4 max-w-xs text-slate-600 leading-relaxed">
+                          <td className="py-3.5 px-4 max-w-xs text-slate-600 dark:text-slate-400 leading-relaxed">
                             {q.requirements}
                           </td>
                           <td className="py-3.5 px-4">
@@ -1283,7 +1387,7 @@ export const SuperadminSaasPanel: React.FC<SuperadminSaasPanelProps> = ({
                               disabled={busyId === `quote-${q.id}`}
                               value={q.status}
                               onChange={(e) => handleUpdateQuoteStatus(q.id, e.target.value)}
-                              className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-800"
+                              className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-slate-800 dark:text-slate-200"
                             >
                               <option value="New">New</option>
                               <option value="Contacted">Contacted</option>
@@ -1311,13 +1415,13 @@ export const SuperadminSaasPanel: React.FC<SuperadminSaasPanelProps> = ({
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
                     placeholder="Search service, customer, assignee..."
-                    className="w-full bg-white border border-slate-200 rounded-lg pl-9 pr-3 py-2 text-[13px] text-slate-900 focus:outline-none focus:border-blue-600"
+                    className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg pl-9 pr-3 py-2 text-[13px] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-blue-600"
                   />
                 </div>
                 <select
                   value={svcStatusFilter}
                   onChange={(e) => setSvcStatusFilter(e.target.value)}
-                  className="bg-white border border-slate-200 rounded-lg px-3 py-2 text-xs text-slate-700"
+                  className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-700 dark:text-slate-300"
                 >
                   <option value="ALL">All Service Statuses</option>
                   {SERVICE_STATUSES.map((st) => (
@@ -1330,7 +1434,7 @@ export const SuperadminSaasPanel: React.FC<SuperadminSaasPanelProps> = ({
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-[13px]">
                     <thead>
-                      <tr className="border-b border-slate-200 bg-slate-50 text-xs font-medium text-slate-500">
+                      <tr className="border-b border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-xs font-medium text-slate-500 dark:text-slate-400">
                         <th className="py-3 px-4">Service</th>
                         <th className="py-3 px-4">Customer</th>
                         <th className="py-3 px-4">Category / SLA</th>
@@ -1339,25 +1443,25 @@ export const SuperadminSaasPanel: React.FC<SuperadminSaasPanelProps> = ({
                         <th className="py-3 px-4 text-right">Manage</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-100">
+                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                       {filteredServices.length === 0 ? (
                         <tr>
-                          <td colSpan={6} className="py-12 text-center text-slate-500 text-sm">
+                          <td colSpan={6} className="py-12 text-center text-slate-500 dark:text-slate-400 text-sm">
                             No service deliveries recorded yet. Activating a subscription automatically provisions its included services here, or click Add Service.
                           </td>
                         </tr>
                       ) : (
                         filteredServices.map((svc) => (
-                          <tr key={svc.id} className="hover:bg-slate-50/70 transition-colors">
+                          <tr key={svc.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/50 transition-colors">
                             <td className="py-3.5 px-4">
-                              <div className="font-medium text-slate-900">{svc.serviceName}</div>
+                              <div className="font-medium text-slate-900 dark:text-slate-100">{svc.serviceName}</div>
                               <div className="text-xs font-mono text-slate-400">{svc.serviceCode}</div>
                             </td>
                             <td className="py-3.5 px-4">
-                              <div className="font-medium text-slate-800">{svc.customerName}</div>
-                              <div className="text-xs font-mono text-slate-500">{svc.customerEmail}</div>
+                              <div className="font-medium text-slate-800 dark:text-slate-200">{svc.customerName}</div>
+                              <div className="text-xs font-mono text-slate-500 dark:text-slate-400">{svc.customerEmail}</div>
                             </td>
-                            <td className="py-3.5 px-4 text-xs text-slate-600">
+                            <td className="py-3.5 px-4 text-xs text-slate-600 dark:text-slate-400">
                               <div>{svc.category}</div>
                               <div className="text-slate-400">{svc.slaTier}</div>
                             </td>
@@ -1369,18 +1473,18 @@ export const SuperadminSaasPanel: React.FC<SuperadminSaasPanelProps> = ({
                                 className={`text-xs font-medium px-2.5 py-1 rounded-md border ${statusTone(svc.status)} focus:outline-none`}
                               >
                                 {SERVICE_STATUSES.map((st) => (
-                                  <option key={st} value={st} className="bg-white text-slate-900">{st}</option>
+                                  <option key={st} value={st} className="bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100">{st}</option>
                                 ))}
                               </select>
                             </td>
-                            <td className="py-3.5 px-4 text-xs text-slate-600">
+                            <td className="py-3.5 px-4 text-xs text-slate-600 dark:text-slate-400">
                               <div>{svc.assignedTo || 'Unassigned'}</div>
                               {svc.accessEndpoint && (
                                 <a
                                   href={svc.accessEndpoint}
                                   target="_blank"
                                   rel="noopener noreferrer"
-                                  className="inline-flex items-center gap-1 text-blue-700 hover:underline font-mono mt-0.5"
+                                  className="inline-flex items-center gap-1 text-blue-700 dark:text-blue-400 hover:underline font-mono mt-0.5"
                                 >
                                   Open <ExternalLink className="w-3 h-3" />
                                 </a>
@@ -1392,7 +1496,7 @@ export const SuperadminSaasPanel: React.FC<SuperadminSaasPanelProps> = ({
                                 disabled={busyId === `del-svc-${svc.id}`}
                                 onClick={() => handleDeleteService(svc)}
                                 aria-label={`Delete ${svc.serviceCode}`}
-                                className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50"
+                                className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40"
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
                               </button>
@@ -1418,13 +1522,13 @@ export const SuperadminSaasPanel: React.FC<SuperadminSaasPanelProps> = ({
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
                     placeholder="Search user name or email..."
-                    className="w-full bg-white border border-slate-200 rounded-lg pl-9 pr-3 py-2 text-[13px] text-slate-900 focus:outline-none focus:border-blue-600"
+                    className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg pl-9 pr-3 py-2 text-[13px] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-blue-600"
                   />
                 </div>
                 <select
                   value={roleFilter}
                   onChange={(e) => setRoleFilter(e.target.value)}
-                  className="bg-white border border-slate-200 rounded-lg px-3 py-2 text-xs text-slate-700"
+                  className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-700 dark:text-slate-300"
                 >
                   <option value="ALL">All Roles</option>
                   {ROLES.map((r) => (
@@ -1437,7 +1541,7 @@ export const SuperadminSaasPanel: React.FC<SuperadminSaasPanelProps> = ({
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-[13px]">
                     <thead>
-                      <tr className="border-b border-slate-200 bg-slate-50 text-xs font-medium text-slate-500">
+                      <tr className="border-b border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-xs font-medium text-slate-500 dark:text-slate-400">
                         <th className="py-3 px-4">User</th>
                         <th className="py-3 px-4">Role</th>
                         <th className="py-3 px-4">MFA</th>
@@ -1445,12 +1549,12 @@ export const SuperadminSaasPanel: React.FC<SuperadminSaasPanelProps> = ({
                         <th className="py-3 px-4 text-right">Actions</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-100">
+                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                       {filteredUsers.map((u) => (
-                        <tr key={u.id} className="hover:bg-slate-50/70 transition-colors">
+                        <tr key={u.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/50 transition-colors">
                           <td className="py-3.5 px-4">
-                            <div className="font-medium text-slate-900">{u.name || 'Unnamed User'}</div>
-                            <div className="text-xs font-mono text-slate-500">{u.email}</div>
+                            <div className="font-medium text-slate-900 dark:text-slate-100">{u.name || 'Unnamed User'}</div>
+                            <div className="text-xs font-mono text-slate-500 dark:text-slate-400">{u.email}</div>
                           </td>
                           <td className="py-3.5 px-4">
                             <select
@@ -1459,7 +1563,7 @@ export const SuperadminSaasPanel: React.FC<SuperadminSaasPanelProps> = ({
                               onChange={(e) =>
                                 handleUpdateUser(u, { role: e.target.value }, `Updated ${u.email} role to ${e.target.value}`)
                               }
-                              className="bg-white border border-slate-200 rounded-lg px-2.5 py-1 text-xs text-slate-800"
+                              className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1 text-xs text-slate-800 dark:text-slate-200"
                             >
                               {ROLES.map((r) => (
                                 <option key={r} value={r}>{r}</option>
@@ -1503,7 +1607,7 @@ export const SuperadminSaasPanel: React.FC<SuperadminSaasPanelProps> = ({
                                     `${u.email} marked ${u.status === 'Active' ? 'Suspended' : 'Active'}`
                                   )
                                 }
-                                className="px-2.5 py-1.5 rounded-lg text-xs font-medium border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                                className="px-2.5 py-1.5 rounded-lg text-xs font-medium border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
                               >
                                 {u.status === 'Active' ? 'Suspend' : 'Activate'}
                               </button>
@@ -1512,7 +1616,7 @@ export const SuperadminSaasPanel: React.FC<SuperadminSaasPanelProps> = ({
                                 disabled={busyId === `del-usr-${u.id}`}
                                 onClick={() => handleDeleteUser(u)}
                                 aria-label={`Delete ${u.email}`}
-                                className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50"
+                                className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40"
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
                               </button>
@@ -1533,95 +1637,95 @@ export const SuperadminSaasPanel: React.FC<SuperadminSaasPanelProps> = ({
       {planModalOpen && (
         <div className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
           <form onSubmit={handleSavePlan} className="surface-modal rounded-2xl max-w-2xl w-full p-6 space-y-5 my-8">
-            <div className="flex items-center justify-between border-b border-slate-200 pb-4">
-              <h3 className="font-display text-lg font-semibold text-slate-900">
+            <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-700 pb-4">
+              <h3 className="font-display text-lg font-semibold text-slate-900 dark:text-slate-100">
                 {editingPlan ? `Edit Plan: ${editingPlan.name}` : 'Create SaaS Pricing Plan'}
               </h3>
-              <button type="button" onClick={() => setPlanModalOpen(false)} className="p-1.5 text-slate-400 hover:text-slate-900">
+              <button type="button" onClick={() => setPlanModalOpen(false)} className="p-1.5 text-slate-400 hover:text-slate-900 dark:hover:text-slate-100">
                 <X className="w-4 h-4" />
               </button>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-[13px]">
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Plan Name *</label>
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">Plan Name *</label>
                 <input
                   required
                   value={planForm.name}
                   onChange={(e) => setPlanForm({ ...planForm, name: e.target.value })}
-                  className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-slate-900"
+                  className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-slate-900 dark:text-slate-100"
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Badge Label (optional)</label>
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">Badge Label (optional)</label>
                 <input
                   value={planForm.badgeLabel}
                   onChange={(e) => setPlanForm({ ...planForm, badgeLabel: e.target.value })}
                   placeholder="Most Popular"
-                  className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-slate-900"
+                  className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-slate-900 dark:text-slate-100"
                 />
               </div>
               <div className="sm:col-span-2">
-                <label className="block text-xs font-medium text-slate-700 mb-1">Tagline</label>
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">Tagline</label>
                 <input
                   value={planForm.tagline}
                   onChange={(e) => setPlanForm({ ...planForm, tagline: e.target.value })}
-                  className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-slate-900"
+                  className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-slate-900 dark:text-slate-100"
                 />
               </div>
               <div className="sm:col-span-2">
-                <label className="block text-xs font-medium text-slate-700 mb-1">Description</label>
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">Description</label>
                 <textarea
                   rows={2}
                   value={planForm.description}
                   onChange={(e) => setPlanForm({ ...planForm, description: e.target.value })}
-                  className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-slate-900"
+                  className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-slate-900 dark:text-slate-100"
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Monthly Price (₹ INR) *</label>
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">Monthly Price (₹ INR) *</label>
                 <input
                   type="number"
                   min={1}
                   required
                   value={planForm.monthlyPriceRupees}
                   onChange={(e) => setPlanForm({ ...planForm, monthlyPriceRupees: e.target.value })}
-                  className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 font-mono text-slate-900"
+                  className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 font-mono text-slate-900 dark:text-slate-100"
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Yearly Price (₹ INR) *</label>
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">Yearly Price (₹ INR) *</label>
                 <input
                   type="number"
                   min={1}
                   required
                   value={planForm.yearlyPriceRupees}
                   onChange={(e) => setPlanForm({ ...planForm, yearlyPriceRupees: e.target.value })}
-                  className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 font-mono text-slate-900"
+                  className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 font-mono text-slate-900 dark:text-slate-100"
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Monthly Price ($ USD) *</label>
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">Monthly Price ($ USD) *</label>
                 <input
                   type="number"
                   min={1}
                   required
                   value={planForm.monthlyPriceUsd}
                   onChange={(e) => setPlanForm({ ...planForm, monthlyPriceUsd: e.target.value })}
-                  className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 font-mono text-slate-900"
+                  className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 font-mono text-slate-900 dark:text-slate-100"
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Yearly Price ($ USD) *</label>
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">Yearly Price ($ USD) *</label>
                 <input
                   type="number"
                   min={1}
                   required
                   value={planForm.yearlyPriceUsd}
                   onChange={(e) => setPlanForm({ ...planForm, yearlyPriceUsd: e.target.value })}
-                  className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 font-mono text-slate-900"
+                  className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 font-mono text-slate-900 dark:text-slate-100"
                 />
               </div>
-              <label className="sm:col-span-2 flex items-center gap-2 text-xs font-medium text-emerald-800 bg-blue-50 border border-blue-200 rounded-lg px-3 py-2">
+              <label className="sm:col-span-2 flex items-center gap-2 text-xs font-medium text-emerald-800 dark:text-emerald-300 bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800/70 rounded-lg px-3 py-2">
                 <input
                   type="checkbox"
                   checked={planForm.allowCustomDomain}
@@ -1629,11 +1733,11 @@ export const SuperadminSaasPanel: React.FC<SuperadminSaasPanelProps> = ({
                 />
                 Allow White-Label Custom Domain Checkout on this plan
               </label>
-              <div className="sm:col-span-2 rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-2.5">
-                <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+              <div className="sm:col-span-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 p-3 space-y-2.5">
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                   Subscription Feature Entitlements
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs text-slate-700">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs text-slate-700 dark:text-slate-300">
                   <label className="flex items-center gap-2">
                     <input
                       type="checkbox"
@@ -1675,54 +1779,54 @@ export const SuperadminSaasPanel: React.FC<SuperadminSaasPanelProps> = ({
                     Workspace Analytics
                   </label>
                   <label className="flex items-center gap-2">
-                    <span className="text-slate-600">Max Products (-1 = unlimited)</span>
+                    <span className="text-slate-600 dark:text-slate-400">Max Products (-1 = unlimited)</span>
                     <input
                       type="number"
                       min={-1}
                       value={planForm.maxProducts}
                       onChange={(e) => setPlanForm({ ...planForm, maxProducts: e.target.value })}
-                      className="w-20 bg-white border border-slate-200 rounded px-2 py-1 font-mono text-slate-900"
+                      className="w-20 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded px-2 py-1 font-mono text-slate-900 dark:text-slate-100"
                     />
                   </label>
                 </div>
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Seat Limit</label>
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">Seat Limit</label>
                 <input
                   type="number"
                   min={1}
                   value={planForm.seatLimit}
                   onChange={(e) => setPlanForm({ ...planForm, seatLimit: e.target.value })}
-                  className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 font-mono text-slate-900"
+                  className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 font-mono text-slate-900 dark:text-slate-100"
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Usage Quota Label</label>
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">Usage Quota Label</label>
                 <input
                   value={planForm.usageQuotaLabel}
                   onChange={(e) => setPlanForm({ ...planForm, usageQuotaLabel: e.target.value })}
-                  className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-slate-900"
+                  className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-slate-900 dark:text-slate-100"
                 />
               </div>
               <div className="sm:col-span-2">
-                <label className="block text-xs font-medium text-slate-700 mb-1">Features (one per line)</label>
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">Features (one per line)</label>
                 <textarea
                   rows={3}
                   value={planForm.featuresText}
                   onChange={(e) => setPlanForm({ ...planForm, featuresText: e.target.value })}
-                  className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-xs text-slate-900"
+                  className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-900 dark:text-slate-100"
                 />
               </div>
               <div className="sm:col-span-2">
-                <label className="block text-xs font-medium text-slate-700 mb-1">Managed Services Included (one per line)</label>
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">Managed Services Included (one per line)</label>
                 <textarea
                   rows={2}
                   value={planForm.servicesText}
                   onChange={(e) => setPlanForm({ ...planForm, servicesText: e.target.value })}
-                  className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-xs text-slate-900"
+                  className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-900 dark:text-slate-100"
                 />
               </div>
-              <label className="flex items-center gap-2 text-xs text-slate-700">
+              <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300">
                 <input
                   type="checkbox"
                   checked={planForm.isFeatured}
@@ -1730,7 +1834,7 @@ export const SuperadminSaasPanel: React.FC<SuperadminSaasPanelProps> = ({
                 />
                 Highlight as Featured Plan
               </label>
-              <label className="flex items-center gap-2 text-xs text-slate-700">
+              <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300">
                 <input
                   type="checkbox"
                   checked={planForm.active}
@@ -1739,8 +1843,8 @@ export const SuperadminSaasPanel: React.FC<SuperadminSaasPanelProps> = ({
                 Published on public Pricing page
               </label>
             </div>
-            <div className="flex justify-end gap-2.5 pt-3 border-t border-slate-200">
-              <button type="button" onClick={() => setPlanModalOpen(false)} className="px-4 py-2 text-xs font-medium rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50">
+            <div className="flex justify-end gap-2.5 pt-3 border-t border-slate-200 dark:border-slate-700">
+              <button type="button" onClick={() => setPlanModalOpen(false)} className="px-4 py-2 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800">
                 Cancel
               </button>
               <button type="submit" disabled={busyId === 'save-plan'} className="px-4 py-2 text-xs font-semibold rounded-lg bg-blue-600 hover:bg-blue-700 text-white disabled:opacity-60">
@@ -1755,52 +1859,52 @@ export const SuperadminSaasPanel: React.FC<SuperadminSaasPanelProps> = ({
       {serviceModalOpen && (
         <div className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-sm flex items-center justify-center p-4">
           <form onSubmit={handleCreateService} className="surface-modal rounded-2xl max-w-lg w-full p-6 space-y-4">
-            <div className="flex items-center justify-between border-b border-slate-200 pb-3.5">
-              <h3 className="font-display text-lg font-semibold text-slate-900">Add Service Delivery</h3>
-              <button type="button" onClick={() => setServiceModalOpen(false)} className="p-1.5 text-slate-400 hover:text-slate-900">
+            <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-700 pb-3.5">
+              <h3 className="font-display text-lg font-semibold text-slate-900 dark:text-slate-100">Add Service Delivery</h3>
+              <button type="button" onClick={() => setServiceModalOpen(false)} className="p-1.5 text-slate-400 hover:text-slate-900 dark:hover:text-slate-100">
                 <X className="w-4 h-4" />
               </button>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 text-[13px]">
               <div className="sm:col-span-2">
-                <label className="block text-xs font-medium text-slate-700 mb-1">Service Name *</label>
-                <input required value={serviceForm.serviceName} onChange={(e) => setServiceForm({ ...serviceForm, serviceName: e.target.value })} className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-slate-900" />
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">Service Name *</label>
+                <input required value={serviceForm.serviceName} onChange={(e) => setServiceForm({ ...serviceForm, serviceName: e.target.value })} className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-slate-900 dark:text-slate-100" />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Customer Name</label>
-                <input value={serviceForm.customerName} onChange={(e) => setServiceForm({ ...serviceForm, customerName: e.target.value })} className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-slate-900" />
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">Customer Name</label>
+                <input value={serviceForm.customerName} onChange={(e) => setServiceForm({ ...serviceForm, customerName: e.target.value })} className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-slate-900 dark:text-slate-100" />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Customer Email *</label>
-                <input type="email" required value={serviceForm.customerEmail} onChange={(e) => setServiceForm({ ...serviceForm, customerEmail: e.target.value })} className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-slate-900" />
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">Customer Email *</label>
+                <input type="email" required value={serviceForm.customerEmail} onChange={(e) => setServiceForm({ ...serviceForm, customerEmail: e.target.value })} className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-slate-900 dark:text-slate-100" />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Category</label>
-                <select value={serviceForm.category} onChange={(e) => setServiceForm({ ...serviceForm, category: e.target.value })} className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-slate-900">
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">Category</label>
+                <select value={serviceForm.category} onChange={(e) => setServiceForm({ ...serviceForm, category: e.target.value })} className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-slate-900 dark:text-slate-100">
                   {SERVICE_CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
                 </select>
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">SLA Tier</label>
-                <input value={serviceForm.slaTier} onChange={(e) => setServiceForm({ ...serviceForm, slaTier: e.target.value })} className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-slate-900" />
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">SLA Tier</label>
+                <input value={serviceForm.slaTier} onChange={(e) => setServiceForm({ ...serviceForm, slaTier: e.target.value })} className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-slate-900 dark:text-slate-100" />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Assigned Owner</label>
-                <input value={serviceForm.assignedTo} onChange={(e) => setServiceForm({ ...serviceForm, assignedTo: e.target.value })} className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-slate-900" />
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">Assigned Owner</label>
+                <input value={serviceForm.assignedTo} onChange={(e) => setServiceForm({ ...serviceForm, assignedTo: e.target.value })} className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-slate-900 dark:text-slate-100" />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Initial Status</label>
-                <select value={serviceForm.status} onChange={(e) => setServiceForm({ ...serviceForm, status: e.target.value })} className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-slate-900">
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">Initial Status</label>
+                <select value={serviceForm.status} onChange={(e) => setServiceForm({ ...serviceForm, status: e.target.value })} className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-slate-900 dark:text-slate-100">
                   {SERVICE_STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
                 </select>
               </div>
               <div className="sm:col-span-2">
-                <label className="block text-xs font-medium text-slate-700 mb-1">Workspace / Access URL (optional)</label>
-                <input type="url" placeholder="https://..." value={serviceForm.accessEndpoint} onChange={(e) => setServiceForm({ ...serviceForm, accessEndpoint: e.target.value })} className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 font-mono text-xs text-slate-900" />
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">Workspace / Access URL (optional)</label>
+                <input type="url" placeholder="https://..." value={serviceForm.accessEndpoint} onChange={(e) => setServiceForm({ ...serviceForm, accessEndpoint: e.target.value })} className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 font-mono text-xs text-slate-900 dark:text-slate-100" />
               </div>
             </div>
-            <div className="flex justify-end gap-2.5 pt-3 border-t border-slate-200">
-              <button type="button" onClick={() => setServiceModalOpen(false)} className="px-4 py-2 text-xs font-medium rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50">Cancel</button>
+            <div className="flex justify-end gap-2.5 pt-3 border-t border-slate-200 dark:border-slate-700">
+              <button type="button" onClick={() => setServiceModalOpen(false)} className="px-4 py-2 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800">Cancel</button>
               <button type="submit" disabled={busyId === 'save-svc'} className="px-4 py-2 text-xs font-semibold rounded-lg bg-blue-600 hover:bg-blue-700 text-white disabled:opacity-60">
                 {busyId === 'save-svc' ? 'Adding...' : 'Add Service'}
               </button>
@@ -1813,39 +1917,97 @@ export const SuperadminSaasPanel: React.FC<SuperadminSaasPanelProps> = ({
       {userModalOpen && (
         <div className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-sm flex items-center justify-center p-4">
           <form onSubmit={handleCreateUser} className="surface-modal rounded-2xl max-w-md w-full p-6 space-y-4">
-            <div className="flex items-center justify-between border-b border-slate-200 pb-3.5">
-              <h3 className="font-display text-lg font-semibold text-slate-900">Add Platform User</h3>
-              <button type="button" onClick={() => setUserModalOpen(false)} className="p-1.5 text-slate-400 hover:text-slate-900">
+            <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-700 pb-3.5">
+              <h3 className="font-display text-lg font-semibold text-slate-900 dark:text-slate-100">Add Platform User</h3>
+              <button type="button" onClick={() => setUserModalOpen(false)} className="p-1.5 text-slate-400 hover:text-slate-900 dark:hover:text-slate-100">
                 <X className="w-4 h-4" />
               </button>
             </div>
             <div className="space-y-3.5 text-[13px]">
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Full Name *</label>
-                <input required value={userForm.name} onChange={(e) => setUserForm({ ...userForm, name: e.target.value })} className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-slate-900" />
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">Full Name *</label>
+                <input required value={userForm.name} onChange={(e) => setUserForm({ ...userForm, name: e.target.value })} className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-slate-900 dark:text-slate-100" />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Email Address *</label>
-                <input type="email" required value={userForm.email} onChange={(e) => setUserForm({ ...userForm, email: e.target.value })} className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-slate-900" />
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">Email Address *</label>
+                <input type="email" required value={userForm.email} onChange={(e) => setUserForm({ ...userForm, email: e.target.value })} className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-slate-900 dark:text-slate-100" />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Role</label>
-                <select value={userForm.role} onChange={(e) => setUserForm({ ...userForm, role: e.target.value })} className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-slate-900">
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">Role</label>
+                <select value={userForm.role} onChange={(e) => setUserForm({ ...userForm, role: e.target.value })} className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-slate-900 dark:text-slate-100">
                   {ROLES.map((r) => <option key={r} value={r}>{r}</option>)}
                 </select>
               </div>
-              <label className="flex items-center gap-2 text-xs text-slate-700">
+              <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300">
                 <input type="checkbox" checked={userForm.mfaEnabled} onChange={(e) => setUserForm({ ...userForm, mfaEnabled: e.target.checked })} />
                 Require MFA / OTP verification
               </label>
             </div>
-            <div className="flex justify-end gap-2.5 pt-3 border-t border-slate-200">
-              <button type="button" onClick={() => setUserModalOpen(false)} className="px-4 py-2 text-xs font-medium rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50">Cancel</button>
+            <div className="flex justify-end gap-2.5 pt-3 border-t border-slate-200 dark:border-slate-700">
+              <button type="button" onClick={() => setUserModalOpen(false)} className="px-4 py-2 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800">Cancel</button>
               <button type="submit" disabled={busyId === 'save-user'} className="px-4 py-2 text-xs font-semibold rounded-lg bg-blue-600 hover:bg-blue-700 text-white disabled:opacity-60">
                 {busyId === 'save-user' ? 'Adding...' : 'Create User'}
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {/* Suspend Merchant Workspace Confirmation Modal */}
+      {suspendTarget && (
+        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="surface-modal rounded-2xl max-w-md w-full p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
+              <div className="flex items-center gap-2 text-rose-600 dark:text-rose-400">
+                <Ban className="w-4 h-4" />
+                <h3 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">
+                  Suspend Merchant Workspace
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSuspendTarget(null)}
+                className="p-1.5 text-slate-400 hover:text-slate-900 dark:hover:text-slate-100"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+              Suspending <strong className="text-slate-900 dark:text-white">{suspendTarget.brandName || suspendTarget.businessName}</strong> ({suspendTarget.ownerEmail}) will immediately pause their public checkout pages, coupon validation, and paid workspace tools until reactivated.
+            </p>
+            <div>
+              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                Suspension Reason (optional, shown on audit log)
+              </label>
+              <textarea
+                rows={3}
+                maxLength={300}
+                value={suspendReason}
+                onChange={(e) => setSuspendReason(e.target.value)}
+                placeholder="e.g. Policy review, chargeback investigation, or billing hold"
+                className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-blue-600"
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
+              <button
+                type="button"
+                onClick={() => setSuspendTarget(null)}
+                className="px-4 py-2 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={busyId === `merchant-${suspendTarget.id}`}
+                onClick={() =>
+                  handleToggleMerchantSuspension(suspendTarget, true, suspendReason)
+                }
+                className="px-4 py-2 text-xs font-semibold rounded-lg bg-rose-600 hover:bg-rose-700 text-white disabled:opacity-60"
+              >
+                {busyId === `merchant-${suspendTarget.id}` ? 'Suspending...' : 'Confirm Suspend'}
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

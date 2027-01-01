@@ -86,6 +86,7 @@ import {
 import {
   hashPasswordScrypt,
   isUnclaimedLegacySeedCredential,
+  normalizeEnvValue,
   safeEqualStrings,
   verifyPasswordHash,
 } from './src/services/authPassword.service.ts';
@@ -107,24 +108,35 @@ import {
   sendTestMerchantWebhook,
   updateMerchantPaymentPage,
   updateMerchantTeamMember,
+  validateCouponForPublicPage,
 } from './src/services/merchantPages.service.ts';
 import {
   SubscriptionRequiredError,
   createCheckoutPageForProduct,
+  createMerchantCoupon,
   createMerchantProduct,
+  deleteMerchantCoupon,
   deleteMerchantProduct,
+  exportMerchantCustomersCsv,
+  exportMerchantOrdersCsv,
   getMerchantAnalytics,
   getMerchantOrderInvoice,
+  getPublicOrderInvoice,
   getPublicOrderTracking,
   getWorkspaceEntitlements,
+  listMerchantCoupons,
   listMerchantCustomers,
   listMerchantOrders,
   listMerchantProducts,
+  listMerchantRefundRequests,
   listMerchantTransactions,
   recordMerchantOrderFromCheckout,
   requireWorkspaceFeature,
+  submitPublicRefundRequest,
+  updateMerchantCoupon,
   updateMerchantOrder,
   updateMerchantProduct,
+  updateMerchantRefundRequest,
 } from './src/services/merchantSaas.service.ts';
 import {
   createEnterpriseQuoteRequest,
@@ -196,6 +208,7 @@ const orderTrackingOtpMap = new Map<
 >();
 
 const app = express();
+app.set('trust proxy', 1);
 const PORT = 3000;
 
 app.use(
@@ -262,10 +275,8 @@ function safeHashEqual(a: string, b: string): boolean {
 app.get('/api/v1/auth/admin-setup-status', async (_req, res) => {
   try {
     await ensureSeeded();
-    const envAdminUser = String(process.env.ADMIN_USER_ID || 'admin@allienticlab.in')
-      .trim()
-      .toLowerCase();
-    const hasEnvPassword = Boolean(process.env.ADMIN_PASSWORD && process.env.ADMIN_PASSWORD.trim());
+    const envAdminUser = normalizeEnvValue(process.env.ADMIN_USER_ID).toLowerCase() || 'admin@allienticlab.in';
+    const hasEnvPassword = Boolean(normalizeEnvValue(process.env.ADMIN_PASSWORD));
 
     let hasSavedCredential = false;
     let savedAdminUserId = envAdminUser;
@@ -303,7 +314,7 @@ app.get('/api/v1/auth/admin-setup-status', async (_req, res) => {
 app.post('/api/v1/auth/admin-setup', async (req, res) => {
   try {
     await ensureSeeded();
-    const hasEnvPassword = Boolean(process.env.ADMIN_PASSWORD && process.env.ADMIN_PASSWORD.trim());
+    const hasEnvPassword = Boolean(normalizeEnvValue(process.env.ADMIN_PASSWORD));
     if (hasEnvPassword) {
       return res.status(409).json({
         error: 'Super Admin password is already managed by server environment settings.',
@@ -421,8 +432,8 @@ app.post('/api/v1/auth/admin-login', async (req, res) => {
     const normalizedUser = String(userId).trim().toLowerCase();
     const rawPassword = String(password);
 
-    const envAdminUser = (process.env.ADMIN_USER_ID || 'admin@allienticlab.in').toLowerCase();
-    const envAdminPassword = process.env.ADMIN_PASSWORD ? String(process.env.ADMIN_PASSWORD) : '';
+    const envAdminUser = normalizeEnvValue(process.env.ADMIN_USER_ID).toLowerCase() || 'admin@allienticlab.in';
+    const envAdminPassword = normalizeEnvValue(process.env.ADMIN_PASSWORD);
 
     let storedUser = envAdminUser;
     let storedHash: string | null = null;
@@ -435,8 +446,8 @@ app.post('/api/v1/auth/admin-login', async (req, res) => {
     if (credRows[0]) {
       try {
         const parsed = JSON.parse(credRows[0].settingValueJson);
-        if (parsed.adminUserId) storedUser = String(parsed.adminUserId).toLowerCase();
-        if (parsed.alternateUserId) alternateUser = String(parsed.alternateUserId).toLowerCase();
+        if (parsed.adminUserId) storedUser = String(parsed.adminUserId).trim().toLowerCase();
+        if (parsed.alternateUserId) alternateUser = String(parsed.alternateUserId).trim().toLowerCase();
         if (!isUnclaimedLegacySeedCredential(parsed) && parsed.passwordHash) {
           storedHash = String(parsed.passwordHash);
         }
@@ -458,12 +469,20 @@ app.post('/api/v1/auth/admin-login', async (req, res) => {
       normalizedUser === alternateUser ||
       normalizedUser === 'admin';
 
-    // Configured process.env ADMIN_PASSWORD always takes precedence; otherwise verify scrypt / legacy SHA-256 hash
+    // Configured process.env ADMIN_PASSWORD takes precedence; otherwise verify scrypt / legacy SHA-256 hash
     const validPassword = envAdminPassword
       ? safeEqualStrings(rawPassword, envAdminPassword)
       : verifyPasswordHash(rawPassword, storedHash);
 
     if (!validUser || !validPassword) {
+      const failCode = !validUser
+        ? 'USER_MISMATCH'
+        : envAdminPassword
+          ? 'ENV_PASSWORD_MISMATCH'
+          : 'DB_HASH_MISMATCH';
+      console.warn(
+        `[admin-login] Failed attempt (${failCode}) for "${normalizedUser}" · envPasswordSet=${Boolean(envAdminPassword)} · dbHashSet=${Boolean(storedHash)} · envUser="${envAdminUser}" · storedUser="${storedUser}"`
+      );
       await db.insert(auditLogs).values({
         actorEmail: normalizedUser,
         actorRole: 'Unauthenticated',
@@ -472,7 +491,11 @@ app.post('/api/v1/auth/admin-login', async (req, res) => {
         resourceId: normalizedUser,
         ipAddress: req.ip || '127.0.0.1',
         severity: 'WARNING',
-        detailsJson: JSON.stringify({ reason: 'Invalid Admin User ID or Password' }),
+        detailsJson: JSON.stringify({
+          reason: 'Invalid Admin User ID or Password',
+          failCode,
+          authSource: envAdminPassword ? 'ENV' : 'DATABASE',
+        }),
       });
       return res.status(401).json({ error: 'Invalid Admin User ID or Password' });
     }
@@ -702,7 +725,7 @@ app.post('/api/v1/auth/admin-password', requireAdminAuth, async (req: AuthReques
       }
     }
 
-    const envAdminPassword = process.env.ADMIN_PASSWORD ? String(process.env.ADMIN_PASSWORD) : '';
+    const envAdminPassword = normalizeEnvValue(process.env.ADMIN_PASSWORD);
     if (envAdminPassword || existingHash) {
       if (!currentPassword) {
         return res.status(400).json({ error: 'Current password is required to update credentials.' });
@@ -760,7 +783,10 @@ app.post('/api/v1/auth/admin-password', requireAdminAuth, async (req: AuthReques
       updated: true,
       userId: cleanUserId,
       adminUserId: cleanUserId,
-      message: 'Admin credentials updated. All existing platform and server data remained untouched.',
+      envPasswordOverrides: Boolean(envAdminPassword),
+      message: envAdminPassword
+        ? 'Admin credentials saved in database. Note: ADMIN_PASSWORD is set in your server environment (Easypanel), so update or remove it there for the new password to take effect.'
+        : 'Admin credentials updated. All existing platform and server data remained untouched.',
     });
   } catch (error: any) {
     res.status(500).json({ error: error.message || 'Failed to update admin credentials' });
@@ -6290,6 +6316,15 @@ app.get('/api/v1/merchant-page/:slug', async (req, res) => {
   }
 });
 
+app.post('/api/v1/merchant-page/:slug/validate-coupon', async (req, res) => {
+  try {
+    const result = await validateCouponForPublicPage(String(req.params.slug), req.body || {});
+    res.json(result);
+  } catch (error: any) {
+    res.status(400).json({ valid: false, error: error.message || 'Could not validate coupon' });
+  }
+});
+
 app.post('/api/v1/merchant-page/:slug/pay', async (req, res) => {
   try {
     const result = await createCheckoutFromPublicPage(String(req.params.slug), req.body || {});
@@ -6508,6 +6543,128 @@ app.get('/api/v1/account/merchant/orders/:id/invoice', requireCustomerAuth, asyn
   }
 });
 
+app.get('/api/v1/account/merchant/coupons', requireCustomerAuth, async (req, res) => {
+  try {
+    const email = (req as any).customerEmail as string;
+    const data = await listMerchantCoupons(email);
+    res.json(data);
+  } catch (error: any) {
+    res.status(500).json({ error: error.message || 'Failed to load coupons' });
+  }
+});
+
+app.post('/api/v1/account/merchant/coupons', requireCustomerAuth, async (req, res) => {
+  try {
+    const email = (req as any).customerEmail as string;
+    const coupon = await createMerchantCoupon(email, req.body || {});
+    res.status(201).json({ coupon });
+  } catch (error: any) {
+    if (error instanceof SubscriptionRequiredError) {
+      return res.status(403).json({
+        error: error.message,
+        upgradeRequired: true,
+        featureKey: error.featureKey,
+        reason: error.reason,
+      });
+    }
+    res.status(400).json({ error: error.message || 'Failed to create coupon' });
+  }
+});
+
+app.patch('/api/v1/account/merchant/coupons/:id', requireCustomerAuth, async (req, res) => {
+  try {
+    const email = (req as any).customerEmail as string;
+    const coupon = await updateMerchantCoupon(email, Number(req.params.id), req.body || {});
+    res.json({ coupon });
+  } catch (error: any) {
+    if (error instanceof SubscriptionRequiredError) {
+      return res.status(403).json({
+        error: error.message,
+        upgradeRequired: true,
+        featureKey: error.featureKey,
+        reason: error.reason,
+      });
+    }
+    res.status(400).json({ error: error.message || 'Failed to update coupon' });
+  }
+});
+
+app.delete('/api/v1/account/merchant/coupons/:id', requireCustomerAuth, async (req, res) => {
+  try {
+    const email = (req as any).customerEmail as string;
+    const result = await deleteMerchantCoupon(email, Number(req.params.id));
+    res.json(result);
+  } catch (error: any) {
+    if (error instanceof SubscriptionRequiredError) {
+      return res.status(403).json({
+        error: error.message,
+        upgradeRequired: true,
+        featureKey: error.featureKey,
+        reason: error.reason,
+      });
+    }
+    res.status(400).json({ error: error.message || 'Failed to delete coupon' });
+  }
+});
+
+app.get('/api/v1/account/merchant/refund-requests', requireCustomerAuth, async (req, res) => {
+  try {
+    const email = (req as any).customerEmail as string;
+    const data = await listMerchantRefundRequests(email);
+    res.json(data);
+  } catch (error: any) {
+    res.status(500).json({ error: error.message || 'Failed to load refund requests' });
+  }
+});
+
+app.patch('/api/v1/account/merchant/refund-requests/:id', requireCustomerAuth, async (req, res) => {
+  try {
+    const email = (req as any).customerEmail as string;
+    const request = await updateMerchantRefundRequest(email, Number(req.params.id), req.body || {});
+    res.json({ request });
+  } catch (error: any) {
+    if (error instanceof SubscriptionRequiredError) {
+      return res.status(403).json({
+        error: error.message,
+        upgradeRequired: true,
+        featureKey: error.featureKey,
+        reason: error.reason,
+      });
+    }
+    res.status(400).json({ error: error.message || 'Failed to update refund request' });
+  }
+});
+
+app.get('/api/v1/account/merchant/export/orders.csv', requireCustomerAuth, async (req, res) => {
+  try {
+    const email = (req as any).customerEmail as string;
+    const csv = await exportMerchantOrdersCsv(email);
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="orders-${new Date().toISOString().slice(0, 10)}.csv"`);
+    res.send(csv);
+  } catch (error: any) {
+    if (error instanceof SubscriptionRequiredError) {
+      return res.status(403).json({ error: error.message, upgradeRequired: true, featureKey: error.featureKey });
+    }
+    res.status(500).json({ error: error.message || 'Failed to export orders CSV' });
+  }
+});
+
+app.get('/api/v1/account/merchant/export/customers.csv', requireCustomerAuth, async (req, res) => {
+  try {
+    const email = (req as any).customerEmail as string;
+    const csv = await exportMerchantCustomersCsv(email);
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="customers-${new Date().toISOString().slice(0, 10)}.csv"`);
+    res.send(csv);
+  } catch (error: any) {
+    if (error instanceof SubscriptionRequiredError) {
+      return res.status(403).json({ error: error.message, upgradeRequired: true, featureKey: error.featureKey });
+    }
+    res.status(500).json({ error: error.message || 'Failed to export customers CSV' });
+  }
+});
+
 app.get('/api/v1/account/merchant/customers', requireCustomerAuth, async (req, res) => {
   try {
     const email = (req as any).customerEmail as string;
@@ -6559,6 +6716,27 @@ app.get('/api/v1/track/:code', async (req, res) => {
     res.json({ tracking });
   } catch (error: any) {
     res.status(500).json({ error: error.message || 'Failed to look up order tracking' });
+  }
+});
+
+app.get('/api/v1/track/:code/invoice', async (req, res) => {
+  try {
+    const invoice = await getPublicOrderInvoice(String(req.params.code));
+    if (!invoice) {
+      return res.status(404).json({ error: 'Invoice not found for this tracking code.' });
+    }
+    res.json({ invoice });
+  } catch (error: any) {
+    res.status(500).json({ error: error.message || 'Failed to load invoice' });
+  }
+});
+
+app.post('/api/v1/track/:code/request-refund', async (req, res) => {
+  try {
+    const request = await submitPublicRefundRequest(String(req.params.code), req.body || {});
+    res.status(201).json({ request });
+  } catch (error: any) {
+    res.status(400).json({ error: error.message || 'Could not submit refund request' });
   }
 });
 

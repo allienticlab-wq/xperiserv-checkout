@@ -23,6 +23,22 @@ export function safeEqualStrings(a: string, b: string): boolean {
   return crypto.timingSafeEqual(bufA, bufB);
 }
 
+/**
+ * Normalizes environment values pasted into Easypanel / Docker UIs by trimming
+ * accidental surrounding whitespace and stripping a single pair of matching quotes.
+ */
+export function normalizeEnvValue(raw: string | undefined | null): string {
+  let value = String(raw ?? '').trim();
+  if (
+    value.length >= 2 &&
+    ((value.startsWith('"') && value.endsWith('"')) ||
+      (value.startsWith("'") && value.endsWith("'")))
+  ) {
+    value = value.slice(1, -1).trim();
+  }
+  return value;
+}
+
 export function isScryptHash(stored: string | null | undefined): boolean {
   return Boolean(stored && String(stored).startsWith('scrypt$'));
 }

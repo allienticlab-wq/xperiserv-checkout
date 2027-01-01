@@ -3,10 +3,12 @@ import { and, desc, eq, ilike, or, sql } from 'drizzle-orm';
 import { db } from '../db/index.ts';
 import {
   merchantCheckoutSessions,
+  merchantCoupons,
   merchantCustomers,
   merchantOrders,
   merchantPaymentPages,
   merchantProducts,
+  merchantRefundRequests,
   merchantWorkspaces,
   orders,
   saasPlans,
@@ -339,6 +341,13 @@ export async function requireWorkspaceFeature(
   featureKey: WorkspaceFeatureKey
 ): Promise<{ workspace: typeof merchantWorkspaces.$inferSelect; entitlements: WorkspaceEntitlements }> {
   const workspace = await getOrCreateMerchantWorkspace(ownerEmail);
+  if (workspace.isSuspended) {
+    throw new SubscriptionRequiredError(
+      workspace.suspendedReason || 'Your merchant workspace is temporarily suspended. Please contact support@allienticlab.in.',
+      featureKey,
+      'SUSPENDED'
+    );
+  }
   const entitlements = await getWorkspaceEntitlements(workspace);
 
   if (!entitlements.hasActiveSubscription) {
@@ -1237,6 +1246,19 @@ export async function getPublicOrderTracking(codeRaw: string) {
   if (match) {
     const { order } = match;
     const firstName = (order.customerName || 'Customer').split(/\s+/)[0];
+    const reqRows = await db
+      .select({
+        requestCode: merchantRefundRequests.requestCode,
+        requestType: merchantRefundRequests.requestType,
+        status: merchantRefundRequests.status,
+        reason: merchantRefundRequests.reason,
+        createdAt: merchantRefundRequests.createdAt,
+      })
+      .from(merchantRefundRequests)
+      .where(eq(merchantRefundRequests.orderId, order.id))
+      .orderBy(desc(merchantRefundRequests.createdAt))
+      .limit(1);
+    const latestRefund = reqRows[0] || null;
 
     // Return strictly safe public fulfillment fields (NO email, phone, full address, notes, workspaceId)
     return {
@@ -1263,8 +1285,17 @@ export async function getPublicOrderTracking(codeRaw: string) {
       totalMinor: order.totalMinor,
       currency: order.currency,
       invoiceNumber: null,
-      hasGstInvoice: false,
+      hasGstInvoice: order.paymentStatus === 'Paid',
       gstApplied: false,
+      refundRequest: latestRefund
+        ? {
+            requestCode: latestRefund.requestCode,
+            requestType: latestRefund.requestType,
+            status: latestRefund.status,
+            reason: latestRefund.reason,
+            createdAt: latestRefund.createdAt ? new Date(latestRefund.createdAt).toISOString() : null,
+          }
+        : null,
       timeline: parseJsonArray<{ status: string; message: string; timestamp: string }>(order.timelineJson),
       createdAt: order.createdAt ? new Date(order.createdAt).toISOString() : null,
       updatedAt: order.updatedAt ? new Date(order.updatedAt).toISOString() : null,
@@ -1385,3 +1416,695 @@ export async function getPublicOrderTracking(codeRaw: string) {
     updatedAt: updatedIso,
   };
 }
+
+// ============================
+// PUBLIC PRIVACY-SAFE INVOICE & REFUND REQUESTS
+// ============================
+
+export async function getPublicOrderInvoice(codeRaw: string) {
+  const code = String(codeRaw || '').trim().toUpperCase();
+  if (!code || code.length < 4 || code.length > 64 || !/^[A-Z0-9-]+$/.test(code)) {
+    return null;
+  }
+
+  const mRows = await db
+    .select({
+      order: merchantOrders,
+      ws: merchantWorkspaces,
+    })
+    .from(merchantOrders)
+    .leftJoin(merchantWorkspaces, eq(merchantOrders.workspaceId, merchantWorkspaces.id))
+    .where(or(eq(merchantOrders.trackingCode, code), eq(merchantOrders.orderNumber, code)))
+    .limit(1);
+
+  if (mRows[0]) {
+    const { order, ws } = mRows[0];
+    const items = parseJsonArray<{ name: string; quantity: number; unitPriceMinor: number }>(order.itemsJson);
+    const taxRatePercent = ws?.merchantGstin
+      ? Math.max(0, Math.min(28, Number(ws.defaultTaxRatePercent ?? 18)))
+      : 0;
+    const totalMinor = Number(order.totalMinor || 0);
+    const taxableMinor =
+      taxRatePercent > 0 ? Math.round(totalMinor / (1 + taxRatePercent / 100)) : totalMinor;
+    const taxTotalMinor = Math.max(0, totalMinor - taxableMinor);
+    const cgstMinor = Math.round(taxTotalMinor / 2);
+    const sgstMinor = taxTotalMinor - cgstMinor;
+    const prefix = String(ws?.invoicePrefix || 'INV')
+      .replace(/[^A-Z0-9-]/gi, '')
+      .toUpperCase()
+      .slice(0, 12) || 'INV';
+
+    return {
+      invoiceNumber: `${prefix}-${String(order.id).padStart(4, '0')}`,
+      issuedAt: order.createdAt ? new Date(order.createdAt).toISOString() : new Date().toISOString(),
+      isTaxInvoice: Boolean(ws?.merchantGstin && taxRatePercent > 0),
+      currency: order.currency || 'INR',
+      orderNumber: order.orderNumber,
+      trackingCode: order.trackingCode,
+      paymentStatus: order.paymentStatus,
+      orderStatus: order.orderStatus,
+      gatewayCode: order.gatewayCode,
+      seller: {
+        legalName: ws?.merchantLegalName || ws?.brandName || ws?.businessName || 'Merchant',
+        brandName: ws?.brandName || ws?.businessName || 'Merchant',
+        gstin: ws?.merchantGstin || null,
+        address: ws?.merchantBillingAddress || null,
+        email: ws?.ownerEmail || null,
+        logoUrl: ws?.brandLogoUrl || null,
+        accentColor: ws?.brandAccentColor || '#2563EB',
+      },
+      buyer: {
+        name: order.customerName || 'Customer',
+        email: null, // Privacy-safe: omit full email/phone on public tracking link
+        mobile: null,
+        address: null,
+        city: order.shippingCity || null,
+      },
+      items: items.map((it) => ({
+        name: it.name,
+        quantity: Math.max(1, Number(it.quantity || 1)),
+        unitPriceMinor: Number(it.unitPriceMinor || 0),
+        lineTotalMinor: Math.max(1, Number(it.quantity || 1)) * Number(it.unitPriceMinor || 0),
+      })),
+      summary: {
+        subtotalMinor: Number(order.subtotalMinor || totalMinor),
+        discountMinor: Number(order.discountMinor || 0),
+        taxRatePercent,
+        taxableMinor,
+        cgstMinor,
+        sgstMinor,
+        taxTotalMinor,
+        grandTotalMinor: totalMinor,
+      },
+    };
+  }
+
+  // Platform / SaaS subscription order invoice (privacy-safe)
+  let pRows = await db
+    .select()
+    .from(orders)
+    .where(
+      or(
+        sql`UPPER(${orders.orderNumber}) = ${code}`,
+        sql`UPPER(COALESCE(${orders.invoiceNumber}, '')) = ${code}`,
+        sql`UPPER(COALESCE(${orders.customReference}, '')) = ${code}`
+      )
+    )
+    .limit(1);
+  let matchedSub: typeof saasSubscriptions.$inferSelect | null = null;
+  if (!pRows[0]) {
+    const subRows = await db
+      .select()
+      .from(saasSubscriptions)
+      .where(sql`UPPER(${saasSubscriptions.subscriptionCode}) = ${code}`)
+      .limit(1);
+    if (subRows[0]?.orderId) {
+      matchedSub = subRows[0];
+      pRows = await db.select().from(orders).where(eq(orders.id, subRows[0].orderId)).limit(1);
+    }
+  } else {
+    const subRows = await db
+      .select()
+      .from(saasSubscriptions)
+      .where(eq(saasSubscriptions.orderId, pRows[0].id))
+      .limit(1);
+    matchedSub = subRows[0] || null;
+  }
+
+  const pOrder = pRows[0];
+  if (!pOrder) return null;
+
+  let billGstin: string | null = null;
+  let billCompany: string | null = null;
+  try {
+    const parsed = JSON.parse(pOrder.billingAddress || '{}');
+    billGstin = parsed?.gstin || matchedSub?.gstin || null;
+    billCompany = parsed?.companyName || matchedSub?.companyName || null;
+  } catch {
+    billGstin = matchedSub?.gstin || null;
+    billCompany = matchedSub?.companyName || null;
+  }
+
+  const taxTotalMinor = Number(pOrder.taxAmountPaise || 0);
+  const cgstMinor = Math.round(taxTotalMinor / 2);
+  const sgstMinor = taxTotalMinor - cgstMinor;
+  const subtotalMinor = Number(pOrder.subtotalPaise || 0);
+  const taxRatePercent = subtotalMinor > 0 && taxTotalMinor > 0 ? Math.round((taxTotalMinor / subtotalMinor) * 100) : 0;
+
+  return {
+    invoiceNumber: pOrder.invoiceNumber || `ALC-${pOrder.orderNumber}`,
+    issuedAt: pOrder.createdAt ? new Date(pOrder.createdAt).toISOString() : new Date().toISOString(),
+    isTaxInvoice: taxTotalMinor > 0,
+    currency: pOrder.currency || 'INR',
+    orderNumber: pOrder.orderNumber,
+    trackingCode: matchedSub?.subscriptionCode || pOrder.invoiceNumber || pOrder.orderNumber,
+    paymentStatus: ['Captured', 'Paid', 'PartiallyRefunded'].includes(pOrder.paymentStatus) ? 'Paid' : pOrder.paymentStatus,
+    orderStatus: matchedSub?.status === 'Active' ? 'Delivered' : pOrder.orderStatus,
+    gatewayCode: matchedSub?.paymentGateway || 'ALLIENTIC',
+    seller: {
+      legalName: 'Allientic Global Internet Services',
+      brandName: 'Allientic Checkout',
+      gstin: null,
+      address: 'https://checkout.allienticlab.in',
+      email: 'support@allienticlab.in',
+      logoUrl: null,
+      accentColor: '#2563EB',
+    },
+    buyer: {
+      name: billCompany || pOrder.customerName || 'Subscriber',
+      email: null,
+      mobile: null,
+      address: billGstin ? `Buyer GSTIN: ${billGstin}` : null,
+      city: null,
+    },
+    items: parseJsonArray<{ name: string; quantity: number; unitPricePaise?: number; unitPriceMinor?: number }>(pOrder.itemsJson).map((it) => {
+      const unit = Number(it.unitPricePaise ?? it.unitPriceMinor ?? 0);
+      const qty = Math.max(1, Number(it.quantity || 1));
+      return { name: it.name, quantity: qty, unitPriceMinor: unit, lineTotalMinor: qty * unit };
+    }),
+    summary: {
+      subtotalMinor,
+      discountMinor: 0,
+      taxRatePercent,
+      taxableMinor: subtotalMinor,
+      cgstMinor,
+      sgstMinor,
+      taxTotalMinor,
+      grandTotalMinor: Number(pOrder.totalAmountPaise || subtotalMinor + taxTotalMinor),
+    },
+  };
+}
+
+export async function submitPublicRefundRequest(codeRaw: string, body: any) {
+  const code = String(codeRaw || '').trim().toUpperCase();
+  if (!code || code.length < 4 || code.length > 64) {
+    throw new Error('Invalid order tracking code.');
+  }
+
+  const email = String(body.buyerEmail || '').trim().toLowerCase();
+  const reason = String(body.reason || '').trim().slice(0, 300);
+  const buyerNote = String(body.buyerNote || '').trim().slice(0, 800) || null;
+  const requestType = body.requestType === 'RETURN' ? 'RETURN' : 'REFUND';
+
+  if (!email || !email.includes('@')) {
+    throw new Error('Please enter the email address used during checkout.');
+  }
+  if (!reason) {
+    throw new Error('Please select or describe a reason for your request.');
+  }
+
+  const rows = await db
+    .select()
+    .from(merchantOrders)
+    .where(or(eq(merchantOrders.trackingCode, code), eq(merchantOrders.orderNumber, code)))
+    .limit(1);
+  const order = rows[0];
+  if (!order) {
+    throw new Error('Refund/return requests are available only for merchant store orders.');
+  }
+  if (order.customerEmail.toLowerCase().trim() !== email) {
+    throw new Error('Email does not match the buyer email on this order.');
+  }
+  if (order.paymentStatus === 'Refunded') {
+    throw new Error('This order has already been refunded.');
+  }
+
+  const existingOpen = await db
+    .select()
+    .from(merchantRefundRequests)
+    .where(
+      and(
+        eq(merchantRefundRequests.orderId, order.id),
+        eq(merchantRefundRequests.status, 'Pending')
+      )
+    )
+    .limit(1);
+  if (existingOpen[0]) {
+    throw new Error(`A pending request (${existingOpen[0].requestCode}) already exists for this order.`);
+  }
+
+  const requestCode = `RF-${Date.now().toString(36).toUpperCase()}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
+  const [created] = await db
+    .insert(merchantRefundRequests)
+    .values({
+      workspaceId: order.workspaceId,
+      orderId: order.id,
+      requestCode,
+      requestType,
+      reason,
+      buyerEmail: email,
+      buyerNote,
+      requestedAmountMinor: order.totalMinor,
+      status: 'Pending',
+    })
+    .returning();
+
+  const timeline = parseJsonArray<{ status: string; message: string; timestamp: string }>(order.timelineJson);
+  timeline.push({
+    status: order.orderStatus,
+    message: `${requestType === 'RETURN' ? 'Return' : 'Refund'} request ${requestCode} submitted by buyer.`,
+    timestamp: new Date().toISOString(),
+  });
+  await db
+    .update(merchantOrders)
+    .set({ timelineJson: JSON.stringify(timeline), updatedAt: new Date() })
+    .where(eq(merchantOrders.id, order.id));
+
+  return {
+    requestCode: created.requestCode,
+    requestType: created.requestType,
+    status: created.status,
+    reason: created.reason,
+    createdAt: created.createdAt,
+  };
+}
+
+export async function listMerchantRefundRequests(ownerEmail: string) {
+  const ws = await getOrCreateMerchantWorkspace(ownerEmail);
+  const entitlements = await getWorkspaceEntitlements(ws);
+  if (!entitlements.features.orders) {
+    return { requests: [], entitlements };
+  }
+
+  const rows = await db
+    .select({
+      request: merchantRefundRequests,
+      orderNumber: merchantOrders.orderNumber,
+      trackingCode: merchantOrders.trackingCode,
+      customerName: merchantOrders.customerName,
+      totalMinor: merchantOrders.totalMinor,
+      currency: merchantOrders.currency,
+      paymentStatus: merchantOrders.paymentStatus,
+    })
+    .from(merchantRefundRequests)
+    .innerJoin(merchantOrders, eq(merchantRefundRequests.orderId, merchantOrders.id))
+    .where(eq(merchantRefundRequests.workspaceId, ws.id))
+    .orderBy(desc(merchantRefundRequests.createdAt), desc(merchantRefundRequests.id))
+    .limit(200);
+
+  return {
+    requests: rows.map((r) => ({
+      ...r.request,
+      orderNumber: r.orderNumber,
+      trackingCode: r.trackingCode,
+      customerName: r.customerName,
+      totalMinor: r.totalMinor,
+      currency: r.currency,
+      paymentStatus: r.paymentStatus,
+    })),
+    entitlements,
+  };
+}
+
+export async function updateMerchantRefundRequest(ownerEmail: string, id: number, body: any) {
+  const { workspace } = await requireWorkspaceFeature(ownerEmail, 'orders');
+  if (!Number.isInteger(id) || id <= 0) throw new Error('Invalid request ID.');
+
+  const status = String(body.status || '');
+  if (!['Pending', 'Approved', 'Rejected', 'Refunded'].includes(status)) {
+    throw new Error('Invalid refund request status.');
+  }
+
+  const existingRows = await db
+    .select()
+    .from(merchantRefundRequests)
+    .where(and(eq(merchantRefundRequests.id, id), eq(merchantRefundRequests.workspaceId, workspace.id)))
+    .limit(1);
+  const existing = existingRows[0];
+  if (!existing) throw new Error('Refund request not found in your workspace.');
+
+  const merchantNote =
+    body.merchantNote !== undefined ? String(body.merchantNote || '').trim().slice(0, 600) || null : existing.merchantNote;
+
+  const [updated] = await db
+    .update(merchantRefundRequests)
+    .set({
+      status,
+      merchantNote,
+      resolvedAt: ['Approved', 'Rejected', 'Refunded'].includes(status) ? new Date() : null,
+      updatedAt: new Date(),
+    })
+    .where(and(eq(merchantRefundRequests.id, id), eq(merchantRefundRequests.workspaceId, workspace.id)))
+    .returning();
+
+  const orderRows = await db
+    .select()
+    .from(merchantOrders)
+    .where(and(eq(merchantOrders.id, existing.orderId), eq(merchantOrders.workspaceId, workspace.id)))
+    .limit(1);
+  const order = orderRows[0];
+  if (order) {
+    const timeline = parseJsonArray<{ status: string; message: string; timestamp: string }>(order.timelineJson);
+    timeline.push({
+      status: status === 'Refunded' ? 'Cancelled' : order.orderStatus,
+      message: `${existing.requestType === 'RETURN' ? 'Return' : 'Refund'} request ${existing.requestCode} marked ${status}${merchantNote ? `: ${merchantNote}` : '.'}`,
+      timestamp: new Date().toISOString(),
+    });
+    const orderUpdates: Record<string, any> = {
+      timelineJson: JSON.stringify(timeline),
+      updatedAt: new Date(),
+    };
+    if (status === 'Refunded') {
+      orderUpdates.paymentStatus = 'Refunded';
+    }
+    await db
+      .update(merchantOrders)
+      .set(orderUpdates)
+      .where(and(eq(merchantOrders.id, order.id), eq(merchantOrders.workspaceId, workspace.id)));
+
+    if (order.customerEmail && order.customerEmail.includes('@')) {
+      const host =
+        workspace.customDomain && workspace.domainStatus === 'Verified'
+          ? workspace.customDomain
+          : workspace.checkoutSubdomain
+            ? `${workspace.checkoutSubdomain}.checkout.allienticlab.in`
+            : 'checkout.allienticlab.in';
+      NotificationService.sendMerchantOrderStatusEmail({
+        toEmail: order.customerEmail,
+        customerName: order.customerName,
+        businessName: workspace.brandName || workspace.businessName || 'Merchant Store',
+        orderNumber: order.orderNumber,
+        trackingCode: order.trackingCode,
+        trackingUrl: `https://${host}/track/${encodeURIComponent(order.trackingCode)}`,
+        orderStatus: `${existing.requestType === 'RETURN' ? 'Return' : 'Refund'} ${status}`,
+        message: merchantNote || `Your request ${existing.requestCode} has been updated to ${status}.`,
+      }).catch(() => {});
+    }
+  }
+
+  return updated;
+}
+
+// ============================
+// MERCHANT DISCOUNT COUPONS CRUD
+// ============================
+
+function normalizeCouponCode(raw: string): string {
+  return String(raw || '')
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9_-]/g, '')
+    .slice(0, 32);
+}
+
+export async function listMerchantCoupons(ownerEmail: string) {
+  const ws = await getOrCreateMerchantWorkspace(ownerEmail);
+  const entitlements = await getWorkspaceEntitlements(ws);
+  if (!entitlements.features.custom_checkout) {
+    return { coupons: [], entitlements };
+  }
+  const rows = await db
+    .select()
+    .from(merchantCoupons)
+    .where(eq(merchantCoupons.workspaceId, ws.id))
+    .orderBy(desc(merchantCoupons.createdAt), desc(merchantCoupons.id))
+    .limit(200);
+  return { coupons: rows, entitlements };
+}
+
+export async function createMerchantCoupon(ownerEmail: string, body: any) {
+  const { workspace } = await requireWorkspaceFeature(ownerEmail, 'custom_checkout');
+  const code = normalizeCouponCode(body.code);
+  if (!code || code.length < 3) {
+    throw new Error('Coupon code must be at least 3 letters/numbers.');
+  }
+
+  const dup = await db
+    .select({ id: merchantCoupons.id })
+    .from(merchantCoupons)
+    .where(and(eq(merchantCoupons.workspaceId, workspace.id), eq(merchantCoupons.code, code)))
+    .limit(1);
+  if (dup[0]) {
+    throw new Error(`Coupon code "${code}" already exists in your workspace.`);
+  }
+
+  const discountType = body.discountType === 'FIXED' ? 'FIXED' : 'PERCENT';
+  const rawVal = Number(body.discountValue || 0);
+  const discountValue =
+    discountType === 'PERCENT'
+      ? Math.min(90, Math.max(1, Math.round(rawVal || 10)))
+      : Math.max(100, Math.round(rawVal * 100)); // input in major units (INR/USD), stored in minor units
+
+  const minOrderMinor = Math.max(0, Math.round(Number(body.minOrderAmount || 0) * 100));
+  const maxDiscountMinor =
+    body.maxDiscountAmount !== undefined && body.maxDiscountAmount !== '' && Number(body.maxDiscountAmount) > 0
+      ? Math.round(Number(body.maxDiscountAmount) * 100)
+      : null;
+  const usageLimit =
+    body.usageLimit !== undefined && body.usageLimit !== '' && Number(body.usageLimit) > 0
+      ? Math.floor(Number(body.usageLimit))
+      : null;
+  const expiresAt = body.expiresAt ? new Date(String(body.expiresAt)) : null;
+
+  const [created] = await db
+    .insert(merchantCoupons)
+    .values({
+      workspaceId: workspace.id,
+      code,
+      description: String(body.description || '').trim().slice(0, 180) || null,
+      discountType,
+      discountValue,
+      minOrderMinor,
+      maxDiscountMinor,
+      usageLimit,
+      expiresAt: expiresAt && !Number.isNaN(expiresAt.getTime()) ? expiresAt : null,
+      active: body.active !== undefined ? Boolean(body.active) : true,
+    })
+    .returning();
+
+  return created;
+}
+
+export async function updateMerchantCoupon(ownerEmail: string, id: number, body: any) {
+  const { workspace } = await requireWorkspaceFeature(ownerEmail, 'custom_checkout');
+  if (!Number.isInteger(id) || id <= 0) throw new Error('Invalid coupon ID.');
+
+  const existing = await db
+    .select()
+    .from(merchantCoupons)
+    .where(and(eq(merchantCoupons.id, id), eq(merchantCoupons.workspaceId, workspace.id)))
+    .limit(1);
+  if (!existing[0]) throw new Error('Coupon not found in your workspace.');
+
+  const updates: Record<string, any> = { updatedAt: new Date() };
+  if (body.active !== undefined) updates.active = Boolean(body.active);
+  if (body.description !== undefined) {
+    updates.description = String(body.description || '').trim().slice(0, 180) || null;
+  }
+  if (body.usageLimit !== undefined) {
+    updates.usageLimit =
+      body.usageLimit === '' || body.usageLimit === null ? null : Math.max(1, Math.floor(Number(body.usageLimit)));
+  }
+  if (body.expiresAt !== undefined) {
+    if (!body.expiresAt) updates.expiresAt = null;
+    else {
+      const dt = new Date(String(body.expiresAt));
+      updates.expiresAt = Number.isNaN(dt.getTime()) ? null : dt;
+    }
+  }
+
+  const [updated] = await db
+    .update(merchantCoupons)
+    .set(updates)
+    .where(and(eq(merchantCoupons.id, id), eq(merchantCoupons.workspaceId, workspace.id)))
+    .returning();
+  return updated;
+}
+
+export async function deleteMerchantCoupon(ownerEmail: string, id: number) {
+  const { workspace } = await requireWorkspaceFeature(ownerEmail, 'custom_checkout');
+  if (!Number.isInteger(id) || id <= 0) throw new Error('Invalid coupon ID.');
+
+  const [deleted] = await db
+    .delete(merchantCoupons)
+    .where(and(eq(merchantCoupons.id, id), eq(merchantCoupons.workspaceId, workspace.id)))
+    .returning();
+  if (!deleted) throw new Error('Coupon not found in your workspace.');
+  return { deleted: true, id: deleted.id };
+}
+
+export async function evaluateWorkspaceCoupon(
+  workspaceId: number,
+  rawCode: string,
+  subtotalMinor: number
+): Promise<{
+  valid: boolean;
+  couponId: number | null;
+  code: string;
+  discountMinor: number;
+  label: string;
+  error?: string;
+}> {
+  const code = normalizeCouponCode(rawCode);
+  if (!code) return { valid: false, couponId: null, code: '', discountMinor: 0, label: '' };
+
+  const rows = await db
+    .select()
+    .from(merchantCoupons)
+    .where(and(eq(merchantCoupons.workspaceId, workspaceId), eq(merchantCoupons.code, code)))
+    .limit(1);
+  const coupon = rows[0];
+  if (!coupon || !coupon.active) {
+    return { valid: false, couponId: null, code, discountMinor: 0, label: '', error: 'Coupon code is invalid or inactive.' };
+  }
+  if (coupon.expiresAt && new Date(coupon.expiresAt).getTime() < Date.now()) {
+    return { valid: false, couponId: null, code, discountMinor: 0, label: '', error: 'This coupon has expired.' };
+  }
+  if (coupon.usageLimit !== null && coupon.usedCount >= coupon.usageLimit) {
+    return { valid: false, couponId: null, code, discountMinor: 0, label: '', error: 'This coupon has reached its usage limit.' };
+  }
+  if (subtotalMinor < (coupon.minOrderMinor || 0)) {
+    return {
+      valid: false,
+      couponId: null,
+      code,
+      discountMinor: 0,
+      label: '',
+      error: `Minimum order value for ${code} is ${(coupon.minOrderMinor / 100).toFixed(2)}.`,
+    };
+  }
+
+  let discountMinor =
+    coupon.discountType === 'FIXED'
+      ? Number(coupon.discountValue || 0)
+      : Math.round((subtotalMinor * Number(coupon.discountValue || 0)) / 100);
+
+  if (coupon.maxDiscountMinor && discountMinor > coupon.maxDiscountMinor) {
+    discountMinor = coupon.maxDiscountMinor;
+  }
+  discountMinor = Math.max(0, Math.min(subtotalMinor - 100, discountMinor));
+
+  const label =
+    coupon.discountType === 'FIXED'
+      ? `${code} applied`
+      : `${code} (${coupon.discountValue}% off)`;
+
+  return {
+    valid: discountMinor > 0,
+    couponId: coupon.id,
+    code,
+    discountMinor,
+    label,
+  };
+}
+
+// ============================
+// WORKSPACE-SCOPED CSV EXPORTS
+// ============================
+
+function csvEscapeCell(val: unknown): string {
+  let str = val === null || val === undefined ? '' : String(val);
+  // Prevent CSV formula injection in Excel / Google Sheets
+  if (/^[=+\-@\t\r]/.test(str)) {
+    str = `'${str}`;
+  }
+  if (/[",\r\n]/.test(str)) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
+}
+
+export async function exportMerchantOrdersCsv(ownerEmail: string): Promise<string> {
+  const { workspace } = await requireWorkspaceFeature(ownerEmail, 'orders');
+  const rows = await db
+    .select()
+    .from(merchantOrders)
+    .where(eq(merchantOrders.workspaceId, workspace.id))
+    .orderBy(desc(merchantOrders.createdAt))
+    .limit(2000);
+
+  const header = [
+    'Order Number',
+    'Tracking Code',
+    'Customer Name',
+    'Customer Email',
+    'Mobile',
+    'City',
+    'Subtotal',
+    'Discount',
+    'Total',
+    'Currency',
+    'Gateway',
+    'Payment Status',
+    'Order Status',
+    'Courier',
+    'AWB / Tracking No',
+    'Created At',
+  ];
+
+  const lines = [header.map(csvEscapeCell).join(',')];
+  for (const r of rows) {
+    lines.push(
+      [
+        r.orderNumber,
+        r.trackingCode,
+        r.customerName,
+        r.customerEmail,
+        r.customerMobile || '',
+        r.shippingCity || '',
+        ((r.subtotalMinor || 0) / 100).toFixed(2),
+        ((r.discountMinor || 0) / 100).toFixed(2),
+        ((r.totalMinor || 0) / 100).toFixed(2),
+        r.currency,
+        r.gatewayCode,
+        r.paymentStatus,
+        r.orderStatus,
+        r.courierName || '',
+        r.trackingNumber || '',
+        r.createdAt ? new Date(r.createdAt).toISOString() : '',
+      ]
+        .map(csvEscapeCell)
+        .join(',')
+    );
+  }
+  return lines.join('\r\n');
+}
+
+export async function exportMerchantCustomersCsv(ownerEmail: string): Promise<string> {
+  const ws = await getOrCreateMerchantWorkspace(ownerEmail);
+  const entitlements = await getWorkspaceEntitlements(ws);
+  if (!entitlements.hasActiveSubscription) {
+    throw new SubscriptionRequiredError(
+      'An active subscription is required to export customers.',
+      'orders',
+      entitlements.reason
+    );
+  }
+  const rows = await db
+    .select()
+    .from(merchantCustomers)
+    .where(eq(merchantCustomers.workspaceId, ws.id))
+    .orderBy(desc(merchantCustomers.lastOrderAt))
+    .limit(2000);
+
+  const header = [
+    'Customer Name',
+    'Email',
+    'Mobile',
+    'City',
+    'Orders Count',
+    'Total Spent',
+    'Currency',
+    'Last Order At',
+  ];
+
+  const lines = [header.map(csvEscapeCell).join(',')];
+  for (const c of rows) {
+    lines.push(
+      [
+        c.name,
+        c.email,
+        c.mobile || '',
+        c.city || '',
+        c.ordersCount,
+        ((c.totalSpentMinor || 0) / 100).toFixed(2),
+        c.currency,
+        c.lastOrderAt ? new Date(c.lastOrderAt).toISOString() : '',
+      ]
+        .map(csvEscapeCell)
+        .join(',')
+    );
+  }
+  return lines.join('\r\n');
+}
+

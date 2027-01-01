@@ -3,6 +3,7 @@ import { and, desc, eq, sql } from 'drizzle-orm';
 import { db } from '../db/index.ts';
 import {
   merchantCheckoutSessions,
+  merchantCoupons,
   merchantPaymentPages,
   merchantTeamMembers,
   merchantWebhookLogs,
@@ -16,7 +17,7 @@ import {
   sanitizeExternalHttpUrl,
   sanitizeHexColor,
 } from './merchantVault.service.ts';
-import { recordMerchantOrderFromCheckout } from './merchantSaas.service.ts';
+import { evaluateWorkspaceCoupon, recordMerchantOrderFromCheckout } from './merchantSaas.service.ts';
 
 export interface CustomCheckoutField {
   id: string;
@@ -274,7 +275,7 @@ export async function getPublicMerchantPage(slugRaw: string) {
     .from(merchantWorkspaces)
     .where(eq(merchantWorkspaces.id, page.workspaceId));
   const ws = wsRows[0];
-  if (!ws) return null;
+  if (!ws || ws.isSuspended) return null;
 
   // Increment view count (fire-and-forget safe update)
   await db
@@ -282,6 +283,12 @@ export async function getPublicMerchantPage(slugRaw: string) {
     .set({ viewsCount: sql`${merchantPaymentPages.viewsCount} + 1` })
     .where(eq(merchantPaymentPages.id, page.id))
     .catch(() => {});
+
+  const wsCoupons = await db
+    .select({ id: merchantCoupons.id })
+    .from(merchantCoupons)
+    .where(and(eq(merchantCoupons.workspaceId, ws.id), eq(merchantCoupons.active, true)))
+    .limit(1);
 
   const whiteLabelActive = Boolean(ws.whiteLabelOverride || ws.domainStatus === 'Verified');
 
@@ -298,7 +305,7 @@ export async function getPublicMerchantPage(slugRaw: string) {
       maxAmountMinor: page.maxAmountMinor,
       allowQuantity: Boolean(page.allowQuantity),
       gatewayCode: page.gatewayCode,
-      hasCoupon: Boolean(page.couponCode),
+      hasCoupon: Boolean(page.couponCode || wsCoupons.length > 0),
       customFields: parseCustomFields(page.customFieldsJson),
       redirectUrl: page.redirectUrl,
       thankYouMessage: page.thankYouMessage,
@@ -313,6 +320,56 @@ export async function getPublicMerchantPage(slugRaw: string) {
   };
 }
 
+export async function validateCouponForPublicPage(slugRaw: string, body: any) {
+  const slug = String(slugRaw || '').trim().toLowerCase();
+  const rows = await db
+    .select()
+    .from(merchantPaymentPages)
+    .where(eq(merchantPaymentPages.slug, slug));
+  const page = rows[0];
+  if (!page || !page.active) throw new Error('Payment page is unavailable.');
+
+  const wsRows = await db
+    .select({ isSuspended: merchantWorkspaces.isSuspended })
+    .from(merchantWorkspaces)
+    .where(eq(merchantWorkspaces.id, page.workspaceId))
+    .limit(1);
+  if (wsRows[0]?.isSuspended) throw new Error('This merchant checkout is temporarily suspended.');
+
+  let subtotalMinor = page.amountMinor;
+  if (page.pricingMode === 'CUSTOMER_AMOUNT') {
+    const major = Number(body.customAmount || 0);
+    subtotalMinor = Math.max(0, Math.round(major * 100));
+  } else if (page.allowQuantity && page.pricingMode === 'ONE_TIME') {
+    const qty = Math.min(50, Math.max(1, Math.round(Number(body.quantity || 1))));
+    subtotalMinor = page.amountMinor * qty;
+  }
+
+  const submitted = String(body.couponCode || '').trim().toUpperCase();
+  if (!submitted) return { valid: false, discountMinor: 0, finalAmountMinor: subtotalMinor, error: 'Enter a coupon code.' };
+
+  if (page.couponCode && submitted === page.couponCode.toUpperCase()) {
+    const discountMinor = Math.round((subtotalMinor * Number(page.couponDiscountPercent || 0)) / 100);
+    return {
+      valid: discountMinor > 0,
+      code: submitted,
+      discountMinor,
+      finalAmountMinor: Math.max(100, subtotalMinor - discountMinor),
+      label: `${submitted} (${page.couponDiscountPercent}% off)`,
+    };
+  }
+
+  const evalRes = await evaluateWorkspaceCoupon(page.workspaceId, submitted, subtotalMinor);
+  return {
+    valid: evalRes.valid,
+    code: evalRes.code,
+    discountMinor: evalRes.discountMinor,
+    finalAmountMinor: Math.max(100, subtotalMinor - evalRes.discountMinor),
+    label: evalRes.label,
+    error: evalRes.error,
+  };
+}
+
 export async function createCheckoutFromPublicPage(slugRaw: string, body: any) {
   const slug = String(slugRaw || '').trim().toLowerCase();
   const rows = await db
@@ -321,6 +378,15 @@ export async function createCheckoutFromPublicPage(slugRaw: string, body: any) {
     .where(eq(merchantPaymentPages.slug, slug));
   const page = rows[0];
   if (!page || !page.active) throw new Error('Payment page is unavailable or inactive.');
+
+  const wsRows = await db
+    .select({ isSuspended: merchantWorkspaces.isSuspended, suspendedReason: merchantWorkspaces.suspendedReason })
+    .from(merchantWorkspaces)
+    .where(eq(merchantWorkspaces.id, page.workspaceId))
+    .limit(1);
+  if (wsRows[0]?.isSuspended) {
+    throw new Error('This merchant checkout is temporarily suspended.');
+  }
 
   const customerName = String(body.customerName || '').trim().slice(0, 120);
   const customerEmail = normalizeEmail(body.customerEmail || '');
@@ -351,9 +417,18 @@ export async function createCheckoutFromPublicPage(slugRaw: string, body: any) {
   }
 
   let discountMinor = 0;
+  let appliedWorkspaceCouponId: number | null = null;
   const submittedCoupon = String(body.couponCode || '').trim().toUpperCase();
-  if (submittedCoupon && page.couponCode && submittedCoupon === page.couponCode.toUpperCase()) {
-    discountMinor = Math.round((subtotalMinor * Number(page.couponDiscountPercent || 0)) / 100);
+  if (submittedCoupon) {
+    if (page.couponCode && submittedCoupon === page.couponCode.toUpperCase()) {
+      discountMinor = Math.round((subtotalMinor * Number(page.couponDiscountPercent || 0)) / 100);
+    } else {
+      const evaluated = await evaluateWorkspaceCoupon(page.workspaceId, submittedCoupon, subtotalMinor);
+      if (evaluated.valid) {
+        discountMinor = evaluated.discountMinor;
+        appliedWorkspaceCouponId = evaluated.couponId;
+      }
+    }
   }
   const finalMinor = Math.max(100, subtotalMinor - discountMinor);
 
@@ -422,6 +497,14 @@ export async function createCheckoutFromPublicPage(slugRaw: string, body: any) {
       updatedAt: new Date(),
     })
     .where(eq(merchantPaymentPages.id, page.id));
+
+  if (appliedWorkspaceCouponId) {
+    await db
+      .update(merchantCoupons)
+      .set({ usedCount: sql`${merchantCoupons.usedCount} + 1`, updatedAt: new Date() })
+      .where(eq(merchantCoupons.id, appliedWorkspaceCouponId))
+      .catch(() => {});
+  }
 
   // Fire real signed HMAC-SHA256 outbound webhook
   await dispatchSignedMerchantWebhook(page.workspaceId, 'payment.succeeded', {

@@ -284,17 +284,17 @@ export const PayPalEasySetupCard: React.FC<PayPalEasySetupCardProps> = ({
   };
 
   return (
-    <div className="bg-white border border-blue-500/35 rounded-xl p-6 space-y-5 flex flex-col justify-between">
+    <div className="bg-white dark:bg-slate-900 border border-blue-500/35 rounded-xl p-6 space-y-5 flex flex-col justify-between">
       <div className="space-y-4">
         {/* Card Header */}
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 text-sm font-bold text-slate-900">
+              <span className="inline-flex items-center gap-1.5 text-sm font-bold text-slate-900 dark:text-slate-100">
                 <Globe className="w-4 h-4 text-blue-600" />
                 PayPal Checkout (Global &amp; Cards)
               </span>
-              <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-blue-100/80 text-blue-700 border border-blue-200">
+              <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-blue-100/80 text-blue-700 dark:text-blue-400 border border-blue-200 dark:border-blue-800/70">
                 ORDERS V2 LIVE
               </span>
               <span
@@ -307,12 +307,12 @@ export const PayPalEasySetupCard: React.FC<PayPalEasySetupCardProps> = ({
                 {isLive ? 'LIVE' : 'SANDBOX'}
               </span>
               {gw.isDefault && (
-                <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-100/80 text-emerald-700">
+                <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-100/80 text-emerald-700 dark:text-emerald-400">
                   DEFAULT
                 </span>
               )}
             </div>
-            <p className="text-[11px] text-slate-500 mt-1">
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
               2-field setup · Supports PayPal Wallet, Global Debit/Credit Cards &amp; automatic INR → USD billing conversion
             </p>
           </div>
@@ -322,7 +322,7 @@ export const PayPalEasySetupCard: React.FC<PayPalEasySetupCardProps> = ({
               <button
                 type="button"
                 onClick={onSetDefault}
-                className="text-[11px] px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300"
+                className="text-[11px] px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 border border-slate-300 dark:border-slate-600"
               >
                 Set Default
               </button>
@@ -338,7 +338,7 @@ export const PayPalEasySetupCard: React.FC<PayPalEasySetupCardProps> = ({
               title={gw.enabled ? 'Disable PayPal' : 'Enable PayPal'}
             >
               <span
-                className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow transition ${
+                className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white dark:bg-slate-900 shadow transition ${
                   gw.enabled ? 'translate-x-5' : 'translate-x-0'
                 }`}
               />
@@ -389,7 +389,7 @@ export const PayPalEasySetupCard: React.FC<PayPalEasySetupCardProps> = ({
 
         {/* Mode Toggle + Smart Paste Trigger + Guide Trigger */}
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="inline-flex rounded-lg bg-slate-50 border border-slate-200 p-0.5">
+          <div className="inline-flex rounded-lg bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 p-0.5">
             <button
               type="button"
               onClick={() => onChangeDraft({ environment: 'PRODUCTION' })}
@@ -418,7 +418,7 @@ export const PayPalEasySetupCard: React.FC<PayPalEasySetupCardProps> = ({
             <button
               type="button"
               onClick={() => setShowSmartPaste((v) => !v)}
-              className="inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-500/25 text-blue-700 border border-blue-200"
+              className="inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-1.5 rounded-lg bg-blue-50 dark:bg-blue-950/40 hover:bg-blue-500/25 text-blue-700 dark:text-blue-400 border border-blue-200 dark:border-blue-800/70"
             >
               <ClipboardPaste className="w-3.5 h-3.5" />
               Smart Paste Keys
@@ -426,7 +426,7 @@ export const PayPalEasySetupCard: React.FC<PayPalEasySetupCardProps> = ({
             <button
               type="button"
               onClick={() => setShowGuide((v) => !v)}
-              className="inline-flex items-center gap-1 text-[11px] text-slate-700 hover:text-slate-900 px-2 py-1.5 rounded-lg bg-slate-100 border border-slate-300"
+              className="inline-flex items-center gap-1 text-[11px] text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-slate-100 px-2 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-600"
             >
               How to get keys?
               {showGuide ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
@@ -436,9 +436,9 @@ export const PayPalEasySetupCard: React.FC<PayPalEasySetupCardProps> = ({
 
         {/* 30-Second Visual Guide */}
         {showGuide && (
-          <div className="bg-slate-50 border border-slate-200 rounded-lg p-3.5 text-[11px] text-slate-700 space-y-2">
-            <div className="font-semibold text-slate-900">Get PayPal API keys in 30 seconds:</div>
-            <ol className="list-decimal list-inside space-y-1 text-slate-700">
+          <div className="bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-lg p-3.5 text-[11px] text-slate-700 dark:text-slate-300 space-y-2">
+            <div className="font-semibold text-slate-900 dark:text-slate-100">Get PayPal API keys in 30 seconds:</div>
+            <ol className="list-decimal list-inside space-y-1 text-slate-700 dark:text-slate-300">
               <li>
                 Open{' '}
                 <a
@@ -457,13 +457,13 @@ export const PayPalEasySetupCard: React.FC<PayPalEasySetupCardProps> = ({
                 .
               </li>
               <li>
-                Click your App (or click <strong className="text-slate-900">Create App</strong> → choose Merchant).
+                Click your App (or click <strong className="text-slate-900 dark:text-slate-100">Create App</strong> → choose Merchant).
               </li>
               <li>
-                Copy <strong className="text-slate-900">Client ID</strong> and <strong className="text-slate-900">Secret Key</strong>, paste below, and click <strong className="text-emerald-700">Save &amp; Test Connection</strong>.
+                Copy <strong className="text-slate-900 dark:text-slate-100">Client ID</strong> and <strong className="text-slate-900 dark:text-slate-100">Secret Key</strong>, paste below, and click <strong className="text-emerald-700 dark:text-emerald-400">Save &amp; Test Connection</strong>.
               </li>
             </ol>
-            <div className="text-[10px] text-slate-500 pt-1 border-t border-slate-200">
+            <div className="text-[10px] text-slate-500 dark:text-slate-400 pt-1 border-t border-slate-200 dark:border-slate-700">
               Tip: Even if you pick Live by mistake with Sandbox keys (or vice versa), our verifier automatically detects and switches to the right PayPal environment!
             </div>
           </div>
@@ -471,7 +471,7 @@ export const PayPalEasySetupCard: React.FC<PayPalEasySetupCardProps> = ({
 
         {/* Smart Paste Drawer */}
         {showSmartPaste && (
-          <div className="bg-blue-50 border border-blue-500/35 rounded-lg p-3 space-y-2">
+          <div className="bg-blue-50 dark:bg-blue-950/40 border border-blue-500/35 rounded-lg p-3 space-y-2">
             <div className="text-[11px] font-semibold text-blue-900">
               Paste your PayPal Client ID &amp; Secret (any format: copied from PayPal Dashboard, .env, or JSON)
             </div>
@@ -480,7 +480,7 @@ export const PayPalEasySetupCard: React.FC<PayPalEasySetupCardProps> = ({
               value={smartPasteText}
               onChange={(e) => setSmartPasteText(e.target.value)}
               placeholder={`PAYPAL_CLIENT_ID=A...\nPAYPAL_CLIENT_SECRET=E...`}
-              className="w-full bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 text-xs font-mono text-slate-900 focus:border-blue-500 focus:outline-none"
+              className="w-full bg-slate-50 dark:bg-slate-800/70 border border-slate-300 dark:border-slate-600 rounded-lg px-3 py-2 text-xs font-mono text-slate-900 dark:text-slate-100 focus:border-blue-500 focus:outline-none"
             />
             <div className="flex justify-end gap-2">
               <button
@@ -489,7 +489,7 @@ export const PayPalEasySetupCard: React.FC<PayPalEasySetupCardProps> = ({
                   setSmartPasteText('');
                   setShowSmartPaste(false);
                 }}
-                className="text-[11px] px-3 py-1 rounded-md bg-slate-100 text-slate-700 hover:text-slate-900"
+                className="text-[11px] px-3 py-1 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-slate-100"
               >
                 Cancel
               </button>
@@ -507,7 +507,7 @@ export const PayPalEasySetupCard: React.FC<PayPalEasySetupCardProps> = ({
         {/* Required 2 Fields */}
         <div className="space-y-3">
           <div>
-            <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+            <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
               1. PayPal Client ID <span className="text-rose-600">*</span>
             </label>
             <input
@@ -515,12 +515,12 @@ export const PayPalEasySetupCard: React.FC<PayPalEasySetupCardProps> = ({
               value={draft.publicKeyOrClientId || ''}
               onChange={(e) => onChangeDraft({ publicKeyOrClientId: e.target.value })}
               placeholder="Paste PayPal REST API Client ID (e.g. Aaf7...)"
-              className="w-full bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 text-xs font-mono text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none"
+              className="w-full bg-slate-50 dark:bg-slate-800/70 border border-slate-300 dark:border-slate-600 rounded-lg px-3 py-2 text-xs font-mono text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none"
             />
           </div>
 
           <div>
-            <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+            <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
               2. PayPal Client Secret <span className="text-rose-600">*</span>
             </label>
             <div className="relative">
@@ -529,12 +529,12 @@ export const PayPalEasySetupCard: React.FC<PayPalEasySetupCardProps> = ({
                 value={draft.secretOrSalt || ''}
                 onChange={(e) => onChangeDraft({ secretOrSalt: e.target.value })}
                 placeholder="Paste PayPal REST API Secret Key (e.g. E...)"
-                className="w-full bg-slate-50 border border-slate-300 rounded-lg pl-3 pr-10 py-2 text-xs font-mono text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none"
+                className="w-full bg-slate-50 dark:bg-slate-800/70 border border-slate-300 dark:border-slate-600 rounded-lg pl-3 pr-10 py-2 text-xs font-mono text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none"
               />
               <button
                 type="button"
                 onClick={() => setShowSecret((s) => !s)}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-900"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100"
                 title={showSecret ? 'Hide Secret' : 'Show Secret'}
               >
                 {showSecret ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
@@ -544,26 +544,26 @@ export const PayPalEasySetupCard: React.FC<PayPalEasySetupCardProps> = ({
         </div>
 
         {/* INR Auto-Conversion Notice */}
-        <div className="text-[11px] text-slate-500 bg-slate-50/90 border border-slate-200 rounded-lg px-3 py-2">
-          <strong className="text-slate-800">Automatic Currency Handling:</strong> Customers paying in USD, EUR, GBP, AUD, CAD, SGD, or JPY are billed in their currency. If a customer checks out in <strong className="text-slate-900">INR</strong>, PayPal automatically converts to <strong className="text-emerald-700">USD</strong> (at ₹{draft.paypalInrToUsdRate || '85'} = $1) so checkout never fails with PayPal&apos;s INR restriction.
+        <div className="text-[11px] text-slate-500 dark:text-slate-400 bg-slate-50/90 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2">
+          <strong className="text-slate-800 dark:text-slate-200">Automatic Currency Handling:</strong> Customers paying in USD, EUR, GBP, AUD, CAD, SGD, or JPY are billed in their currency. If a customer checks out in <strong className="text-slate-900 dark:text-slate-100">INR</strong>, PayPal automatically converts to <strong className="text-emerald-700 dark:text-emerald-400">USD</strong> (at ₹{draft.paypalInrToUsdRate || '85'} = $1) so checkout never fails with PayPal&apos;s INR restriction.
         </div>
 
         {/* Optional Advanced Settings Accordion */}
-        <div className="border-t border-slate-200 pt-3">
+        <div className="border-t border-slate-200 dark:border-slate-700 pt-3">
           <button
             type="button"
             onClick={() => setShowAdvanced((v) => !v)}
-            className="w-full flex items-center justify-between text-[11px] font-semibold text-slate-500 hover:text-slate-900"
+            className="w-full flex items-center justify-between text-[11px] font-semibold text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100"
           >
             <span>Optional Settings (Webhook URL, INR → USD Rate, Merchant ID)</span>
             {showAdvanced ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
           </button>
 
           {showAdvanced && (
-            <div className="mt-3 space-y-3 bg-slate-50/90 border border-slate-200 rounded-lg p-3.5">
+            <div className="mt-3 space-y-3 bg-slate-50/90 border border-slate-200 dark:border-slate-700 rounded-lg p-3.5">
               {/* Webhook URL to paste in PayPal Dashboard */}
               <div>
-                <label className="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
+                <label className="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
                   PayPal Webhook URL (Optional — paste in PayPal Developer Dashboard → Webhooks)
                 </label>
                 <div className="flex items-center gap-2">
@@ -571,25 +571,25 @@ export const PayPalEasySetupCard: React.FC<PayPalEasySetupCardProps> = ({
                     type="text"
                     readOnly
                     value={webhookUrl}
-                    className="flex-1 bg-white border border-slate-300 rounded-md px-2.5 py-1.5 text-[11px] font-mono text-slate-700"
+                    className="flex-1 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 rounded-md px-2.5 py-1.5 text-[11px] font-mono text-slate-700 dark:text-slate-300"
                   />
                   <button
                     type="button"
                     onClick={() => copyText(webhookUrl, 'webhook', 'PayPal Webhook URL')}
-                    className="inline-flex items-center gap-1 text-[11px] px-2.5 py-1.5 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-900 border border-slate-300"
+                    className="inline-flex items-center gap-1 text-[11px] px-2.5 py-1.5 rounded-md bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-600"
                   >
                     {copiedField === 'webhook' ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
                     Copy
                   </button>
                 </div>
-                <p className="text-[10px] text-slate-500 mt-1">
-                  Recommended events: <span className="font-mono text-slate-500">CHECKOUT.ORDER.APPROVED</span>, <span className="font-mono text-slate-500">PAYMENT.CAPTURE.COMPLETED</span>, <span className="font-mono text-slate-500">PAYMENT.CAPTURE.DENIED</span>
+                <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-1">
+                  Recommended events: <span className="font-mono text-slate-500 dark:text-slate-400">CHECKOUT.ORDER.APPROVED</span>, <span className="font-mono text-slate-500 dark:text-slate-400">PAYMENT.CAPTURE.COMPLETED</span>, <span className="font-mono text-slate-500 dark:text-slate-400">PAYMENT.CAPTURE.DENIED</span>
                 </p>
               </div>
 
               {/* Return URL info */}
               <div>
-                <label className="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
+                <label className="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
                   Return Callback URL (Handled Automatically)
                 </label>
                 <div className="flex items-center gap-2">
@@ -597,12 +597,12 @@ export const PayPalEasySetupCard: React.FC<PayPalEasySetupCardProps> = ({
                     type="text"
                     readOnly
                     value={returnUrl}
-                    className="flex-1 bg-white border border-slate-300 rounded-md px-2.5 py-1.5 text-[11px] font-mono text-slate-500"
+                    className="flex-1 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 rounded-md px-2.5 py-1.5 text-[11px] font-mono text-slate-500 dark:text-slate-400"
                   />
                   <button
                     type="button"
                     onClick={() => copyText(returnUrl, 'return', 'PayPal Return URL')}
-                    className="inline-flex items-center gap-1 text-[11px] px-2.5 py-1.5 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-900 border border-slate-300"
+                    className="inline-flex items-center gap-1 text-[11px] px-2.5 py-1.5 rounded-md bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-600"
                   >
                     {copiedField === 'return' ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
                     Copy
@@ -612,7 +612,7 @@ export const PayPalEasySetupCard: React.FC<PayPalEasySetupCardProps> = ({
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                 <div>
-                  <label className="block text-[10px] font-semibold text-slate-500 mb-1">
+                  <label className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
                     PayPal Webhook ID (Optional)
                   </label>
                   <input
@@ -620,11 +620,11 @@ export const PayPalEasySetupCard: React.FC<PayPalEasySetupCardProps> = ({
                     value={draft.webhookSecret || ''}
                     onChange={(e) => onChangeDraft({ webhookSecret: e.target.value })}
                     placeholder="e.g. 5B82..."
-                    className="w-full bg-white border border-slate-300 rounded-md px-2.5 py-1.5 text-xs font-mono text-slate-900"
+                    className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 rounded-md px-2.5 py-1.5 text-xs font-mono text-slate-900 dark:text-slate-100"
                   />
                 </div>
                 <div>
-                  <label className="block text-[10px] font-semibold text-slate-500 mb-1">
+                  <label className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
                     INR per 1 USD Fallback Rate
                   </label>
                   <input
@@ -635,11 +635,11 @@ export const PayPalEasySetupCard: React.FC<PayPalEasySetupCardProps> = ({
                     value={draft.paypalInrToUsdRate || '85'}
                     onChange={(e) => onChangeDraft({ paypalInrToUsdRate: e.target.value })}
                     placeholder="85"
-                    className="w-full bg-white border border-slate-300 rounded-md px-2.5 py-1.5 text-xs font-mono text-slate-900"
+                    className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 rounded-md px-2.5 py-1.5 text-xs font-mono text-slate-900 dark:text-slate-100"
                   />
                 </div>
                 <div>
-                  <label className="block text-[10px] font-semibold text-slate-500 mb-1">
+                  <label className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
                     PayPal Merchant ID (Optional)
                   </label>
                   <input
@@ -647,7 +647,7 @@ export const PayPalEasySetupCard: React.FC<PayPalEasySetupCardProps> = ({
                     value={draft.merchantId || ''}
                     onChange={(e) => onChangeDraft({ merchantId: e.target.value })}
                     placeholder="Optional"
-                    className="w-full bg-white border border-slate-300 rounded-md px-2.5 py-1.5 text-xs font-mono text-slate-900"
+                    className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 rounded-md px-2.5 py-1.5 text-xs font-mono text-slate-900 dark:text-slate-100"
                   />
                 </div>
               </div>
@@ -657,7 +657,7 @@ export const PayPalEasySetupCard: React.FC<PayPalEasySetupCardProps> = ({
       </div>
 
       {/* Primary Action Buttons */}
-      <div className="flex flex-wrap items-center gap-2.5 pt-2 border-t border-slate-200">
+      <div className="flex flex-wrap items-center gap-2.5 pt-2 border-t border-slate-200 dark:border-slate-700">
         <button
           type="button"
           disabled={busySaveVerify || saving || verifying}
@@ -672,7 +672,7 @@ export const PayPalEasySetupCard: React.FC<PayPalEasySetupCardProps> = ({
           type="button"
           disabled={saving || busySaveVerify}
           onClick={onSave}
-          className="px-3.5 py-2.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold border border-slate-300 disabled:opacity-50"
+          className="px-3.5 py-2.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 text-xs font-semibold border border-slate-300 dark:border-slate-600 disabled:opacity-50"
         >
           {saving ? 'Saving...' : 'Save Only'}
         </button>

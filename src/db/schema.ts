@@ -472,6 +472,8 @@ export const merchantWorkspaces = pgTable('merchant_workspaces', {
   webhookSecretEncrypted: text('webhook_secret_encrypted'),
   webhookSecretMask: text('webhook_secret_mask'),
   whiteLabelOverride: boolean('white_label_override').notNull().default(false),
+  isSuspended: boolean('is_suspended').notNull().default(false),
+  suspendedReason: text('suspended_reason'),
   createdAt: timestamp('created_at').defaultNow(),
   updatedAt: timestamp('updated_at').defaultNow(),
 });
@@ -680,8 +682,42 @@ export const merchantOrders = pgTable('merchant_orders', {
   updatedAt: timestamp('updated_at').defaultNow(),
 });
 
+export const merchantCoupons = pgTable('merchant_coupons', {
+  id: serial('id').primaryKey(),
+  workspaceId: integer('workspace_id').references(() => merchantWorkspaces.id).notNull(),
+  code: text('code').notNull(),
+  description: text('description'),
+  discountType: text('discount_type').notNull().default('PERCENT'), // PERCENT | FIXED
+  discountValue: integer('discount_value').notNull().default(10), // 1-90 for PERCENT, minor units (paise/cents) for FIXED
+  minOrderMinor: integer('min_order_minor').notNull().default(0),
+  maxDiscountMinor: integer('max_discount_minor'),
+  usageLimit: integer('usage_limit'), // null = unlimited
+  usedCount: integer('used_count').notNull().default(0),
+  expiresAt: timestamp('expires_at'),
+  active: boolean('active').notNull().default(true),
+  createdAt: timestamp('created_at').defaultNow(),
+  updatedAt: timestamp('updated_at').defaultNow(),
+});
+
+export const merchantRefundRequests = pgTable('merchant_refund_requests', {
+  id: serial('id').primaryKey(),
+  workspaceId: integer('workspace_id').references(() => merchantWorkspaces.id).notNull(),
+  orderId: integer('order_id').references(() => merchantOrders.id).notNull(),
+  requestCode: text('request_code').notNull().unique(),
+  requestType: text('request_type').notNull().default('REFUND'), // REFUND | RETURN
+  reason: text('reason').notNull(),
+  buyerEmail: text('buyer_email').notNull(),
+  buyerNote: text('buyer_note'),
+  requestedAmountMinor: integer('requested_amount_minor').notNull().default(0),
+  status: text('status').notNull().default('Pending'), // Pending | Approved | Rejected | Refunded
+  merchantNote: text('merchant_note'),
+  resolvedAt: timestamp('resolved_at'),
+  createdAt: timestamp('created_at').defaultNow(),
+  updatedAt: timestamp('updated_at').defaultNow(),
+});
+
 export type MerchantProduct = typeof merchantProducts.$inferSelect;
 export type MerchantCustomer = typeof merchantCustomers.$inferSelect;
 export type MerchantOrder = typeof merchantOrders.$inferSelect;
-
-
+export type MerchantCoupon = typeof merchantCoupons.$inferSelect;
+export type MerchantRefundRequest = typeof merchantRefundRequests.$inferSelect;

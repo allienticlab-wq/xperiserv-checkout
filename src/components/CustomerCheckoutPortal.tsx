@@ -1213,16 +1213,13 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
             Checkout
           </a>
           <a
-            href="/track-order"
+            href="/track"
             onClick={(e) => {
               e.preventDefault();
-              navigateMode('TRACK_ORDER', '/track-order');
+              if (onNavigate) onNavigate('/track');
+              else window.location.assign('/track');
             }}
-            className={`h-full flex items-center transition-colors whitespace-nowrap shrink-0 border-b-2 ${
-              portalMode === 'TRACK_ORDER'
-                ? 'text-slate-900 border-blue-600 font-semibold'
-                : 'text-slate-500 border-transparent hover:text-slate-900'
-            }`}
+            className="h-full flex items-center transition-colors whitespace-nowrap shrink-0 border-b-2 text-slate-500 border-transparent hover:text-slate-900"
           >
             Track Order
           </a>
@@ -1295,7 +1292,7 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
               mode: 'CHECKOUT' as CustomerPortalMode,
               path: session?.sessionToken ? `/checkout/${session.sessionToken}` : '/checkout',
             },
-            { label: 'Track Order', mode: 'TRACK_ORDER' as CustomerPortalMode, path: '/track-order' },
+            { label: 'Track Order', mode: 'TRACK_ORDER' as CustomerPortalMode, path: '/track' },
             { label: 'My Account', mode: 'ACCOUNT' as CustomerPortalMode, path: '/account' },
             { label: 'Policies', mode: 'POLICIES' as CustomerPortalMode, path: '/policies' },
           ].map((navItem) => (
@@ -1347,9 +1344,10 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                     type="button"
                     onClick={() => {
                       setRedirectCancelled(true);
-                      setTrackOrderIdInput(privatePaymentResult.order?.orderNumber || '');
-                      setTrackedData(null);
-                      setPortalMode('TRACK_ORDER');
+                      const num = privatePaymentResult.order?.orderNumber || '';
+                      const nextTrack = num ? `/track/${encodeURIComponent(num)}` : '/track';
+                      if (onNavigate) onNavigate(nextTrack);
+                      else window.location.assign(nextTrack);
                     }}
                     className="px-3.5 py-2 text-xs font-semibold bg-blue-600 text-white rounded-lg hover:bg-blue-500"
                   >
@@ -1787,9 +1785,10 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                               type="button"
                               onClick={() => {
                                 setRedirectCancelled(true);
-                                setTrackOrderIdInput(privatePaymentResult.order?.orderNumber);
-                                setTrackedData(null);
-                                setPortalMode('TRACK_ORDER');
+                                const num = privatePaymentResult.order?.orderNumber || '';
+                                const nextTrack = num ? `/track/${encodeURIComponent(num)}` : '/track';
+                                if (onNavigate) onNavigate(nextTrack);
+                                else window.location.assign(nextTrack);
                               }}
                               className="px-3 py-2 text-xs font-semibold bg-blue-600 text-white rounded-lg hover:bg-blue-500"
                             >
@@ -2821,7 +2820,10 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() => navigateMode('TRACK_ORDER', '/track-order')}
+                onClick={() => {
+                  if (onNavigate) onNavigate('/track');
+                  else window.location.assign('/track');
+                }}
                 className="text-xs font-medium text-slate-600 hover:text-blue-700 whitespace-nowrap"
               >
                 Track Order

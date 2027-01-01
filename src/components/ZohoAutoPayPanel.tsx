@@ -254,11 +254,11 @@ const MandateStatusBadge: React.FC<MandateStatusBadgeProps> = ({
       {/* Accessible Hover / Focus Tooltip */}
       <span
         role="tooltip"
-        className={`mandate-tooltip absolute left-1/2 z-40 w-64 rounded-xl bg-white border border-slate-200 shadow-xl shadow-slate-900/10 p-3.5 text-left ${tooltipPositionClass}`}
+        className={`mandate-tooltip absolute left-1/2 z-40 w-64 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-xl shadow-slate-900/10 p-3.5 text-left ${tooltipPositionClass}`}
       >
         <span
           aria-hidden="true"
-          className={`absolute left-1/2 -translate-x-1/2 w-2 h-2 rotate-45 bg-white border-slate-200 ${caretClass}`}
+          className={`absolute left-1/2 -translate-x-1/2 w-2 h-2 rotate-45 bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 ${caretClass}`}
         />
         <span className="flex items-center gap-2 mb-1">
           <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${tooltipContent.dot}`} />
@@ -266,26 +266,26 @@ const MandateStatusBadge: React.FC<MandateStatusBadgeProps> = ({
             {tooltipContent.title}
           </span>
         </span>
-        <span className="block text-[10px] text-slate-500 mb-2 leading-snug">
+        <span className="block text-[10px] text-slate-500 dark:text-slate-400 mb-2 leading-snug">
           {tooltipContent.subtitle}
         </span>
         {isTransitioning && (
-          <span className="block text-[10px] font-mono text-emerald-700 bg-emerald-50 border border-emerald-200/80 rounded px-1.5 py-0.5 mb-2">
+          <span className="block text-[10px] font-mono text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/35 border border-emerald-200/80 rounded px-1.5 py-0.5 mb-2">
             Changed: {transitionFrom} → {status}
           </span>
         )}
-        <span className="block space-y-1 border-t border-slate-200 pt-2">
+        <span className="block space-y-1 border-t border-slate-200 dark:border-slate-700 pt-2">
           {tooltipContent.rows.map((row) => (
             <span
               key={row.label}
               className="flex items-center justify-between gap-2 text-[10px]"
             >
-              <span className="text-slate-500">{row.label}</span>
-              <span className="font-mono text-slate-800 text-right capitalize">{row.value}</span>
+              <span className="text-slate-500 dark:text-slate-400">{row.label}</span>
+              <span className="font-mono text-slate-800 dark:text-slate-200 text-right capitalize">{row.value}</span>
             </span>
           ))}
         </span>
-        <span className="block text-[10px] text-slate-500 border-t border-slate-200 mt-2 pt-1.5 leading-snug">
+        <span className="block text-[10px] text-slate-500 dark:text-slate-400 border-t border-slate-200 dark:border-slate-700 mt-2 pt-1.5 leading-snug">
           {tooltipContent.hint}
         </span>
       </span>
@@ -544,11 +544,11 @@ export const ZohoAutoPayPanel: React.FC<ZohoAutoPayPanelProps> = ({
       {/* Header */}
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="font-display text-2xl font-semibold text-slate-900 tracking-tight flex items-center gap-2.5">
+          <h1 className="font-display text-2xl font-semibold text-slate-900 dark:text-slate-100 tracking-tight flex items-center gap-2.5">
             <Repeat className="w-6 h-6 text-emerald-600" />
             <span>Zoho Payments UPI AutoPay</span>
           </h1>
-          <p className="text-sm text-slate-500 mt-1">
+          <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
             Enroll recurring UPI mandates, send NPCI 24-hour pre-debit notices, and collect automated INR debits via Zoho Payments India.
           </p>
         </div>
@@ -557,7 +557,7 @@ export const ZohoAutoPayPanel: React.FC<ZohoAutoPayPanelProps> = ({
           <button
             type="button"
             onClick={loadData}
-            className="px-3.5 py-2 rounded-lg bg-white border border-slate-200 hover:border-slate-300 text-xs font-medium text-slate-800 flex items-center gap-1.5 transition-colors"
+            className="px-3.5 py-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:border-slate-300 text-xs font-medium text-slate-800 dark:text-slate-200 flex items-center gap-1.5 transition-colors"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
             Refresh
@@ -588,7 +588,7 @@ export const ZohoAutoPayPanel: React.FC<ZohoAutoPayPanelProps> = ({
           <button
             type="button"
             onClick={onOpenGateways}
-            className="px-3.5 py-2 rounded-lg bg-amber-100/80 hover:bg-amber-100 border border-amber-400/40 text-amber-900 text-xs font-semibold"
+            className="px-3.5 py-2 rounded-lg bg-amber-100/80 hover:bg-amber-100 dark:hover:bg-amber-950/60 border border-amber-400/40 text-amber-900 text-xs font-semibold"
           >
             Open Payment Gateways →
           </button>
@@ -597,7 +597,7 @@ export const ZohoAutoPayPanel: React.FC<ZohoAutoPayPanelProps> = ({
 
       {/* Live NPCI Execution Window Banner */}
       {npci && (
-        <div className="bg-white border border-slate-200 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-4">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <div
               className={`w-9 h-9 rounded-xl flex items-center justify-center border ${
@@ -609,14 +609,14 @@ export const ZohoAutoPayPanel: React.FC<ZohoAutoPayPanelProps> = ({
               <Clock className="w-4 h-4" />
             </div>
             <div>
-              <div className="text-xs font-semibold text-slate-900 flex items-center gap-2">
+              <div className="text-xs font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-2">
                 <span>
                   NPCI AutoPay Execution Window:{' '}
                   {npci.permitted ? 'Permitted Now' : 'Peak Hours (Deferred)'}
                 </span>
-                <span className="font-mono text-[11px] text-slate-500">{npci.istTime}</span>
+                <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400">{npci.istTime}</span>
               </div>
-              <p className="text-[11px] text-slate-500 mt-0.5">
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
                 {npci.windowLabel}
                 {!npci.permitted ? ` · Next permitted window: ${npci.nextPermittedWindow}` : ''}
               </p>
@@ -636,48 +636,48 @@ export const ZohoAutoPayPanel: React.FC<ZohoAutoPayPanelProps> = ({
 
       {/* KPI Row */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-1">
-          <div className="text-xs text-slate-500">Total Mandates</div>
-          <div className="font-display text-2xl font-semibold tabular-nums text-slate-900">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl p-4 space-y-1">
+          <div className="text-xs text-slate-500 dark:text-slate-400">Total Mandates</div>
+          <div className="font-display text-2xl font-semibold tabular-nums text-slate-900 dark:text-slate-100">
             {data?.kpis.totalMandates ?? 0}
           </div>
-          <div className="text-[11px] text-slate-500">
+          <div className="text-[11px] text-slate-500 dark:text-slate-400">
             {data?.kpis.pendingAuthorization ?? 0} awaiting UPI approval
           </div>
         </div>
-        <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-1">
-          <div className="text-xs text-slate-500">Active AutoPay Mandates</div>
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl p-4 space-y-1">
+          <div className="text-xs text-slate-500 dark:text-slate-400">Active AutoPay Mandates</div>
           <div className="font-display text-2xl font-semibold tabular-nums text-emerald-600">
             {data?.kpis.activeMandates ?? 0}
           </div>
-          <div className="text-[11px] text-slate-500">Ready for recurring debits</div>
+          <div className="text-[11px] text-slate-500 dark:text-slate-400">Ready for recurring debits</div>
         </div>
-        <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-1">
-          <div className="text-xs text-slate-500">Active Authorized Cap</div>
-          <div className="font-display text-2xl font-semibold tabular-nums text-slate-900">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl p-4 space-y-1">
+          <div className="text-xs text-slate-500 dark:text-slate-400">Active Authorized Cap</div>
+          <div className="font-display text-2xl font-semibold tabular-nums text-slate-900 dark:text-slate-100">
             {formatINR(data?.kpis.authorizedCapPaise ?? 0)}
           </div>
-          <div className="text-[11px] text-slate-500">Max per cycle across active mandates</div>
+          <div className="text-[11px] text-slate-500 dark:text-slate-400">Max per cycle across active mandates</div>
         </div>
-        <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-1">
-          <div className="text-xs text-slate-500">Collected via AutoPay</div>
-          <div className="font-display text-2xl font-semibold tabular-nums text-slate-900">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl p-4 space-y-1">
+          <div className="text-xs text-slate-500 dark:text-slate-400">Collected via AutoPay</div>
+          <div className="font-display text-2xl font-semibold tabular-nums text-slate-900 dark:text-slate-100">
             {formatINR(data?.kpis.totalCollectedPaise ?? 0)}
           </div>
-          <div className="text-[11px] text-slate-500">Completed recurring debits</div>
+          <div className="text-[11px] text-slate-500 dark:text-slate-400">Completed recurring debits</div>
         </div>
       </div>
 
       {/* Mandates List */}
-      <div className="bg-white border border-slate-200 rounded-2xl">
-        <div className="px-5 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl">
+        <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-700 flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 className="font-display text-base font-semibold text-slate-900">Enrolled Mandates</h2>
-            <p className="text-xs text-slate-500 mt-0.5">
+            <h2 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">Enrolled Mandates</h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
               UPI AutoPay mandates enrolled through Zoho Payments India (INR).
             </p>
           </div>
-          <div className="flex items-center gap-2 text-[11px] font-mono text-slate-500">
+          <div className="flex items-center gap-2 text-[11px] font-mono text-slate-500 dark:text-slate-400">
             <span>Webhook:</span>
             <button
               type="button"
@@ -691,18 +691,18 @@ export const ZohoAutoPayPanel: React.FC<ZohoAutoPayPanelProps> = ({
         </div>
 
         {error && (
-          <div className="p-4 text-xs text-rose-700 bg-rose-50/80 border-b border-rose-500/20">
+          <div className="p-4 text-xs text-rose-700 dark:text-rose-400 bg-rose-50/80 border-b border-rose-500/20">
             {error}
           </div>
         )}
 
         {!loading && (!data?.mandates || data.mandates.length === 0) ? (
           <div className="p-10 text-center space-y-3">
-            <div className="w-11 h-11 rounded-2xl bg-slate-100/80 border border-slate-200 mx-auto flex items-center justify-center text-slate-500">
+            <div className="w-11 h-11 rounded-2xl bg-slate-100/80 border border-slate-200 dark:border-slate-700 mx-auto flex items-center justify-center text-slate-500 dark:text-slate-400">
               <Repeat className="w-5 h-5" />
             </div>
-            <div className="text-sm font-medium text-slate-900">No UPI AutoPay mandates enrolled yet</div>
-            <p className="text-xs text-slate-500 max-w-md mx-auto">
+            <div className="text-sm font-medium text-slate-900 dark:text-slate-100">No UPI AutoPay mandates enrolled yet</div>
+            <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto">
               Enroll your first customer to generate a Zoho Payments UPI AutoPay authorization link. Future-dated mandates require only ₹1 authorization; same-day mandates require ₹6.
             </p>
             <button
@@ -732,7 +732,7 @@ export const ZohoAutoPayPanel: React.FC<ZohoAutoPayPanelProps> = ({
                 <div className="flex flex-wrap items-start justify-between gap-4">
                   <div className="space-y-1 min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-mono text-xs font-semibold text-slate-900">
+                      <span className="font-mono text-xs font-semibold text-slate-900 dark:text-slate-100">
                         {m.mandateRef}
                       </span>
                       <MandateStatusBadge
@@ -741,26 +741,26 @@ export const ZohoAutoPayPanel: React.FC<ZohoAutoPayPanelProps> = ({
                         npciWindow={npci}
                         tooltipPlacement={idx === 0 ? 'bottom' : 'top'}
                       />
-                      <span className="text-[11px] font-mono text-slate-500 uppercase">
+                      <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400 uppercase">
                         {m.frequency.replace('_', ' ')}
                       </span>
-                      <span className="text-[11px] font-mono text-slate-500">
+                      <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
                         {m.environment}
                       </span>
                     </div>
-                    <div className="text-sm font-medium text-slate-900">
+                    <div className="text-sm font-medium text-slate-900 dark:text-slate-100">
                       {m.customerName}{' '}
-                      <span className="text-xs text-slate-500 font-normal">
+                      <span className="text-xs text-slate-500 dark:text-slate-400 font-normal">
                         ({m.customerEmail} · {m.customerMobile})
                       </span>
                     </div>
-                    <div className="text-xs text-slate-500">{m.description}</div>
-                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] font-mono text-slate-500 pt-0.5">
+                    <div className="text-xs text-slate-500 dark:text-slate-400">{m.description}</div>
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] font-mono text-slate-500 dark:text-slate-400 pt-0.5">
                       <span>Valid: {m.startDate} → {m.endDate}</span>
                       {m.zohoMandateId && <span>Mandate ID: {m.zohoMandateId}</span>}
                       {m.zohoCustomerId && <span>Customer ID: {m.zohoCustomerId}</span>}
                       {m.lastNotificationId && (
-                        <span className="text-sky-700">
+                        <span className="text-sky-700 dark:text-sky-400">
                           Last Notice: {m.lastNotificationStatus || 'sent'} ({m.lastExecutionDate || 'scheduled'})
                         </span>
                       )}
@@ -768,11 +768,11 @@ export const ZohoAutoPayPanel: React.FC<ZohoAutoPayPanelProps> = ({
                   </div>
 
                   <div className="text-right space-y-1 shrink-0">
-                    <div className="text-[11px] text-slate-500">Authorized Cap</div>
-                    <div className="font-display text-lg font-semibold tabular-nums text-slate-900">
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400">Authorized Cap</div>
+                    <div className="font-display text-lg font-semibold tabular-nums text-slate-900 dark:text-slate-100">
                       {formatINR(m.maxAmountPaise)}
                     </div>
-                    <div className="text-[11px] font-mono text-slate-500">
+                    <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
                       Collected: {formatINR(m.totalCollectedPaise)} ({m.executionCount} debits)
                     </div>
                   </div>
@@ -786,7 +786,7 @@ export const ZohoAutoPayPanel: React.FC<ZohoAutoPayPanelProps> = ({
                         href={m.enrollmentUrl}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="px-3 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-500/25 border border-emerald-200 text-emerald-700 text-xs font-medium inline-flex items-center gap-1.5"
+                        className="px-3 py-1.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/35 hover:bg-emerald-500/25 border border-emerald-200 dark:border-emerald-800/70 text-emerald-700 dark:text-emerald-400 text-xs font-medium inline-flex items-center gap-1.5"
                       >
                         <ExternalLink className="w-3.5 h-3.5" />
                         Open Authorization Link
@@ -794,7 +794,7 @@ export const ZohoAutoPayPanel: React.FC<ZohoAutoPayPanelProps> = ({
                       <button
                         type="button"
                         onClick={() => copyText(`url-${m.id}`, m.enrollmentUrl!, 'Authorization Link')}
-                        className="px-3 py-1.5 rounded-lg bg-slate-100/80 hover:bg-slate-200/70 border border-slate-200 text-slate-700 text-xs inline-flex items-center gap-1.5"
+                        className="px-3 py-1.5 rounded-lg bg-slate-100/80 hover:bg-slate-200/70 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 text-xs inline-flex items-center gap-1.5"
                       >
                         <Copy className="w-3.5 h-3.5" />
                         Copy Link
@@ -805,7 +805,7 @@ export const ZohoAutoPayPanel: React.FC<ZohoAutoPayPanelProps> = ({
                     type="button"
                     disabled={busyId === m.id || !m.zohoMandateId}
                     onClick={() => handleSync(m)}
-                    className="px-3 py-1.5 rounded-lg bg-slate-100/80 hover:bg-slate-200/70 disabled:opacity-40 border border-slate-200 text-slate-800 text-xs inline-flex items-center gap-1.5"
+                    className="px-3 py-1.5 rounded-lg bg-slate-100/80 hover:bg-slate-200/70 disabled:opacity-40 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 text-xs inline-flex items-center gap-1.5"
                   >
                     <RefreshCw className={`w-3.5 h-3.5 ${busyId === m.id ? 'animate-spin' : ''}`} />
                     Sync Status
@@ -818,7 +818,7 @@ export const ZohoAutoPayPanel: React.FC<ZohoAutoPayPanelProps> = ({
                       setNotifyAmount(String((m.maxAmountPaise / 100).toFixed(2)));
                       setNotifyDate(getTomorrowIso());
                     }}
-                    className="px-3 py-1.5 rounded-lg bg-sky-50 hover:bg-sky-500/20 disabled:opacity-40 border border-sky-200 text-sky-700 text-xs inline-flex items-center gap-1.5"
+                    className="px-3 py-1.5 rounded-lg bg-sky-50 dark:bg-sky-950/35 hover:bg-sky-500/20 disabled:opacity-40 border border-sky-200 dark:border-sky-800/70 text-sky-700 dark:text-sky-400 text-xs inline-flex items-center gap-1.5"
                   >
                     <Bell className="w-3.5 h-3.5" />
                     Send Pre-Debit Notice
@@ -832,7 +832,7 @@ export const ZohoAutoPayPanel: React.FC<ZohoAutoPayPanelProps> = ({
                       setExecuteInvoice(`INV-AP-${m.id}-${Date.now().toString(36).toUpperCase().slice(-5)}`);
                       setUseLastNotif(Boolean(m.lastNotificationId));
                     }}
-                    className="px-3 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-500/25 disabled:opacity-40 border border-emerald-300/80 text-emerald-700 text-xs inline-flex items-center gap-1.5 font-medium"
+                    className="px-3 py-1.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/35 hover:bg-emerald-500/25 disabled:opacity-40 border border-emerald-300/80 text-emerald-700 dark:text-emerald-400 text-xs inline-flex items-center gap-1.5 font-medium"
                   >
                     <Play className="w-3.5 h-3.5" />
                     Execute Debit
@@ -840,7 +840,7 @@ export const ZohoAutoPayPanel: React.FC<ZohoAutoPayPanelProps> = ({
                   <button
                     type="button"
                     onClick={() => setEventsTarget(m)}
-                    className="px-3 py-1.5 rounded-lg bg-slate-100/80 hover:bg-slate-200/70 border border-slate-200 text-slate-700 text-xs inline-flex items-center gap-1.5"
+                    className="px-3 py-1.5 rounded-lg bg-slate-100/80 hover:bg-slate-200/70 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 text-xs inline-flex items-center gap-1.5"
                   >
                     <History className="w-3.5 h-3.5" />
                     Events ({m.events?.length || 0})
@@ -850,7 +850,7 @@ export const ZohoAutoPayPanel: React.FC<ZohoAutoPayPanelProps> = ({
                       type="button"
                       disabled={busyId === m.id}
                       onClick={() => handleStatusChange(m, 'Paused')}
-                      className="px-3 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-800 text-xs inline-flex items-center gap-1.5"
+                      className="px-3 py-1.5 rounded-lg bg-amber-50 dark:bg-amber-950/35 hover:bg-amber-100 dark:hover:bg-amber-950/60 border border-amber-200 dark:border-amber-800/70 text-amber-800 dark:text-amber-300 text-xs inline-flex items-center gap-1.5"
                     >
                       <Pause className="w-3.5 h-3.5" />
                       Pause
@@ -861,7 +861,7 @@ export const ZohoAutoPayPanel: React.FC<ZohoAutoPayPanelProps> = ({
                       type="button"
                       disabled={busyId === m.id}
                       onClick={() => handleStatusChange(m, 'Active')}
-                      className="px-3 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-700 text-xs inline-flex items-center gap-1.5"
+                      className="px-3 py-1.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/35 hover:bg-emerald-100 border border-emerald-200 dark:border-emerald-800/70 text-emerald-700 dark:text-emerald-400 text-xs inline-flex items-center gap-1.5"
                     >
                       Resume
                     </button>
@@ -871,7 +871,7 @@ export const ZohoAutoPayPanel: React.FC<ZohoAutoPayPanelProps> = ({
                       type="button"
                       disabled={busyId === m.id}
                       onClick={() => handleStatusChange(m, 'Cancelled')}
-                      className="px-3 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-xs inline-flex items-center gap-1.5"
+                      className="px-3 py-1.5 rounded-lg bg-rose-50 dark:bg-rose-950/35 hover:bg-rose-100 border border-rose-200 dark:border-rose-800/70 text-rose-700 dark:text-rose-400 text-xs inline-flex items-center gap-1.5"
                     >
                       <XCircle className="w-3.5 h-3.5" />
                       Cancel
@@ -881,7 +881,7 @@ export const ZohoAutoPayPanel: React.FC<ZohoAutoPayPanelProps> = ({
                     type="button"
                     disabled={busyId === m.id}
                     onClick={() => handleDelete(m)}
-                    className="ml-auto px-2.5 py-1.5 rounded-lg text-slate-500 hover:text-rose-700 hover:bg-rose-500/10 text-xs inline-flex items-center gap-1"
+                    className="ml-auto px-2.5 py-1.5 rounded-lg text-slate-500 dark:text-slate-400 hover:text-rose-700 hover:bg-rose-500/10 text-xs inline-flex items-center gap-1"
                     title="Delete mandate record"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
@@ -894,16 +894,16 @@ export const ZohoAutoPayPanel: React.FC<ZohoAutoPayPanelProps> = ({
       </div>
 
       {/* Zoho AutoPay Webhook & Compliance Guide */}
-      <div className="bg-white border border-slate-200 rounded-2xl p-5 grid grid-cols-1 md:grid-cols-2 gap-5 text-xs">
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl p-5 grid grid-cols-1 md:grid-cols-2 gap-5 text-xs">
         <div className="space-y-2">
-          <div className="font-semibold text-slate-900 flex items-center gap-2">
+          <div className="font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-2">
             <ShieldCheck className="w-4 h-4 text-emerald-600" />
             <span>Required Zoho Webhook Events</span>
           </div>
-          <p className="text-slate-500 leading-relaxed">
+          <p className="text-slate-500 dark:text-slate-400 leading-relaxed">
             Subscribe your Zoho Payments India webhook URL to these events so mandate activation and debit updates sync automatically:
           </p>
-          <div className="flex flex-wrap gap-1.5 pt-1 font-mono text-[11px] text-emerald-700">
+          <div className="flex flex-wrap gap-1.5 pt-1 font-mono text-[11px] text-emerald-700 dark:text-emerald-400">
             {[
               'mandate_activated',
               'mandate_paused',
@@ -915,7 +915,7 @@ export const ZohoAutoPayPanel: React.FC<ZohoAutoPayPanelProps> = ({
             ].map((ev) => (
               <span
                 key={ev}
-                className="px-2 py-0.5 rounded bg-[#F5F7F9] border border-slate-200"
+                className="px-2 py-0.5 rounded bg-[#F5F7F9] border border-slate-200 dark:border-slate-700"
               >
                 {ev}
               </span>
@@ -923,11 +923,11 @@ export const ZohoAutoPayPanel: React.FC<ZohoAutoPayPanelProps> = ({
           </div>
         </div>
         <div className="space-y-2">
-          <div className="font-semibold text-slate-900">Required Zoho OAuth Scopes</div>
-          <p className="text-slate-500 leading-relaxed">
+          <div className="font-semibold text-slate-900 dark:text-slate-100">Required Zoho OAuth Scopes</div>
+          <p className="text-slate-500 dark:text-slate-400 leading-relaxed">
             If Zoho Payments was connected before AutoPay was enabled, re-authorize once from Payment Gateways to grant:
           </p>
-          <div className="font-mono text-[11px] text-slate-700 bg-[#F5F7F9] border border-slate-200 rounded-lg p-2.5 break-all">
+          <div className="font-mono text-[11px] text-slate-700 dark:text-slate-300 bg-[#F5F7F9] border border-slate-200 dark:border-slate-700 rounded-lg p-2.5 break-all">
             ZohoPay.payments.CREATE, ZohoPay.payments.READ, ZohoPay.customers.CREATE, ZohoPay.customers.READ, ZohoPay.paymentmethods.READ, ZohoPay.paymentmethods.UPDATE
           </div>
         </div>
@@ -938,16 +938,16 @@ export const ZohoAutoPayPanel: React.FC<ZohoAutoPayPanelProps> = ({
         <div className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-xs flex items-center justify-center p-4">
           <form
             onSubmit={handleCreateMandate}
-            className="w-full max-w-lg bg-white border border-slate-300/80 rounded-2xl p-6 space-y-4 max-h-[90vh] overflow-y-auto"
+            className="w-full max-w-lg bg-white dark:bg-slate-900 border border-slate-300/80 rounded-2xl p-6 space-y-4 max-h-[90vh] overflow-y-auto"
           >
             <div className="flex items-center justify-between">
-              <h3 className="font-display text-lg font-semibold text-slate-900">
+              <h3 className="font-display text-lg font-semibold text-slate-900 dark:text-slate-100">
                 Enroll UPI AutoPay Mandate
               </h3>
               <button
                 type="button"
                 onClick={() => setShowCreateModal(false)}
-                className="text-slate-500 hover:text-slate-900"
+                className="text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -955,47 +955,47 @@ export const ZohoAutoPayPanel: React.FC<ZohoAutoPayPanelProps> = ({
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
               <div className="sm:col-span-2">
-                <label className="text-slate-500 block mb-1">Customer Name</label>
+                <label className="text-slate-500 dark:text-slate-400 block mb-1">Customer Name</label>
                 <input
                   required
                   value={form.customerName}
                   onChange={(e) => setForm({ ...form, customerName: e.target.value })}
                   placeholder="Rohan Sharma"
-                  className="w-full bg-[#F5F7F9] border border-slate-200 rounded-lg px-3 py-2 text-slate-900"
+                  className="w-full bg-[#F5F7F9] border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-slate-900 dark:text-slate-100"
                 />
               </div>
               <div>
-                <label className="text-slate-500 block mb-1">Customer Email</label>
+                <label className="text-slate-500 dark:text-slate-400 block mb-1">Customer Email</label>
                 <input
                   required
                   type="email"
                   value={form.customerEmail}
                   onChange={(e) => setForm({ ...form, customerEmail: e.target.value })}
                   placeholder="customer@example.com"
-                  className="w-full bg-[#F5F7F9] border border-slate-200 rounded-lg px-3 py-2 text-slate-900"
+                  className="w-full bg-[#F5F7F9] border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-slate-900 dark:text-slate-100"
                 />
               </div>
               <div>
-                <label className="text-slate-500 block mb-1">Mobile (India)</label>
+                <label className="text-slate-500 dark:text-slate-400 block mb-1">Mobile (India)</label>
                 <input
                   required
                   value={form.customerMobile}
                   onChange={(e) => setForm({ ...form, customerMobile: e.target.value })}
                   placeholder="9876543210"
-                  className="w-full bg-[#F5F7F9] border border-slate-200 rounded-lg px-3 py-2 font-mono text-slate-900"
+                  className="w-full bg-[#F5F7F9] border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 font-mono text-slate-900 dark:text-slate-100"
                 />
               </div>
               <div className="sm:col-span-2">
-                <label className="text-slate-500 block mb-1">Mandate Description</label>
+                <label className="text-slate-500 dark:text-slate-400 block mb-1">Mandate Description</label>
                 <input
                   required
                   value={form.description}
                   onChange={(e) => setForm({ ...form, description: e.target.value })}
-                  className="w-full bg-[#F5F7F9] border border-slate-200 rounded-lg px-3 py-2 text-slate-900"
+                  className="w-full bg-[#F5F7F9] border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-slate-900 dark:text-slate-100"
                 />
               </div>
               <div>
-                <label className="text-slate-500 block mb-1">Max Debit Cap (INR ₹)</label>
+                <label className="text-slate-500 dark:text-slate-400 block mb-1">Max Debit Cap (INR ₹)</label>
                 <input
                   required
                   type="number"
@@ -1004,11 +1004,11 @@ export const ZohoAutoPayPanel: React.FC<ZohoAutoPayPanelProps> = ({
                   step="0.01"
                   value={form.maxAmountMajor}
                   onChange={(e) => setForm({ ...form, maxAmountMajor: e.target.value })}
-                  className="w-full bg-[#F5F7F9] border border-slate-200 rounded-lg px-3 py-2 font-mono text-slate-900"
+                  className="w-full bg-[#F5F7F9] border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 font-mono text-slate-900 dark:text-slate-100"
                 />
               </div>
               <div>
-                <label className="text-slate-500 block mb-1">Auth Amount (₹1 future / ₹6 today)</label>
+                <label className="text-slate-500 dark:text-slate-400 block mb-1">Auth Amount (₹1 future / ₹6 today)</label>
                 <input
                   required
                   type="number"
@@ -1016,15 +1016,15 @@ export const ZohoAutoPayPanel: React.FC<ZohoAutoPayPanelProps> = ({
                   step="0.01"
                   value={form.authAmountMajor}
                   onChange={(e) => setForm({ ...form, authAmountMajor: e.target.value })}
-                  className="w-full bg-[#F5F7F9] border border-slate-200 rounded-lg px-3 py-2 font-mono text-slate-900"
+                  className="w-full bg-[#F5F7F9] border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 font-mono text-slate-900 dark:text-slate-100"
                 />
               </div>
               <div>
-                <label className="text-slate-500 block mb-1">Frequency</label>
+                <label className="text-slate-500 dark:text-slate-400 block mb-1">Frequency</label>
                 <select
                   value={form.frequency}
                   onChange={(e) => setForm({ ...form, frequency: e.target.value })}
-                  className="w-full bg-[#F5F7F9] border border-slate-200 rounded-lg px-3 py-2 text-slate-900"
+                  className="w-full bg-[#F5F7F9] border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-slate-900 dark:text-slate-100"
                 >
                   {(data?.frequencies || [{ value: 'monthly', label: 'Monthly' }]).map((f) => (
                     <option key={f.value} value={f.value}>
@@ -1036,22 +1036,22 @@ export const ZohoAutoPayPanel: React.FC<ZohoAutoPayPanelProps> = ({
               {form.frequency !== 'as_presented' && (
                 <div className="grid grid-cols-2 gap-2">
                   <div>
-                    <label className="text-slate-500 block mb-1">Debit Day</label>
+                    <label className="text-slate-500 dark:text-slate-400 block mb-1">Debit Day</label>
                     <input
                       type="number"
                       min="1"
                       max="31"
                       value={form.debitDay}
                       onChange={(e) => setForm({ ...form, debitDay: e.target.value })}
-                      className="w-full bg-[#F5F7F9] border border-slate-200 rounded-lg px-3 py-2 font-mono text-slate-900"
+                      className="w-full bg-[#F5F7F9] border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 font-mono text-slate-900 dark:text-slate-100"
                     />
                   </div>
                   <div>
-                    <label className="text-slate-500 block mb-1">Rule</label>
+                    <label className="text-slate-500 dark:text-slate-400 block mb-1">Rule</label>
                     <select
                       value={form.debitRule}
                       onChange={(e) => setForm({ ...form, debitRule: e.target.value })}
-                      className="w-full bg-[#F5F7F9] border border-slate-200 rounded-lg px-2 py-2 text-slate-900"
+                      className="w-full bg-[#F5F7F9] border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-2 text-slate-900 dark:text-slate-100"
                     >
                       <option value="on">On</option>
                       <option value="before">Before</option>
@@ -1061,32 +1061,32 @@ export const ZohoAutoPayPanel: React.FC<ZohoAutoPayPanelProps> = ({
                 </div>
               )}
               <div>
-                <label className="text-slate-500 block mb-1">Start Date</label>
+                <label className="text-slate-500 dark:text-slate-400 block mb-1">Start Date</label>
                 <input
                   required
                   type="date"
                   value={form.startDate}
                   onChange={(e) => setForm({ ...form, startDate: e.target.value })}
-                  className="w-full bg-[#F5F7F9] border border-slate-200 rounded-lg px-3 py-2 font-mono text-slate-900"
+                  className="w-full bg-[#F5F7F9] border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 font-mono text-slate-900 dark:text-slate-100"
                 />
               </div>
               <div>
-                <label className="text-slate-500 block mb-1">End Date</label>
+                <label className="text-slate-500 dark:text-slate-400 block mb-1">End Date</label>
                 <input
                   required
                   type="date"
                   value={form.endDate}
                   onChange={(e) => setForm({ ...form, endDate: e.target.value })}
-                  className="w-full bg-[#F5F7F9] border border-slate-200 rounded-lg px-3 py-2 font-mono text-slate-900"
+                  className="w-full bg-[#F5F7F9] border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 font-mono text-slate-900 dark:text-slate-100"
                 />
               </div>
               <div className="sm:col-span-2">
-                <label className="text-slate-500 block mb-1">Notes (Optional)</label>
+                <label className="text-slate-500 dark:text-slate-400 block mb-1">Notes (Optional)</label>
                 <input
                   value={form.notes}
                   onChange={(e) => setForm({ ...form, notes: e.target.value })}
                   placeholder="Plan name or internal reference"
-                  className="w-full bg-[#F5F7F9] border border-slate-200 rounded-lg px-3 py-2 text-slate-900"
+                  className="w-full bg-[#F5F7F9] border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-slate-900 dark:text-slate-100"
                 />
               </div>
             </div>
@@ -1095,7 +1095,7 @@ export const ZohoAutoPayPanel: React.FC<ZohoAutoPayPanelProps> = ({
               <button
                 type="button"
                 onClick={() => setShowCreateModal(false)}
-                className="px-4 py-2 rounded-lg border border-slate-200 text-xs text-slate-700 hover:bg-slate-100"
+                className="px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700"
               >
                 Cancel
               </button>
@@ -1116,25 +1116,25 @@ export const ZohoAutoPayPanel: React.FC<ZohoAutoPayPanelProps> = ({
         <div className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-xs flex items-center justify-center p-4">
           <form
             onSubmit={handleSendNotify}
-            className="w-full max-w-md bg-white border border-slate-300/80 rounded-2xl p-6 space-y-4 text-xs"
+            className="w-full max-w-md bg-white dark:bg-slate-900 border border-slate-300/80 rounded-2xl p-6 space-y-4 text-xs"
           >
             <div className="flex items-center justify-between">
-              <h3 className="font-display text-base font-semibold text-slate-900">
+              <h3 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">
                 Send 24h Pre-Debit Notice
               </h3>
               <button
                 type="button"
                 onClick={() => setNotifyTarget(null)}
-                className="text-slate-500 hover:text-slate-900"
+                className="text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <p className="text-slate-500">
-              Mandate <strong className="text-slate-900 font-mono">{notifyTarget.mandateRef}</strong> · NPCI requires notifying customers at least 24 hours before executing a UPI AutoPay debit.
+            <p className="text-slate-500 dark:text-slate-400">
+              Mandate <strong className="text-slate-900 dark:text-slate-100 font-mono">{notifyTarget.mandateRef}</strong> · NPCI requires notifying customers at least 24 hours before executing a UPI AutoPay debit.
             </p>
             <div>
-              <label className="text-slate-500 block mb-1">Debit Amount (INR ₹)</label>
+              <label className="text-slate-500 dark:text-slate-400 block mb-1">Debit Amount (INR ₹)</label>
               <input
                 required
                 type="number"
@@ -1143,24 +1143,24 @@ export const ZohoAutoPayPanel: React.FC<ZohoAutoPayPanelProps> = ({
                 max={notifyTarget.maxAmountPaise / 100}
                 value={notifyAmount}
                 onChange={(e) => setNotifyAmount(e.target.value)}
-                className="w-full bg-[#F5F7F9] border border-slate-200 rounded-lg px-3 py-2 font-mono text-slate-900"
+                className="w-full bg-[#F5F7F9] border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 font-mono text-slate-900 dark:text-slate-100"
               />
             </div>
             <div>
-              <label className="text-slate-500 block mb-1">Scheduled Execution Date</label>
+              <label className="text-slate-500 dark:text-slate-400 block mb-1">Scheduled Execution Date</label>
               <input
                 required
                 type="date"
                 value={notifyDate}
                 onChange={(e) => setNotifyDate(e.target.value)}
-                className="w-full bg-[#F5F7F9] border border-slate-200 rounded-lg px-3 py-2 font-mono text-slate-900"
+                className="w-full bg-[#F5F7F9] border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 font-mono text-slate-900 dark:text-slate-100"
               />
             </div>
             <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"
                 onClick={() => setNotifyTarget(null)}
-                className="px-4 py-2 rounded-lg border border-slate-200 text-slate-700"
+                className="px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300"
               >
                 Cancel
               </button>
@@ -1181,16 +1181,16 @@ export const ZohoAutoPayPanel: React.FC<ZohoAutoPayPanelProps> = ({
         <div className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-xs flex items-center justify-center p-4">
           <form
             onSubmit={handleExecuteDebit}
-            className="w-full max-w-md bg-white border border-slate-300/80 rounded-2xl p-6 space-y-4 text-xs"
+            className="w-full max-w-md bg-white dark:bg-slate-900 border border-slate-300/80 rounded-2xl p-6 space-y-4 text-xs"
           >
             <div className="flex items-center justify-between">
-              <h3 className="font-display text-base font-semibold text-slate-900">
+              <h3 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">
                 Execute UPI AutoPay Debit
               </h3>
               <button
                 type="button"
                 onClick={() => setExecuteTarget(null)}
-                className="text-slate-500 hover:text-slate-900"
+                className="text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -1201,7 +1201,7 @@ export const ZohoAutoPayPanel: React.FC<ZohoAutoPayPanelProps> = ({
               </div>
             )}
             <div>
-              <label className="text-slate-500 block mb-1">Amount (INR ₹)</label>
+              <label className="text-slate-500 dark:text-slate-400 block mb-1">Amount (INR ₹)</label>
               <input
                 required
                 type="number"
@@ -1210,20 +1210,20 @@ export const ZohoAutoPayPanel: React.FC<ZohoAutoPayPanelProps> = ({
                 max={executeTarget.maxAmountPaise / 100}
                 value={executeAmount}
                 onChange={(e) => setExecuteAmount(e.target.value)}
-                className="w-full bg-[#F5F7F9] border border-slate-200 rounded-lg px-3 py-2 font-mono text-slate-900"
+                className="w-full bg-[#F5F7F9] border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 font-mono text-slate-900 dark:text-slate-100"
               />
             </div>
             <div>
-              <label className="text-slate-500 block mb-1">Invoice Number</label>
+              <label className="text-slate-500 dark:text-slate-400 block mb-1">Invoice Number</label>
               <input
                 required
                 value={executeInvoice}
                 onChange={(e) => setExecuteInvoice(e.target.value)}
-                className="w-full bg-[#F5F7F9] border border-slate-200 rounded-lg px-3 py-2 font-mono text-slate-900"
+                className="w-full bg-[#F5F7F9] border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 font-mono text-slate-900 dark:text-slate-100"
               />
             </div>
             {executeTarget.lastNotificationId && (
-              <label className="flex items-center gap-2 text-slate-700 cursor-pointer">
+              <label className="flex items-center gap-2 text-slate-700 dark:text-slate-300 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={useLastNotif}
@@ -1238,7 +1238,7 @@ export const ZohoAutoPayPanel: React.FC<ZohoAutoPayPanelProps> = ({
               <button
                 type="button"
                 onClick={() => setExecuteTarget(null)}
-                className="px-4 py-2 rounded-lg border border-slate-200 text-slate-700"
+                className="px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300"
               >
                 Cancel
               </button>
@@ -1257,40 +1257,40 @@ export const ZohoAutoPayPanel: React.FC<ZohoAutoPayPanelProps> = ({
       {/* Mandate Event Log Modal */}
       {eventsTarget && (
         <div className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="w-full max-w-lg bg-white border border-slate-300/80 rounded-2xl p-6 space-y-4 max-h-[85vh] overflow-y-auto">
+          <div className="w-full max-w-lg bg-white dark:bg-slate-900 border border-slate-300/80 rounded-2xl p-6 space-y-4 max-h-[85vh] overflow-y-auto">
             <div className="flex items-center justify-between">
               <div>
-                <h3 className="font-display text-base font-semibold text-slate-900">
+                <h3 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">
                   Mandate Event Log
                 </h3>
-                <p className="text-[11px] font-mono text-slate-500">{eventsTarget.mandateRef}</p>
+                <p className="text-[11px] font-mono text-slate-500 dark:text-slate-400">{eventsTarget.mandateRef}</p>
               </div>
               <button
                 type="button"
                 onClick={() => setEventsTarget(null)}
-                className="text-slate-500 hover:text-slate-900"
+                className="text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
             {(!eventsTarget.events || eventsTarget.events.length === 0) ? (
-              <p className="text-xs text-slate-500 py-6 text-center">No events recorded yet.</p>
+              <p className="text-xs text-slate-500 dark:text-slate-400 py-6 text-center">No events recorded yet.</p>
             ) : (
               <div className="space-y-2.5">
                 {eventsTarget.events.map((ev) => (
                   <div
                     key={ev.id}
-                    className="p-3 rounded-xl bg-[#F5F7F9] border border-slate-200 text-xs space-y-1"
+                    className="p-3 rounded-xl bg-[#F5F7F9] border border-slate-200 dark:border-slate-700 text-xs space-y-1"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono text-emerald-700 font-medium">{ev.eventType}</span>
-                      <span className="text-[10px] font-mono text-slate-500">
+                      <span className="font-mono text-emerald-700 dark:text-emerald-400 font-medium">{ev.eventType}</span>
+                      <span className="text-[10px] font-mono text-slate-500 dark:text-slate-400">
                         {new Date(ev.createdAt).toLocaleString()}
                       </span>
                     </div>
-                    <p className="text-slate-700">{ev.message}</p>
-                    <div className="text-[10px] font-mono text-slate-500 flex items-center gap-3">
+                    <p className="text-slate-700 dark:text-slate-300">{ev.message}</p>
+                    <div className="text-[10px] font-mono text-slate-500 dark:text-slate-400 flex items-center gap-3">
                       <span>Status: {ev.status}</span>
                       {ev.externalId && <span>Ref: {ev.externalId}</span>}
                       {ev.amountPaise ? <span>{formatINR(ev.amountPaise)}</span> : null}

@@ -152,16 +152,16 @@ export const ZohoCheckoutSuitePanel: React.FC<ZohoCheckoutSuitePanelProps> = ({
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
+          <h2 className="text-base font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
             <Sparkles className="w-4 h-4 text-emerald-600" />
             Checkout Page Builder, Coupons &amp; Branding
           </h2>
-          <p className="text-xs text-slate-500 mt-0.5">
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
             Create promo coupons, customize hosted checkout themes &amp; logos, and set default thank-you messages &amp; post-payment redirect URLs
           </p>
         </div>
 
-        <div className="inline-flex rounded-xl bg-white border border-slate-200 p-1">
+        <div className="inline-flex rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 p-1">
           <button
             type="button"
             onClick={() => setSubTab('COUPONS')}
@@ -192,9 +192,9 @@ export const ZohoCheckoutSuitePanel: React.FC<ZohoCheckoutSuitePanelProps> = ({
       {subTab === 'COUPONS' ? (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           {/* Coupons Table */}
-          <div className="lg:col-span-8 bg-white border border-slate-200 rounded-xl overflow-hidden">
-            <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
-              <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wider">
+          <div className="lg:col-span-8 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-700 flex items-center justify-between">
+              <h3 className="text-xs font-bold text-slate-900 dark:text-slate-100 uppercase tracking-wider">
                 Active &amp; Scheduled Promo Codes
               </h3>
               <span className="text-[11px] font-mono text-emerald-600">
@@ -203,7 +203,7 @@ export const ZohoCheckoutSuitePanel: React.FC<ZohoCheckoutSuitePanelProps> = ({
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
-                <thead className="bg-slate-50/90 text-slate-500 border-b border-slate-200">
+                <thead className="bg-slate-50/90 text-slate-500 dark:text-slate-400 border-b border-slate-200 dark:border-slate-700">
                   <tr>
                     <th className="px-4 py-3">Code</th>
                     <th className="px-4 py-3">Discount</th>
@@ -216,7 +216,7 @@ export const ZohoCheckoutSuitePanel: React.FC<ZohoCheckoutSuitePanelProps> = ({
                 <tbody className="divide-y divide-slate-200/80">
                   {couponsList.length === 0 ? (
                     <tr>
-                      <td colSpan={6} className="px-4 py-10 text-center text-slate-500">
+                      <td colSpan={6} className="px-4 py-10 text-center text-slate-500 dark:text-slate-400">
                         No promo coupons created yet. Create one on the right to offer percentage or flat discounts at checkout.
                       </td>
                     </tr>
@@ -224,28 +224,28 @@ export const ZohoCheckoutSuitePanel: React.FC<ZohoCheckoutSuitePanelProps> = ({
                     couponsList.map((c: any) => (
                       <tr key={c.id} className="hover:bg-slate-800/30">
                         <td className="px-4 py-3">
-                          <div className="font-mono font-bold text-emerald-700">{c.code}</div>
-                          <div className="text-[11px] text-slate-500">{c.description}</div>
+                          <div className="font-mono font-bold text-emerald-700 dark:text-emerald-400">{c.code}</div>
+                          <div className="text-[11px] text-slate-500 dark:text-slate-400">{c.description}</div>
                         </td>
-                        <td className="px-4 py-3 font-mono text-slate-900">
+                        <td className="px-4 py-3 font-mono text-slate-900 dark:text-slate-100">
                           {c.discountType === 'PERCENTAGE'
                             ? `${c.discountValue}% OFF`
                             : `₹${((c.discountValue || 0) / 100).toLocaleString('en-IN')} FLAT`}
                           {c.maxDiscountPaise ? (
-                            <div className="text-[10px] text-slate-500">
+                            <div className="text-[10px] text-slate-500 dark:text-slate-400">
                               Cap: ₹{(c.maxDiscountPaise / 100).toLocaleString('en-IN')}
                             </div>
                           ) : null}
                         </td>
-                        <td className="px-4 py-3 font-mono text-slate-700">
+                        <td className="px-4 py-3 font-mono text-slate-700 dark:text-slate-300">
                           {c.minOrderPaise > 0
                             ? `₹${(c.minOrderPaise / 100).toLocaleString('en-IN')}`
                             : 'No Min'}
                         </td>
-                        <td className="px-4 py-3 font-mono text-slate-700">
+                        <td className="px-4 py-3 font-mono text-slate-700 dark:text-slate-300">
                           {c.usedCount} / {c.usageLimit}
                           {c.expiresAt && (
-                            <div className="text-[10px] text-slate-500">
+                            <div className="text-[10px] text-slate-500 dark:text-slate-400">
                               Exp: {new Date(c.expiresAt).toLocaleDateString()}
                             </div>
                           )}
@@ -266,14 +266,14 @@ export const ZohoCheckoutSuitePanel: React.FC<ZohoCheckoutSuitePanelProps> = ({
                             <button
                               type="button"
                               onClick={() => handleToggleCoupon(c)}
-                              className="px-2 py-1 text-[10px] rounded bg-slate-100 hover:bg-slate-200 text-slate-800"
+                              className="px-2 py-1 text-[10px] rounded bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200"
                             >
                               {c.active ? 'Pause' : 'Activate'}
                             </button>
                             <button
                               type="button"
                               onClick={() => handleDeleteCoupon(c)}
-                              className="p-1.5 rounded bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200"
+                              className="p-1.5 rounded bg-rose-50 dark:bg-rose-950/35 hover:bg-rose-100 text-rose-700 dark:text-rose-400 border border-rose-200 dark:border-rose-800/70"
                               title="Delete coupon"
                             >
                               <Trash2 className="w-3 h-3" />
@@ -291,14 +291,14 @@ export const ZohoCheckoutSuitePanel: React.FC<ZohoCheckoutSuitePanelProps> = ({
           {/* Create Coupon Form */}
           <form
             onSubmit={handleCreateCoupon}
-            className="lg:col-span-4 bg-white border border-slate-200 rounded-xl p-5 space-y-3.5 text-xs h-fit"
+            className="lg:col-span-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl p-5 space-y-3.5 text-xs h-fit"
           >
-            <h3 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+            <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
               <Plus className="w-4 h-4 text-emerald-600" />
               Create Promo Coupon
             </h3>
             <div>
-              <label className="text-slate-500 block mb-1">Coupon Code *</label>
+              <label className="text-slate-500 dark:text-slate-400 block mb-1">Coupon Code *</label>
               <input
                 type="text"
                 required
@@ -307,35 +307,35 @@ export const ZohoCheckoutSuitePanel: React.FC<ZohoCheckoutSuitePanelProps> = ({
                   setCouponForm({ ...couponForm, code: e.target.value.toUpperCase() })
                 }
                 placeholder="e.g. LAUNCH20"
-                className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-900 font-mono uppercase"
+                className="w-full bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-slate-900 dark:text-slate-100 font-mono uppercase"
               />
             </div>
             <div>
-              <label className="text-slate-500 block mb-1">Description</label>
+              <label className="text-slate-500 dark:text-slate-400 block mb-1">Description</label>
               <input
                 type="text"
                 value={couponForm.description}
                 onChange={(e) => setCouponForm({ ...couponForm, description: e.target.value })}
                 placeholder="20% Launch Offer"
-                className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-900"
+                className="w-full bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-slate-900 dark:text-slate-100"
               />
             </div>
             <div className="grid grid-cols-2 gap-2.5">
               <div>
-                <label className="text-slate-500 block mb-1">Discount Type</label>
+                <label className="text-slate-500 dark:text-slate-400 block mb-1">Discount Type</label>
                 <select
                   value={couponForm.discountType}
                   onChange={(e) =>
                     setCouponForm({ ...couponForm, discountType: e.target.value as any })
                   }
-                  className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-900"
+                  className="w-full bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-slate-900 dark:text-slate-100"
                 >
                   <option value="PERCENTAGE">Percentage (%)</option>
                   <option value="FLAT">Flat Amount (₹)</option>
                 </select>
               </div>
               <div>
-                <label className="text-slate-500 block mb-1">
+                <label className="text-slate-500 dark:text-slate-400 block mb-1">
                   {couponForm.discountType === 'PERCENTAGE' ? 'Percent (%)' : 'Flat Off (₹)'}
                 </label>
                 <input
@@ -345,23 +345,23 @@ export const ZohoCheckoutSuitePanel: React.FC<ZohoCheckoutSuitePanelProps> = ({
                   max={couponForm.discountType === 'PERCENTAGE' ? 100 : 1000000}
                   value={couponForm.discountValue}
                   onChange={(e) => setCouponForm({ ...couponForm, discountValue: e.target.value })}
-                  className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-900 font-mono"
+                  className="w-full bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-slate-900 dark:text-slate-100 font-mono"
                 />
               </div>
             </div>
             <div className="grid grid-cols-2 gap-2.5">
               <div>
-                <label className="text-slate-500 block mb-1">Min Order (₹)</label>
+                <label className="text-slate-500 dark:text-slate-400 block mb-1">Min Order (₹)</label>
                 <input
                   type="number"
                   min={0}
                   value={couponForm.minOrderRupees}
                   onChange={(e) => setCouponForm({ ...couponForm, minOrderRupees: e.target.value })}
-                  className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-900 font-mono"
+                  className="w-full bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-slate-900 dark:text-slate-100 font-mono"
                 />
               </div>
               <div>
-                <label className="text-slate-500 block mb-1">Max Cap (₹, opt)</label>
+                <label className="text-slate-500 dark:text-slate-400 block mb-1">Max Cap (₹, opt)</label>
                 <input
                   type="number"
                   min={0}
@@ -370,28 +370,28 @@ export const ZohoCheckoutSuitePanel: React.FC<ZohoCheckoutSuitePanelProps> = ({
                     setCouponForm({ ...couponForm, maxDiscountRupees: e.target.value })
                   }
                   placeholder="Unlimited"
-                  className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-900 font-mono"
+                  className="w-full bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-slate-900 dark:text-slate-100 font-mono"
                 />
               </div>
             </div>
             <div className="grid grid-cols-2 gap-2.5">
               <div>
-                <label className="text-slate-500 block mb-1">Redemption Limit</label>
+                <label className="text-slate-500 dark:text-slate-400 block mb-1">Redemption Limit</label>
                 <input
                   type="number"
                   min={1}
                   value={couponForm.usageLimit}
                   onChange={(e) => setCouponForm({ ...couponForm, usageLimit: e.target.value })}
-                  className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-900 font-mono"
+                  className="w-full bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-slate-900 dark:text-slate-100 font-mono"
                 />
               </div>
               <div>
-                <label className="text-slate-500 block mb-1">Expiry Date (opt)</label>
+                <label className="text-slate-500 dark:text-slate-400 block mb-1">Expiry Date (opt)</label>
                 <input
                   type="date"
                   value={couponForm.expiresAt}
                   onChange={(e) => setCouponForm({ ...couponForm, expiresAt: e.target.value })}
-                  className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-900"
+                  className="w-full bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-slate-900 dark:text-slate-100"
                 />
               </div>
             </div>
@@ -409,13 +409,13 @@ export const ZohoCheckoutSuitePanel: React.FC<ZohoCheckoutSuitePanelProps> = ({
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           <form
             onSubmit={handleSaveBranding}
-            className="lg:col-span-7 bg-white border border-slate-200 rounded-xl p-6 space-y-5 text-xs"
+            className="lg:col-span-7 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl p-6 space-y-5 text-xs"
           >
-            <h3 className="text-sm font-bold text-slate-900">Global Hosted Checkout Theme &amp; Branding</h3>
+            <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">Global Hosted Checkout Theme &amp; Branding</h3>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="text-slate-500 block mb-1">Checkout Theme Mode</label>
+                <label className="text-slate-500 dark:text-slate-400 block mb-1">Checkout Theme Mode</label>
                 <div className="grid grid-cols-2 gap-2">
                   {(['DARK', 'LIGHT'] as const).map((mode) => (
                     <button
@@ -435,7 +435,7 @@ export const ZohoCheckoutSuitePanel: React.FC<ZohoCheckoutSuitePanelProps> = ({
               </div>
 
               <div>
-                <label className="text-slate-500 block mb-1">Brand Accent Color</label>
+                <label className="text-slate-500 dark:text-slate-400 block mb-1">Brand Accent Color</label>
                 <div className="flex flex-wrap gap-2">
                   {(Object.keys(ACCENT_STYLES) as ZohoAccentColor[]).map((colorKey) => (
                     <button
@@ -451,7 +451,7 @@ export const ZohoCheckoutSuitePanel: React.FC<ZohoCheckoutSuitePanelProps> = ({
                       title={ACCENT_STYLES[colorKey].label}
                     >
                       {branding.accentColor === colorKey && (
-                        <CheckCircle2 className="w-4 h-4 text-slate-900" />
+                        <CheckCircle2 className="w-4 h-4 text-slate-900 dark:text-slate-100" />
                       )}
                     </button>
                   ))}
@@ -461,17 +461,17 @@ export const ZohoCheckoutSuitePanel: React.FC<ZohoCheckoutSuitePanelProps> = ({
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="text-slate-500 block mb-1">Brand Logo URL (HTTPS)</label>
+                <label className="text-slate-500 dark:text-slate-400 block mb-1">Brand Logo URL (HTTPS)</label>
                 <input
                   type="url"
                   value={branding.logoUrl}
                   onChange={(e) => setBranding({ ...branding, logoUrl: e.target.value })}
                   placeholder="https://yourdomain.com/logo.png"
-                  className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-900 font-mono"
+                  className="w-full bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-slate-900 dark:text-slate-100 font-mono"
                 />
               </div>
               <div>
-                <label className="text-slate-500 block mb-1">Default Pay Button Label</label>
+                <label className="text-slate-500 dark:text-slate-400 block mb-1">Default Pay Button Label</label>
                 <input
                   type="text"
                   value={branding.defaultButtonLabel}
@@ -479,37 +479,37 @@ export const ZohoCheckoutSuitePanel: React.FC<ZohoCheckoutSuitePanelProps> = ({
                     setBranding({ ...branding, defaultButtonLabel: e.target.value })
                   }
                   placeholder="Pay Securely"
-                  className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-900"
+                  className="w-full bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-slate-900 dark:text-slate-100"
                 />
               </div>
             </div>
 
             <div>
-              <label className="text-slate-500 block mb-1">Checkout Header Tagline</label>
+              <label className="text-slate-500 dark:text-slate-400 block mb-1">Checkout Header Tagline</label>
               <input
                 type="text"
                 value={branding.headerTagline}
                 onChange={(e) => setBranding({ ...branding, headerTagline: e.target.value })}
-                className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-900"
+                className="w-full bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-slate-900 dark:text-slate-100"
               />
             </div>
 
-            <div className="border-t border-slate-200 pt-4 space-y-3">
-              <div className="font-semibold text-slate-900">Default Thank-You Page &amp; Auto-Redirect</div>
+            <div className="border-t border-slate-200 dark:border-slate-700 pt-4 space-y-3">
+              <div className="font-semibold text-slate-900 dark:text-slate-100">Default Thank-You Page &amp; Auto-Redirect</div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="text-slate-500 block mb-1">Thank-You Headline</label>
+                  <label className="text-slate-500 dark:text-slate-400 block mb-1">Thank-You Headline</label>
                   <input
                     type="text"
                     value={branding.defaultThankYouTitle}
                     onChange={(e) =>
                       setBranding({ ...branding, defaultThankYouTitle: e.target.value })
                     }
-                    className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-900"
+                    className="w-full bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-slate-900 dark:text-slate-100"
                   />
                 </div>
                 <div>
-                  <label className="text-slate-500 block mb-1">
+                  <label className="text-slate-500 dark:text-slate-400 block mb-1">
                     Default Redirect URL (Optional https://...)
                   </label>
                   <input
@@ -519,41 +519,41 @@ export const ZohoCheckoutSuitePanel: React.FC<ZohoCheckoutSuitePanelProps> = ({
                       setBranding({ ...branding, defaultRedirectUrl: e.target.value })
                     }
                     placeholder="https://yourwebsite.com/order-success"
-                    className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-900 font-mono"
+                    className="w-full bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-slate-900 dark:text-slate-100 font-mono"
                   />
                 </div>
               </div>
               <div>
-                <label className="text-slate-500 block mb-1">Thank-You Message</label>
+                <label className="text-slate-500 dark:text-slate-400 block mb-1">Thank-You Message</label>
                 <textarea
                   rows={2}
                   value={branding.defaultThankYouMessage}
                   onChange={(e) =>
                     setBranding({ ...branding, defaultThankYouMessage: e.target.value })
                   }
-                  className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-900"
+                  className="w-full bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-slate-900 dark:text-slate-100"
                 />
               </div>
             </div>
 
             <div className="flex flex-wrap gap-5">
-              <label className="inline-flex items-center gap-2 text-slate-700 cursor-pointer">
+              <label className="inline-flex items-center gap-2 text-slate-700 dark:text-slate-300 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={branding.showCouponBox}
                   onChange={(e) => setBranding({ ...branding, showCouponBox: e.target.checked })}
-                  className="rounded border-slate-300"
+                  className="rounded border-slate-300 dark:border-slate-600"
                 />
                 Show Coupon Code Box by default
               </label>
-              <label className="inline-flex items-center gap-2 text-slate-700 cursor-pointer">
+              <label className="inline-flex items-center gap-2 text-slate-700 dark:text-slate-300 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={branding.showSecurityBadges}
                   onChange={(e) =>
                     setBranding({ ...branding, showSecurityBadges: e.target.checked })
                   }
-                  className="rounded border-slate-300"
+                  className="rounded border-slate-300 dark:border-slate-600"
                 />
                 Show SSL &amp; PCI-DSS Trust Badges
               </label>
@@ -570,7 +570,7 @@ export const ZohoCheckoutSuitePanel: React.FC<ZohoCheckoutSuitePanelProps> = ({
 
           {/* Live Mini Preview */}
           <div className="lg:col-span-5 space-y-3">
-            <div className="text-xs font-bold uppercase tracking-wider text-slate-500">
+            <div className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
               Live Checkout Page Preview
             </div>
             <div
@@ -590,7 +590,7 @@ export const ZohoCheckoutSuitePanel: React.FC<ZohoCheckoutSuitePanelProps> = ({
                   />
                 ) : (
                   <div
-                    className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-900 font-bold text-sm"
+                    className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-900 dark:text-slate-100 font-bold text-sm"
                     style={{ backgroundColor: activeAccent.hex }}
                   >
                     A
@@ -629,7 +629,7 @@ export const ZohoCheckoutSuitePanel: React.FC<ZohoCheckoutSuitePanelProps> = ({
 
               <button
                 type="button"
-                className="w-full py-2.5 rounded-xl text-xs font-bold text-slate-900 shadow-md"
+                className="w-full py-2.5 rounded-xl text-xs font-bold text-slate-900 dark:text-slate-100 shadow-md"
                 style={{ backgroundColor: activeAccent.hex }}
               >
                 {branding.defaultButtonLabel || 'Pay Securely'} · ₹2,499.00

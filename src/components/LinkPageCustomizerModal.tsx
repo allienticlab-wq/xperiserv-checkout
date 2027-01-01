@@ -126,22 +126,22 @@ export const LinkPageCustomizerModal: React.FC<LinkPageCustomizerModalProps> = (
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="bg-white border border-slate-300 rounded-2xl w-full max-w-3xl overflow-hidden shadow-2xl flex flex-col max-h-[90vh]">
+      <div className="bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 rounded-2xl w-full max-w-3xl overflow-hidden shadow-2xl flex flex-col max-h-[90vh]">
         {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 shrink-0">
+        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 dark:border-slate-700 shrink-0">
           <div>
-            <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+            <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
               <Sliders className="w-4 h-4 text-emerald-600" />
               Customize Payment Page — /pay/{link.linkToken}
             </h3>
-            <p className="text-[11px] text-slate-500 mt-0.5">
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
               {productName} · Configure pricing mode, custom checkout fields, theme, thank-you message &amp; redirect URL
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100"
+            className="p-1.5 rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-700"
           >
             <X className="w-4 h-4" />
           </button>
@@ -151,7 +151,7 @@ export const LinkPageCustomizerModal: React.FC<LinkPageCustomizerModalProps> = (
         <div className="p-6 space-y-6 overflow-y-auto text-xs">
           {/* 1. Pricing & Billing Mode */}
           <div className="space-y-3">
-            <h4 className="font-bold text-slate-900 flex items-center gap-1.5">
+            <h4 className="font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
               <IndianRupee className="w-3.5 h-3.5 text-emerald-600" />
               1. Payment Type (Fixed Price, Customer-Entered Amount / Donations, or Recurring Plan)
             </h4>
@@ -183,16 +183,16 @@ export const LinkPageCustomizerModal: React.FC<LinkPageCustomizerModalProps> = (
                       : 'bg-slate-50 border-slate-200 text-slate-700 hover:border-slate-300'
                   }`}
                 >
-                  <div className="font-bold text-slate-900">{m.title}</div>
-                  <div className="text-[11px] text-slate-500 mt-0.5">{m.desc}</div>
+                  <div className="font-bold text-slate-900 dark:text-slate-100">{m.title}</div>
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">{m.desc}</div>
                 </button>
               ))}
             </div>
 
             {cfg.pricingMode === 'CUSTOMER_AMOUNT' && (
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-slate-50 border border-slate-200 rounded-xl p-4">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-xl p-4">
                 <div>
-                  <label className="text-slate-500 block mb-1">Minimum Amount (₹)</label>
+                  <label className="text-slate-500 dark:text-slate-400 block mb-1">Minimum Amount (₹)</label>
                   <input
                     type="number"
                     min={1}
@@ -203,11 +203,11 @@ export const LinkPageCustomizerModal: React.FC<LinkPageCustomizerModalProps> = (
                         minAmountPaise: Math.max(100, Math.round(Number(e.target.value || 1) * 100)),
                       }))
                     }
-                    className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 font-mono"
+                    className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 rounded-lg px-3 py-2 text-slate-900 dark:text-slate-100 font-mono"
                   />
                 </div>
                 <div>
-                  <label className="text-slate-500 block mb-1">Maximum Amount (₹)</label>
+                  <label className="text-slate-500 dark:text-slate-400 block mb-1">Maximum Amount (₹)</label>
                   <input
                     type="number"
                     min={1}
@@ -218,26 +218,26 @@ export const LinkPageCustomizerModal: React.FC<LinkPageCustomizerModalProps> = (
                         maxAmountPaise: Math.max(100, Math.round(Number(e.target.value || 500000) * 100)),
                       }))
                     }
-                    className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 font-mono"
+                    className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 rounded-lg px-3 py-2 text-slate-900 dark:text-slate-100 font-mono"
                   />
                 </div>
                 <div>
-                  <label className="text-slate-500 block mb-1">Quick-Pick Chips (₹, comma-sep)</label>
+                  <label className="text-slate-500 dark:text-slate-400 block mb-1">Quick-Pick Chips (₹, comma-sep)</label>
                   <input
                     type="text"
                     value={suggestedInput}
                     onChange={(e) => setSuggestedInput(e.target.value)}
                     placeholder="500, 1000, 2500, 5000"
-                    className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 font-mono"
+                    className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 rounded-lg px-3 py-2 text-slate-900 dark:text-slate-100 font-mono"
                   />
                 </div>
               </div>
             )}
 
             {cfg.pricingMode === 'RECURRING' && (
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-slate-50 border border-slate-200 rounded-xl p-4">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-xl p-4">
                 <div>
-                  <label className="text-slate-500 block mb-1 flex items-center gap-1">
+                  <label className="text-slate-500 dark:text-slate-400 block mb-1 flex items-center gap-1">
                     <Repeat className="w-3 h-3 text-emerald-600" />
                     Billing Frequency
                   </label>
@@ -246,7 +246,7 @@ export const LinkPageCustomizerModal: React.FC<LinkPageCustomizerModalProps> = (
                     onChange={(e) =>
                       setCfg((prev) => ({ ...prev, billingFrequency: e.target.value as any }))
                     }
-                    className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900"
+                    className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 rounded-lg px-3 py-2 text-slate-900 dark:text-slate-100"
                   >
                     <option value="WEEKLY">Weekly</option>
                     <option value="MONTHLY">Monthly</option>
@@ -255,7 +255,7 @@ export const LinkPageCustomizerModal: React.FC<LinkPageCustomizerModalProps> = (
                   </select>
                 </div>
                 <div>
-                  <label className="text-slate-500 block mb-1">Billing Cycles (0 = Auto-Renew)</label>
+                  <label className="text-slate-500 dark:text-slate-400 block mb-1">Billing Cycles (0 = Auto-Renew)</label>
                   <input
                     type="number"
                     min={0}
@@ -267,11 +267,11 @@ export const LinkPageCustomizerModal: React.FC<LinkPageCustomizerModalProps> = (
                         billingCycles: Math.max(0, Math.round(Number(e.target.value || 0))),
                       }))
                     }
-                    className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 font-mono"
+                    className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 rounded-lg px-3 py-2 text-slate-900 dark:text-slate-100 font-mono"
                   />
                 </div>
                 <div>
-                  <label className="text-slate-500 block mb-1">One-Time Setup Fee (₹)</label>
+                  <label className="text-slate-500 dark:text-slate-400 block mb-1">One-Time Setup Fee (₹)</label>
                   <input
                     type="number"
                     min={0}
@@ -282,7 +282,7 @@ export const LinkPageCustomizerModal: React.FC<LinkPageCustomizerModalProps> = (
                         setupFeePaise: Math.max(0, Math.round(Number(e.target.value || 0) * 100)),
                       }))
                     }
-                    className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 font-mono"
+                    className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 rounded-lg px-3 py-2 text-slate-900 dark:text-slate-100 font-mono"
                   />
                 </div>
               </div>
@@ -290,8 +290,8 @@ export const LinkPageCustomizerModal: React.FC<LinkPageCustomizerModalProps> = (
           </div>
 
           {/* 2. Custom Checkout Fields Builder */}
-          <div className="space-y-3 border-t border-slate-200 pt-5">
-            <h4 className="font-bold text-slate-900 flex items-center gap-1.5">
+          <div className="space-y-3 border-t border-slate-200 dark:border-slate-700 pt-5">
+            <h4 className="font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
               <Sparkles className="w-3.5 h-3.5 text-emerald-600" />
               2. Custom Checkout Form Fields (Collect extra customer info before payment)
             </h4>
@@ -301,18 +301,18 @@ export const LinkPageCustomizerModal: React.FC<LinkPageCustomizerModalProps> = (
                 {cfg.customFields.map((f) => (
                   <div
                     key={f.id}
-                    className="flex items-center justify-between gap-3 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2"
+                    className="flex items-center justify-between gap-3 bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2"
                   >
                     <div className="min-w-0">
-                      <span className="font-semibold text-slate-900">{f.label}</span>
-                      <span className="ml-2 text-[10px] font-mono uppercase px-1.5 py-0.5 rounded bg-slate-100 text-slate-700">
+                      <span className="font-semibold text-slate-900 dark:text-slate-100">{f.label}</span>
+                      <span className="ml-2 text-[10px] font-mono uppercase px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
                         {f.type}
                       </span>
                       {f.required && (
                         <span className="ml-1.5 text-[10px] font-mono text-rose-600">REQUIRED</span>
                       )}
                       {f.type === 'select' && f.options && f.options.length > 0 && (
-                        <span className="ml-2 text-[11px] text-slate-500">
+                        <span className="ml-2 text-[11px] text-slate-500 dark:text-slate-400">
                           Options: {f.options.join(', ')}
                         </span>
                       )}
@@ -320,7 +320,7 @@ export const LinkPageCustomizerModal: React.FC<LinkPageCustomizerModalProps> = (
                     <button
                       type="button"
                       onClick={() => handleRemoveField(f.id)}
-                      className="p-1 text-rose-600 hover:text-slate-900 rounded"
+                      className="p-1 text-rose-600 hover:text-slate-900 dark:hover:text-slate-100 rounded"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
@@ -329,19 +329,19 @@ export const LinkPageCustomizerModal: React.FC<LinkPageCustomizerModalProps> = (
               </div>
             )}
 
-            <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-2.5">
+            <div className="bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-xl p-3.5 space-y-2.5">
               <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
                 <input
                   type="text"
                   value={newFieldLabel}
                   onChange={(e) => setNewFieldLabel(e.target.value)}
                   placeholder="Field label (e.g. Website Domain)"
-                  className="sm:col-span-2 bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900"
+                  className="sm:col-span-2 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 rounded-lg px-3 py-2 text-slate-900 dark:text-slate-100"
                 />
                 <select
                   value={newFieldType}
                   onChange={(e) => setNewFieldType(e.target.value as any)}
-                  className="bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900"
+                  className="bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 rounded-lg px-3 py-2 text-slate-900 dark:text-slate-100"
                 >
                   <option value="text">Text Input</option>
                   <option value="email">Email</option>
@@ -350,12 +350,12 @@ export const LinkPageCustomizerModal: React.FC<LinkPageCustomizerModalProps> = (
                   <option value="checkbox">Checkbox</option>
                   <option value="date">Date</option>
                 </select>
-                <label className="flex items-center gap-2 px-2 text-slate-700 cursor-pointer">
+                <label className="flex items-center gap-2 px-2 text-slate-700 dark:text-slate-300 cursor-pointer">
                   <input
                     type="checkbox"
                     checked={newFieldRequired}
                     onChange={(e) => setNewFieldRequired(e.target.checked)}
-                    className="rounded border-slate-300"
+                    className="rounded border-slate-300 dark:border-slate-600"
                   />
                   Required
                 </label>
@@ -366,12 +366,12 @@ export const LinkPageCustomizerModal: React.FC<LinkPageCustomizerModalProps> = (
                   value={newFieldPlaceholder}
                   onChange={(e) => setNewFieldPlaceholder(e.target.value)}
                   placeholder="Placeholder hint (optional)"
-                  className="sm:col-span-2 bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900"
+                  className="sm:col-span-2 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 rounded-lg px-3 py-2 text-slate-900 dark:text-slate-100"
                 />
                 <button
                   type="button"
                   onClick={handleAddCustomField}
-                  className="inline-flex items-center justify-center gap-1.5 bg-slate-100 hover:bg-slate-200 text-emerald-700 font-semibold rounded-lg px-3 py-2 border border-slate-300"
+                  className="inline-flex items-center justify-center gap-1.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-emerald-700 dark:text-emerald-400 font-semibold rounded-lg px-3 py-2 border border-slate-300 dark:border-slate-600"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   Add Field
@@ -383,21 +383,21 @@ export const LinkPageCustomizerModal: React.FC<LinkPageCustomizerModalProps> = (
                   value={newFieldOptions}
                   onChange={(e) => setNewFieldOptions(e.target.value)}
                   placeholder="Dropdown options separated by commas (e.g. Starter, Growth, Enterprise)"
-                  className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900"
+                  className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 rounded-lg px-3 py-2 text-slate-900 dark:text-slate-100"
                 />
               )}
             </div>
           </div>
 
           {/* 3. Theme, Accent, Button Label & Options */}
-          <div className="space-y-3 border-t border-slate-200 pt-5">
-            <h4 className="font-bold text-slate-900 flex items-center gap-1.5">
+          <div className="space-y-3 border-t border-slate-200 dark:border-slate-700 pt-5">
+            <h4 className="font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
               <Palette className="w-3.5 h-3.5 text-emerald-600" />
               3. Page Appearance &amp; Checkout Options
             </h4>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
-                <label className="text-slate-500 block mb-1">Checkout Theme Override</label>
+                <label className="text-slate-500 dark:text-slate-400 block mb-1">Checkout Theme Override</label>
                 <select
                   value={cfg.themeMode || ''}
                   onChange={(e) =>
@@ -406,7 +406,7 @@ export const LinkPageCustomizerModal: React.FC<LinkPageCustomizerModalProps> = (
                       themeMode: e.target.value ? (e.target.value as any) : undefined,
                     }))
                   }
-                  className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-900"
+                  className="w-full bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-slate-900 dark:text-slate-100"
                 >
                   <option value="">Use Global Theme</option>
                   <option value="DARK">Dark Slate Mode</option>
@@ -414,7 +414,7 @@ export const LinkPageCustomizerModal: React.FC<LinkPageCustomizerModalProps> = (
                 </select>
               </div>
               <div>
-                <label className="text-slate-500 block mb-1">Accent Color Override</label>
+                <label className="text-slate-500 dark:text-slate-400 block mb-1">Accent Color Override</label>
                 <select
                   value={cfg.accentColor || ''}
                   onChange={(e) =>
@@ -423,7 +423,7 @@ export const LinkPageCustomizerModal: React.FC<LinkPageCustomizerModalProps> = (
                       accentColor: e.target.value ? (e.target.value as ZohoAccentColor) : undefined,
                     }))
                   }
-                  className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-900"
+                  className="w-full bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-slate-900 dark:text-slate-100"
                 >
                   <option value="">Use Global Accent</option>
                   {Object.entries(ACCENT_STYLES).map(([k, v]) => (
@@ -434,44 +434,44 @@ export const LinkPageCustomizerModal: React.FC<LinkPageCustomizerModalProps> = (
                 </select>
               </div>
               <div>
-                <label className="text-slate-500 block mb-1">Custom Pay Button Label</label>
+                <label className="text-slate-500 dark:text-slate-400 block mb-1">Custom Pay Button Label</label>
                 <input
                   type="text"
                   value={cfg.buttonLabel || ''}
                   onChange={(e) => setCfg((prev) => ({ ...prev, buttonLabel: e.target.value }))}
                   placeholder="e.g. Subscribe Now / Donate"
-                  className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-900"
+                  className="w-full bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-slate-900 dark:text-slate-100"
                 />
               </div>
             </div>
 
             <div className="flex flex-wrap gap-5 pt-1">
-              <label className="inline-flex items-center gap-2 text-slate-700 cursor-pointer">
+              <label className="inline-flex items-center gap-2 text-slate-700 dark:text-slate-300 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={cfg.allowCoupons}
                   onChange={(e) => setCfg((prev) => ({ ...prev, allowCoupons: e.target.checked }))}
-                  className="rounded border-slate-300"
+                  className="rounded border-slate-300 dark:border-slate-600"
                 />
                 Allow Coupon Codes on this link
               </label>
-              <label className="inline-flex items-center gap-2 text-slate-700 cursor-pointer">
+              <label className="inline-flex items-center gap-2 text-slate-700 dark:text-slate-300 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={cfg.collectGstin}
                   onChange={(e) => setCfg((prev) => ({ ...prev, collectGstin: e.target.checked }))}
-                  className="rounded border-slate-300"
+                  className="rounded border-slate-300 dark:border-slate-600"
                 />
                 Show Company &amp; GSTIN fields
               </label>
-              <label className="inline-flex items-center gap-2 text-slate-700 cursor-pointer">
+              <label className="inline-flex items-center gap-2 text-slate-700 dark:text-slate-300 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={cfg.collectShippingAddress}
                   onChange={(e) =>
                     setCfg((prev) => ({ ...prev, collectShippingAddress: e.target.checked }))
                   }
-                  className="rounded border-slate-300"
+                  className="rounded border-slate-300 dark:border-slate-600"
                 />
                 Collect Shipping Address
               </label>
@@ -479,24 +479,24 @@ export const LinkPageCustomizerModal: React.FC<LinkPageCustomizerModalProps> = (
           </div>
 
           {/* 4. Thank-You Message & Post-Payment Redirect URL */}
-          <div className="space-y-3 border-t border-slate-200 pt-5">
-            <h4 className="font-bold text-slate-900 flex items-center gap-1.5">
+          <div className="space-y-3 border-t border-slate-200 dark:border-slate-700 pt-5">
+            <h4 className="font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
               <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
               4. Thank-You Message &amp; Post-Payment Redirect URL
             </h4>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="text-slate-500 block mb-1">Custom Thank-You Headline</label>
+                <label className="text-slate-500 dark:text-slate-400 block mb-1">Custom Thank-You Headline</label>
                 <input
                   type="text"
                   value={cfg.thankYouTitle || ''}
                   onChange={(e) => setCfg((prev) => ({ ...prev, thankYouTitle: e.target.value }))}
                   placeholder="Welcome aboard! Payment confirmed."
-                  className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-900"
+                  className="w-full bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-slate-900 dark:text-slate-100"
                 />
               </div>
               <div>
-                <label className="text-slate-500 block mb-1">
+                <label className="text-slate-500 dark:text-slate-400 block mb-1">
                   Auto-Redirect URL After Payment (Optional https://...)
                 </label>
                 <input
@@ -504,23 +504,23 @@ export const LinkPageCustomizerModal: React.FC<LinkPageCustomizerModalProps> = (
                   value={cfg.redirectUrl || ''}
                   onChange={(e) => setCfg((prev) => ({ ...prev, redirectUrl: e.target.value }))}
                   placeholder="https://yourwebsite.com/thank-you"
-                  className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-900 font-mono"
+                  className="w-full bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-slate-900 dark:text-slate-100 font-mono"
                 />
               </div>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
               <div className="sm:col-span-3">
-                <label className="text-slate-500 block mb-1">Custom Thank-You Message</label>
+                <label className="text-slate-500 dark:text-slate-400 block mb-1">Custom Thank-You Message</label>
                 <textarea
                   rows={2}
                   value={cfg.thankYouMessage || ''}
                   onChange={(e) => setCfg((prev) => ({ ...prev, thankYouMessage: e.target.value }))}
                   placeholder="Show instructions, onboarding steps, or download notes after successful payment..."
-                  className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-900"
+                  className="w-full bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-slate-900 dark:text-slate-100"
                 />
               </div>
               <div>
-                <label className="text-slate-500 block mb-1">Redirect Delay (sec)</label>
+                <label className="text-slate-500 dark:text-slate-400 block mb-1">Redirect Delay (sec)</label>
                 <input
                   type="number"
                   min={0}
@@ -532,7 +532,7 @@ export const LinkPageCustomizerModal: React.FC<LinkPageCustomizerModalProps> = (
                       redirectDelaySeconds: Math.max(0, Math.min(30, Number(e.target.value || 5))),
                     }))
                   }
-                  className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-900 font-mono"
+                  className="w-full bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-slate-900 dark:text-slate-100 font-mono"
                 />
               </div>
             </div>
@@ -540,11 +540,11 @@ export const LinkPageCustomizerModal: React.FC<LinkPageCustomizerModalProps> = (
         </div>
 
         {/* Footer */}
-        <div className="flex items-center justify-end gap-2.5 px-6 py-4 border-t border-slate-200 bg-slate-50/80 shrink-0">
+        <div className="flex items-center justify-end gap-2.5 px-6 py-4 border-t border-slate-200 dark:border-slate-700 bg-slate-50/80 dark:bg-slate-800/60 shrink-0">
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg"
+            className="px-4 py-2 text-xs font-medium text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-lg"
           >
             Cancel
           </button>

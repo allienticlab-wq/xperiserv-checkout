@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { runThemeViewTransition } from '../lib/themeTransition.ts';
 import {
   Mail,
   ShieldCheck,
@@ -32,6 +33,7 @@ import {
   Receipt,
   BarChart3,
   Settings,
+  Tag,
 } from 'lucide-react';
 import { InvoicePreviewModal } from './AdminModals.tsx';
 import { MerchantConnectPanel } from './MerchantConnectPanel.tsx';
@@ -39,6 +41,7 @@ import { MerchantPaymentPagesPanel } from './MerchantPaymentPagesPanel.tsx';
 import { MerchantTeamWebhooksPanel } from './MerchantTeamWebhooksPanel.tsx';
 import { MerchantProductsPanel } from './MerchantProductsPanel.tsx';
 import { MerchantOrdersPanel } from './MerchantOrdersPanel.tsx';
+import { MerchantCouponsPanel } from './MerchantCouponsPanel.tsx';
 import {
   MerchantAnalyticsPanel,
   MerchantCustomersPanel,
@@ -99,6 +102,7 @@ export const CustomerAccountPortal: React.FC<CustomerAccountPortalProps> = ({
     | 'products'
     | 'pages'
     | 'payment_links'
+    | 'coupons'
     | 'orders'
     | 'tracking'
     | 'customers'
@@ -117,15 +121,17 @@ export const CustomerAccountPortal: React.FC<CustomerAccountPortalProps> = ({
       return false;
     }
   });
-  const toggleDarkMode = () => {
-    setDarkMode((prev) => {
-      const next = !prev;
-      try {
-        window.localStorage.setItem('allientic_portal_theme', next ? 'dark' : 'light');
-      } catch {
-        // ignore storage errors
-      }
-      return next;
+  const toggleDarkMode = (event?: React.MouseEvent<HTMLElement>) => {
+    runThemeViewTransition(event, () => {
+      setDarkMode((prev) => {
+        const next = !prev;
+        try {
+          window.localStorage.setItem('allientic_portal_theme', next ? 'dark' : 'light');
+        } catch {
+          // ignore storage errors
+        }
+        return next;
+      });
     });
   };
 
@@ -794,6 +800,7 @@ export const CustomerAccountPortal: React.FC<CustomerAccountPortalProps> = ({
               { id: 'products', label: 'Products', icon: Package, locked: Boolean(entitlements && !entitlements.features.products) },
               { id: 'pages', label: 'Create Checkout', icon: QrCode, locked: Boolean(entitlements && !entitlements.features.custom_checkout) },
               { id: 'payment_links', label: 'Payment Links', icon: Link2, locked: Boolean(entitlements && !entitlements.features.custom_checkout) },
+              { id: 'coupons', label: 'Coupons', icon: Tag, locked: Boolean(entitlements && !entitlements.features.custom_checkout) },
               { id: 'orders', label: 'Orders', icon: ShoppingBag, locked: Boolean(entitlements && !entitlements.features.orders) },
               { id: 'tracking', label: 'Order Tracking', icon: Truck, locked: Boolean(entitlements && !entitlements.features.order_tracking) },
               { id: 'customers', label: 'Customers', icon: Users, locked: Boolean(entitlements && !entitlements.hasActiveSubscription) },
@@ -985,6 +992,15 @@ export const CustomerAccountPortal: React.FC<CustomerAccountPortalProps> = ({
             ) : (
               <MerchantPaymentPagesPanel customerToken={customerToken} />
             )
+          )}
+
+          {/* TAB: Discount Coupons */}
+          {activeTab === 'coupons' && customerToken && (
+            <MerchantCouponsPanel
+              token={customerToken}
+              entitlements={entitlements}
+              onUpgrade={() => onNavigate('/')}
+            />
           )}
 
           {/* TAB: Orders & Order Tracking */}

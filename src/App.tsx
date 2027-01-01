@@ -19,6 +19,7 @@ import { MerchantHostedCheckoutPage } from './components/MerchantHostedCheckoutP
 import { PublicOrderTrackingPage } from './components/PublicOrderTrackingPage.tsx';
 import { MerchantPublicPage } from './components/MerchantPublicPage.tsx';
 import { MerchantBrandedPortal, TenantBrandInfo } from './components/MerchantBrandedPortal.tsx';
+import { runThemeViewTransition } from './lib/themeTransition.ts';
 import {
   KpiGrowthBadge,
   computePeriodGrowth,
@@ -206,6 +207,10 @@ export default function App() {
     if (path.startsWith('/track/')) {
       return decodeURIComponent(path.replace('/track/', '').split('/')[0].trim());
     }
+    if (path === '/track-order' || path === '/track-order/') {
+      const orderParam = new URLSearchParams(window.location.search).get('order') || '';
+      return orderParam.trim();
+    }
     return null;
   });
   const [tenantBrand, setTenantBrand] = useState<TenantBrandInfo | null>(null);
@@ -216,15 +221,17 @@ export default function App() {
       return false;
     }
   });
-  const toggleAdminDarkMode = () => {
-    setAdminDarkMode((prev) => {
-      const next = !prev;
-      try {
-        window.localStorage.setItem('allientic_admin_theme', next ? 'dark' : 'light');
-      } catch {
-        // ignore storage errors
-      }
-      return next;
+  const toggleAdminDarkMode = (event?: React.MouseEvent<HTMLElement>) => {
+    runThemeViewTransition(event, () => {
+      setAdminDarkMode((prev) => {
+        const next = !prev;
+        try {
+          window.localStorage.setItem('allientic_admin_theme', next ? 'dark' : 'light');
+        } catch {
+          // ignore storage errors
+        }
+        return next;
+      });
     });
   };
   const [initialPolicySlug, setInitialPolicySlug] = useState<string>(() => {
@@ -591,8 +598,10 @@ export default function App() {
         }
       } else if (path.startsWith('/track-order')) {
         setIsAdminRoute(false);
-        setCheckoutPortalMode('TRACK_ORDER');
-        setActiveCheckoutToken('public_track_order');
+        setMerchantPayToken('');
+        setMerchantPageSlug('');
+        const orderParam = new URLSearchParams(window.location.search).get('order') || '';
+        setPublicTrackingCode(orderParam.trim());
       } else if (path.startsWith('/account')) {
         setIsAdminRoute(false);
         setCheckoutPortalMode('ACCOUNT');
@@ -1354,8 +1363,17 @@ export default function App() {
             setCheckoutPortalMode('PRODUCTS');
           } else if (nextPath.startsWith('/account')) {
             setCheckoutPortalMode('ACCOUNT');
+          } else if (nextPath === '/track' || nextPath === '/track/' || nextPath.startsWith('/track/')) {
+            setPublicTrackingCode(
+              nextPath.startsWith('/track/')
+                ? decodeURIComponent(nextPath.replace('/track/', '').split('/')[0].trim())
+                : ''
+            );
           } else if (nextPath.startsWith('/track-order')) {
-            setCheckoutPortalMode('TRACK_ORDER');
+            const qIdx = nextPath.indexOf('?');
+            const orderParam =
+              qIdx >= 0 ? new URLSearchParams(nextPath.slice(qIdx + 1)).get('order') || '' : '';
+            setPublicTrackingCode(orderParam.trim());
           } else if (nextPath.startsWith('/pay/') || nextPath.startsWith('/private-link')) {
             setCheckoutPortalMode('PRIVATE_LINK');
           } else if (nextPath.startsWith('/checkout')) {
@@ -2538,10 +2556,10 @@ export default function App() {
               A
             </span>
             <div className="min-w-0">
-              <div className="font-display text-[14px] font-semibold tracking-tight text-slate-900 truncate">
+              <div className="font-display text-[14px] font-semibold tracking-tight text-slate-900 dark:text-slate-100 truncate">
                 Allientic Checkout
               </div>
-              <div className="text-[11px] text-slate-500 truncate">
+              <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
                 Merchant Console
               </div>
             </div>
@@ -2553,7 +2571,7 @@ export default function App() {
               const groupItems = SIDEBAR_ITEMS.filter((i) => i.group === group);
               return (
                 <div key={group} className="space-y-0.5">
-                  <div className="px-3 pb-1.5 text-[11px] font-semibold text-slate-400">
+                  <div className="px-3 pb-1.5 text-[11px] font-semibold text-slate-400 dark:text-slate-500">
                     {group}
                   </div>
                   {groupItems.map((item) => {

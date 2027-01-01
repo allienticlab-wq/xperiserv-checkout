@@ -302,7 +302,7 @@ export const MerchantConnectPanel: React.FC<MerchantConnectPanelProps> = ({
 
   if (loading && !state) {
     return (
-      <div className="surface-card rounded-2xl p-10 text-center text-sm text-slate-500">
+      <div className="surface-card rounded-2xl p-10 text-center text-sm text-slate-500 dark:text-slate-400">
         Loading your checkout integration workspace...
       </div>
     );
@@ -350,14 +350,14 @@ export const MerchantConnectPanel: React.FC<MerchantConnectPanelProps> = ({
       <section className="space-y-4">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
-            <h2 className="font-display text-lg font-semibold text-slate-900">
+            <h2 className="font-display text-lg font-semibold text-slate-900 dark:text-slate-100">
               Your payment gateway keys
             </h2>
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-slate-500 dark:text-slate-400">
               Credentials are encrypted server-side and never shown in plain text after saving.
             </p>
           </div>
-          <span className="text-xs font-mono text-slate-500 inline-flex items-center gap-1.5">
+          <span className="text-xs font-mono text-slate-500 dark:text-slate-400 inline-flex items-center gap-1.5">
             <Lock className="w-3.5 h-3.5 text-blue-600" />
             Encrypted Vault
           </span>
@@ -371,17 +371,17 @@ export const MerchantConnectPanel: React.FC<MerchantConnectPanelProps> = ({
           >
             <div className="flex items-start justify-between gap-3">
               <div>
-                <h3 className="font-display text-base font-semibold text-slate-900">PayU India</h3>
-                <p className="text-xs text-slate-500">
+                <h3 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">PayU India</h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
                   {payuMeta?.enabled ? 'Connected & active' : 'Not enabled yet'}
                 </p>
               </div>
-              <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer">
+              <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700 dark:text-slate-300 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={payuForm.enabled}
                   onChange={(e) => setPayuForm({ ...payuForm, enabled: e.target.checked })}
-                  className="rounded border-slate-300 text-blue-600 focus:ring-emerald-500"
+                  className="rounded border-slate-300 dark:border-slate-600 text-blue-600 focus:ring-emerald-500"
                 />
                 Enabled
               </label>
@@ -389,18 +389,18 @@ export const MerchantConnectPanel: React.FC<MerchantConnectPanelProps> = ({
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
               <div>
-                <label className="block text-slate-600 font-medium mb-1">Environment</label>
+                <label className="block text-slate-600 dark:text-slate-400 font-medium mb-1">Environment</label>
                 <select
                   value={payuForm.environment}
                   onChange={(e) => setPayuForm({ ...payuForm, environment: e.target.value })}
-                  className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-slate-900"
+                  className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 px-3 py-2 text-slate-900 dark:text-slate-100"
                 >
                   <option value="SANDBOX">Sandbox</option>
                   <option value="PRODUCTION">Production (Live)</option>
                 </select>
               </div>
               <div>
-                <label className="block text-slate-600 font-medium mb-1">Merchant Key</label>
+                <label className="block text-slate-600 dark:text-slate-400 font-medium mb-1">Merchant Key</label>
                 <input
                   type="text"
                   value={payuForm.publicKeyOrClientId}
@@ -408,13 +408,13 @@ export const MerchantConnectPanel: React.FC<MerchantConnectPanelProps> = ({
                     setPayuForm({ ...payuForm, publicKeyOrClientId: e.target.value })
                   }
                   placeholder="gtKFFx"
-                  className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-slate-900 focus:bg-white focus:border-blue-600 focus:outline-none"
+                  className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 px-3 py-2 font-mono text-slate-900 dark:text-slate-100 focus:bg-white dark:focus:bg-slate-900 focus:border-blue-600 focus:outline-none"
                 />
               </div>
             </div>
 
             <div className="text-xs">
-              <label className="block text-slate-600 font-medium mb-1">
+              <label className="block text-slate-600 dark:text-slate-400 font-medium mb-1">
                 Merchant Salt {payuMeta?.hasSecret ? `(Saved: ${payuMeta.secretMask})` : ''}
               </label>
               <input
@@ -422,7 +422,7 @@ export const MerchantConnectPanel: React.FC<MerchantConnectPanelProps> = ({
                 value={payuForm.secret}
                 onChange={(e) => setPayuForm({ ...payuForm, secret: e.target.value })}
                 placeholder={payuMeta?.hasSecret ? 'Leave blank to keep saved salt' : 'Enter PayU salt'}
-                className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-slate-900 focus:bg-white focus:border-blue-600 focus:outline-none"
+                className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 px-3 py-2 font-mono text-slate-900 dark:text-slate-100 focus:bg-white dark:focus:bg-slate-900 focus:border-blue-600 focus:outline-none"
               />
             </div>
 
@@ -442,19 +442,19 @@ export const MerchantConnectPanel: React.FC<MerchantConnectPanelProps> = ({
           >
             <div className="flex items-start justify-between gap-3">
               <div>
-                <h3 className="font-display text-base font-semibold text-slate-900">
+                <h3 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">
                   Zoho Payments
                 </h3>
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-slate-500 dark:text-slate-400">
                   {zohoMeta?.enabled ? 'Connected & active' : 'Not enabled yet'}
                 </p>
               </div>
-              <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer">
+              <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700 dark:text-slate-300 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={zohoForm.enabled}
                   onChange={(e) => setZohoForm({ ...zohoForm, enabled: e.target.checked })}
-                  className="rounded border-slate-300 text-blue-600 focus:ring-emerald-500"
+                  className="rounded border-slate-300 dark:border-slate-600 text-blue-600 focus:ring-emerald-500"
                 />
                 Enabled
               </label>
@@ -462,22 +462,22 @@ export const MerchantConnectPanel: React.FC<MerchantConnectPanelProps> = ({
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
               <div>
-                <label className="block text-slate-600 font-medium mb-1">Environment</label>
+                <label className="block text-slate-600 dark:text-slate-400 font-medium mb-1">Environment</label>
                 <select
                   value={zohoForm.environment}
                   onChange={(e) => setZohoForm({ ...zohoForm, environment: e.target.value })}
-                  className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-slate-900"
+                  className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 px-3 py-2 text-slate-900 dark:text-slate-100"
                 >
                   <option value="SANDBOX">Sandbox</option>
                   <option value="PRODUCTION">Live</option>
                 </select>
               </div>
               <div>
-                <label className="block text-slate-600 font-medium mb-1">Region</label>
+                <label className="block text-slate-600 dark:text-slate-400 font-medium mb-1">Region</label>
                 <select
                   value={zohoForm.region}
                   onChange={(e) => setZohoForm({ ...zohoForm, region: e.target.value })}
-                  className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-slate-900"
+                  className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 px-3 py-2 text-slate-900 dark:text-slate-100"
                 >
                   <option value="IN">IN</option>
                   <option value="US">US</option>
@@ -486,20 +486,20 @@ export const MerchantConnectPanel: React.FC<MerchantConnectPanelProps> = ({
                 </select>
               </div>
               <div>
-                <label className="block text-slate-600 font-medium mb-1">Account ID</label>
+                <label className="block text-slate-600 dark:text-slate-400 font-medium mb-1">Account ID</label>
                 <input
                   type="text"
                   value={zohoForm.accountOrOrgId}
                   onChange={(e) => setZohoForm({ ...zohoForm, accountOrOrgId: e.target.value })}
                   placeholder="600123456"
-                  className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-slate-900 focus:bg-white focus:border-blue-600 focus:outline-none"
+                  className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 px-3 py-2 font-mono text-slate-900 dark:text-slate-100 focus:bg-white dark:focus:bg-slate-900 focus:border-blue-600 focus:outline-none"
                 />
               </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
               <div>
-                <label className="block text-slate-600 font-medium mb-1">OAuth Client ID</label>
+                <label className="block text-slate-600 dark:text-slate-400 font-medium mb-1">OAuth Client ID</label>
                 <input
                   type="text"
                   value={zohoForm.publicKeyOrClientId}
@@ -507,11 +507,11 @@ export const MerchantConnectPanel: React.FC<MerchantConnectPanelProps> = ({
                     setZohoForm({ ...zohoForm, publicKeyOrClientId: e.target.value })
                   }
                   placeholder="1000.XXXX"
-                  className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-slate-900 focus:bg-white focus:border-blue-600 focus:outline-none"
+                  className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 px-3 py-2 font-mono text-slate-900 dark:text-slate-100 focus:bg-white dark:focus:bg-slate-900 focus:border-blue-600 focus:outline-none"
                 />
               </div>
               <div>
-                <label className="block text-slate-600 font-medium mb-1">
+                <label className="block text-slate-600 dark:text-slate-400 font-medium mb-1">
                   Client Secret {zohoMeta?.hasSecret ? `(${zohoMeta.secretMask})` : ''}
                 </label>
                 <input
@@ -519,13 +519,13 @@ export const MerchantConnectPanel: React.FC<MerchantConnectPanelProps> = ({
                   value={zohoForm.secret}
                   onChange={(e) => setZohoForm({ ...zohoForm, secret: e.target.value })}
                   placeholder={zohoMeta?.hasSecret ? 'Keep saved secret' : 'Enter client secret'}
-                  className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-slate-900 focus:bg-white focus:border-blue-600 focus:outline-none"
+                  className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 px-3 py-2 font-mono text-slate-900 dark:text-slate-100 focus:bg-white dark:focus:bg-slate-900 focus:border-blue-600 focus:outline-none"
                 />
               </div>
             </div>
 
             <div className="text-xs">
-              <label className="block text-slate-600 font-medium mb-1">
+              <label className="block text-slate-600 dark:text-slate-400 font-medium mb-1">
                 OAuth Refresh Token {zohoMeta?.hasRefreshToken ? `(${zohoMeta.refreshTokenMask})` : '(optional)'}
               </label>
               <input
@@ -533,7 +533,7 @@ export const MerchantConnectPanel: React.FC<MerchantConnectPanelProps> = ({
                 value={zohoForm.refreshToken}
                 onChange={(e) => setZohoForm({ ...zohoForm, refreshToken: e.target.value })}
                 placeholder={zohoMeta?.hasRefreshToken ? 'Keep saved token' : '1000.refresh...'}
-                className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-slate-900 focus:bg-white focus:border-blue-600 focus:outline-none"
+                className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 px-3 py-2 font-mono text-slate-900 dark:text-slate-100 focus:bg-white dark:focus:bg-slate-900 focus:border-blue-600 focus:outline-none"
               />
             </div>
 
@@ -552,11 +552,11 @@ export const MerchantConnectPanel: React.FC<MerchantConnectPanelProps> = ({
       <section className="surface-card rounded-2xl p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="font-display text-base font-semibold text-slate-900 flex items-center gap-2">
+            <h2 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-2">
               <KeyRound className="w-4 h-4 text-blue-600" />
               Platform integration API key
             </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
               Use this key from your server to create hosted INR / USD checkout sessions for your buyers.
             </p>
           </div>
@@ -572,12 +572,12 @@ export const MerchantConnectPanel: React.FC<MerchantConnectPanelProps> = ({
         </div>
 
         {revealedKey && (
-          <div className="rounded-xl border border-blue-200 bg-blue-50 p-4 space-y-2">
-            <div className="text-xs font-semibold text-emerald-900">
+          <div className="rounded-xl border border-blue-200 dark:border-blue-800/70 bg-blue-50 dark:bg-blue-950/40 p-4 space-y-2">
+            <div className="text-xs font-semibold text-emerald-900 dark:text-emerald-200">
               Copy your new API key now — it is hashed and won’t be shown again
             </div>
             <div className="flex items-center gap-2">
-              <code className="flex-1 px-3 py-2 rounded-lg bg-white border border-blue-200 font-mono text-xs text-slate-900 break-all">
+              <code className="flex-1 px-3 py-2 rounded-lg bg-white dark:bg-slate-900 border border-blue-200 dark:border-blue-800/70 font-mono text-xs text-slate-900 dark:text-slate-100 break-all">
                 {revealedKey}
               </code>
               <button
@@ -593,12 +593,12 @@ export const MerchantConnectPanel: React.FC<MerchantConnectPanelProps> = ({
         )}
 
         {ws?.hasApiKey && !revealedKey && (
-          <div className="text-xs font-mono text-slate-600 bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5">
-            Active key: <span className="font-semibold text-slate-900">{ws.apiKeyMask}</span>
+          <div className="text-xs font-mono text-slate-600 dark:text-slate-400 bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-xl px-4 py-2.5">
+            Active key: <span className="font-semibold text-slate-900 dark:text-slate-100">{ws.apiKeyMask}</span>
           </div>
         )}
 
-        <div className="rounded-xl overflow-hidden bg-slate-950 text-slate-100 border border-slate-200">
+        <div className="rounded-xl overflow-hidden bg-slate-950 text-slate-100 border border-slate-200 dark:border-slate-700">
           <div className="flex items-center justify-between px-4 py-2.5 border-b border-slate-800 text-[11px] font-mono text-slate-400">
             <span>Quick integration example</span>
             <button
@@ -618,25 +618,25 @@ export const MerchantConnectPanel: React.FC<MerchantConnectPanelProps> = ({
 
       {/* 3. Auto-Generated Checkout Subdomain & White-Label Custom Domain */}
       {ws?.checkoutHost && (
-        <section className="surface-card rounded-2xl p-6 space-y-4 border border-blue-200/80 bg-blue-50/40">
+        <section className="surface-card rounded-2xl p-6 space-y-4 border border-blue-200/80 dark:border-blue-800/70 bg-blue-50/40 dark:bg-blue-950/25">
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div className="space-y-1">
-              <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-blue-700">
+              <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-blue-700 dark:text-blue-400">
                 <Globe className="w-3.5 h-3.5" />
                 Auto-Generated Checkout Subdomain
               </div>
-              <h2 className="font-display text-base font-semibold text-slate-900">
+              <h2 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">
                 {ws.checkoutHost}
               </h2>
-              <p className="text-xs text-slate-600 max-w-2xl">
-                Every workspace automatically receives a dedicated subdomain under <span className="font-mono text-slate-800">{ws.platformCheckoutDomain || 'checkout.allienticlab.in'}</span>. Share private checkout pages (<span className="font-mono">/p/:slug</span>), hosted sessions (<span className="font-mono">/merchant-pay/:token</span>), and order tracking (<span className="font-mono">/track/:code</span>) on this subdomain.
+              <p className="text-xs text-slate-600 dark:text-slate-400 max-w-2xl">
+                Every workspace automatically receives a dedicated subdomain under <span className="font-mono text-slate-800 dark:text-slate-200">{ws.platformCheckoutDomain || 'checkout.allienticlab.in'}</span>. Share private checkout pages (<span className="font-mono">/p/:slug</span>), hosted sessions (<span className="font-mono">/merchant-pay/:token</span>), and order tracking (<span className="font-mono">/track/:code</span>) on this subdomain.
               </p>
             </div>
             <div className="flex items-center gap-2 shrink-0">
               <button
                 type="button"
                 onClick={() => copyText('subdomain', ws.checkoutUrl)}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-white border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-800"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-semibold text-slate-800 dark:text-slate-200"
               >
                 {copiedId === 'subdomain' ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
                 <span>{copiedId === 'subdomain' ? 'Copied' : 'Copy URL'}</span>
@@ -652,11 +652,11 @@ export const MerchantConnectPanel: React.FC<MerchantConnectPanelProps> = ({
               </a>
             </div>
           </div>
-          <div className="rounded-lg bg-white border border-slate-200 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600">
+          <div className="rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600 dark:text-slate-400">
             <span>
-              Example product checkout: <code className="font-mono text-slate-900">{ws.checkoutUrl}/p/your-product</code>
+              Example product checkout: <code className="font-mono text-slate-900 dark:text-slate-100">{ws.checkoutUrl}/p/your-product</code>
             </span>
-            <span className="text-emerald-700 font-semibold">Auto-provisioned · SSL via wildcard DNS</span>
+            <span className="text-emerald-700 dark:text-emerald-400 font-semibold">Auto-provisioned · SSL via wildcard DNS</span>
           </div>
         </section>
       )}
@@ -664,18 +664,18 @@ export const MerchantConnectPanel: React.FC<MerchantConnectPanelProps> = ({
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
         <div className="surface-card rounded-2xl p-6 space-y-4">
           <div>
-            <h2 className="font-display text-base font-semibold text-slate-900 flex items-center gap-2">
+            <h2 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-2">
               <Globe className="w-4 h-4 text-blue-600" />
               White-label custom domain
             </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
               Optional: serve checkout pages directly on your own domain (e.g. pay.yourbrand.com).
             </p>
           </div>
 
           {!ws?.whiteLabelEligible ? (
-            <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-3 text-xs text-slate-600">
-              <div className="font-semibold text-slate-900 flex items-center gap-1.5">
+            <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 p-4 space-y-3 text-xs text-slate-600 dark:text-slate-400">
+              <div className="font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
                 <ShieldCheck className="w-4 h-4 text-blue-600" />
                 Included on Growth &amp; Enterprise plans
               </div>
@@ -691,20 +691,20 @@ export const MerchantConnectPanel: React.FC<MerchantConnectPanelProps> = ({
           ) : (
             <form onSubmit={handleSaveDomain} className="space-y-4 text-xs">
               <div>
-                <label className="block text-slate-600 font-medium mb-1">Custom Hostname</label>
+                <label className="block text-slate-600 dark:text-slate-400 font-medium mb-1">Custom Hostname</label>
                 <input
                   type="text"
                   value={domainInput}
                   onChange={(e) => setDomainInput(e.target.value)}
                   placeholder="pay.yourbrand.com"
-                  className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 font-mono text-slate-900 focus:bg-white focus:border-blue-600 focus:outline-none"
+                  className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 px-3 py-2.5 font-mono text-slate-900 dark:text-slate-100 focus:bg-white dark:focus:bg-slate-900 focus:border-blue-600 focus:outline-none"
                 />
               </div>
 
               {ws.customDomain && (
-                <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 space-y-2">
+                <div className="rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 p-3.5 space-y-2">
                   <div className="flex items-center justify-between">
-                    <span className="font-medium text-slate-700">Verification Status</span>
+                    <span className="font-medium text-slate-700 dark:text-slate-300">Verification Status</span>
                     <span
                       className={`font-semibold ${
                         ws.domainStatus === 'Verified' ? 'text-blue-700' : 'text-amber-700'
@@ -713,18 +713,18 @@ export const MerchantConnectPanel: React.FC<MerchantConnectPanelProps> = ({
                       {ws.domainStatus}
                     </span>
                   </div>
-                  <div className="text-[11px] text-slate-500 space-y-1">
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400 space-y-1">
                     <div>
-                      Add TXT record at <span className="font-mono text-slate-800">_allientic-verify.{ws.customDomain}</span>:
+                      Add TXT record at <span className="font-mono text-slate-800 dark:text-slate-200">_allientic-verify.{ws.customDomain}</span>:
                     </div>
                     <div className="flex items-center gap-2">
-                      <code className="flex-1 px-2.5 py-1.5 rounded bg-white border border-slate-200 font-mono text-[11px] text-slate-900 break-all">
+                      <code className="flex-1 px-2.5 py-1.5 rounded bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-mono text-[11px] text-slate-900 dark:text-slate-100 break-all">
                         {ws.domainVerificationToken}
                       </code>
                       <button
                         type="button"
                         onClick={() => copyText('dns', ws.domainVerificationToken)}
-                        className="px-2.5 py-1.5 rounded bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 shrink-0"
+                        className="px-2.5 py-1.5 rounded bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 shrink-0"
                       >
                         {copiedId === 'dns' ? 'Copied' : 'Copy'}
                       </button>
@@ -759,26 +759,26 @@ export const MerchantConnectPanel: React.FC<MerchantConnectPanelProps> = ({
         {/* Brand Customization */}
         <form onSubmit={handleSaveBranding} className="surface-card rounded-2xl p-6 space-y-4 text-xs">
           <div>
-            <h2 className="font-display text-base font-semibold text-slate-900">
+            <h2 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">
               Checkout brand &amp; webhooks
             </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
               Customize how buyers see your hosted payment page.
             </p>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block text-slate-600 font-medium mb-1">Display Brand Name</label>
+              <label className="block text-slate-600 dark:text-slate-400 font-medium mb-1">Display Brand Name</label>
               <input
                 type="text"
                 value={brandForm.brandName}
                 onChange={(e) => setBrandForm({ ...brandForm, brandName: e.target.value })}
                 placeholder="Acme Global"
-                className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-slate-900 focus:bg-white focus:border-blue-600 focus:outline-none"
+                className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 px-3 py-2 text-slate-900 dark:text-slate-100 focus:bg-white dark:focus:bg-slate-900 focus:border-blue-600 focus:outline-none"
               />
             </div>
             <div>
-              <label className="block text-slate-600 font-medium mb-1">Accent Color</label>
+              <label className="block text-slate-600 dark:text-slate-400 font-medium mb-1">Accent Color</label>
               <div className="flex items-center gap-2">
                 <input
                   type="color"
@@ -786,7 +786,7 @@ export const MerchantConnectPanel: React.FC<MerchantConnectPanelProps> = ({
                   onChange={(e) =>
                     setBrandForm({ ...brandForm, brandAccentColor: e.target.value })
                   }
-                  className="h-9 w-11 rounded border border-slate-200 bg-white cursor-pointer"
+                  className="h-9 w-11 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 cursor-pointer"
                 />
                 <input
                   type="text"
@@ -794,44 +794,44 @@ export const MerchantConnectPanel: React.FC<MerchantConnectPanelProps> = ({
                   onChange={(e) =>
                     setBrandForm({ ...brandForm, brandAccentColor: e.target.value })
                   }
-                  className="flex-1 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-slate-900"
+                  className="flex-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 px-3 py-2 font-mono text-slate-900 dark:text-slate-100"
                 />
               </div>
             </div>
           </div>
           <div>
-            <label className="block text-slate-600 font-medium mb-1">Logo URL (https://)</label>
+            <label className="block text-slate-600 dark:text-slate-400 font-medium mb-1">Logo URL (https://)</label>
             <input
               type="url"
               value={brandForm.brandLogoUrl}
               onChange={(e) => setBrandForm({ ...brandForm, brandLogoUrl: e.target.value })}
               placeholder="https://yourbrand.com/logo.png"
-              className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-slate-900 focus:bg-white focus:border-blue-600 focus:outline-none"
+              className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 px-3 py-2 text-slate-900 dark:text-slate-100 focus:bg-white dark:focus:bg-slate-900 focus:border-blue-600 focus:outline-none"
             />
           </div>
           <div>
-            <label className="block text-slate-600 font-medium mb-1">Webhook URL (optional)</label>
+            <label className="block text-slate-600 dark:text-slate-400 font-medium mb-1">Webhook URL (optional)</label>
             <input
               type="url"
               value={brandForm.webhookUrl}
               onChange={(e) => setBrandForm({ ...brandForm, webhookUrl: e.target.value })}
               placeholder="https://yourbrand.com/api/payment-webhook"
-              className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-slate-900 focus:bg-white focus:border-blue-600 focus:outline-none"
+              className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 px-3 py-2 text-slate-900 dark:text-slate-100 focus:bg-white dark:focus:bg-slate-900 focus:border-blue-600 focus:outline-none"
             />
           </div>
 
-          <div className="border-t border-slate-200 pt-4 space-y-3">
+          <div className="border-t border-slate-200 dark:border-slate-700 pt-4 space-y-3">
             <div>
-              <div className="text-xs font-semibold text-slate-900">
+              <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
                 Seller GST Invoice Details
               </div>
-              <p className="text-[11px] text-slate-500">
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
                 Shown on GST Tax Invoices issued to your buyers from the Orders tab.
               </p>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block text-slate-600 font-medium mb-1">Legal Entity Name</label>
+                <label className="block text-slate-600 dark:text-slate-400 font-medium mb-1">Legal Entity Name</label>
                 <input
                   type="text"
                   value={brandForm.merchantLegalName}
@@ -839,11 +839,11 @@ export const MerchantConnectPanel: React.FC<MerchantConnectPanelProps> = ({
                     setBrandForm({ ...brandForm, merchantLegalName: e.target.value })
                   }
                   placeholder="Acme Commerce Pvt. Ltd."
-                  className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-slate-900 focus:bg-white focus:border-blue-600 focus:outline-none"
+                  className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 px-3 py-2 text-slate-900 dark:text-slate-100 focus:bg-white dark:focus:bg-slate-900 focus:border-blue-600 focus:outline-none"
                 />
               </div>
               <div>
-                <label className="block text-slate-600 font-medium mb-1">Seller GSTIN (15 chars)</label>
+                <label className="block text-slate-600 dark:text-slate-400 font-medium mb-1">Seller GSTIN (15 chars)</label>
                 <input
                   type="text"
                   maxLength={15}
@@ -852,12 +852,12 @@ export const MerchantConnectPanel: React.FC<MerchantConnectPanelProps> = ({
                     setBrandForm({ ...brandForm, merchantGstin: e.target.value.toUpperCase() })
                   }
                   placeholder="27ABCDE1234F1Z5"
-                  className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 font-mono uppercase text-slate-900 focus:bg-white focus:border-blue-600 focus:outline-none"
+                  className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 px-3 py-2 font-mono uppercase text-slate-900 dark:text-slate-100 focus:bg-white dark:focus:bg-slate-900 focus:border-blue-600 focus:outline-none"
                 />
               </div>
             </div>
             <div>
-              <label className="block text-slate-600 font-medium mb-1">Seller Billing Address</label>
+              <label className="block text-slate-600 dark:text-slate-400 font-medium mb-1">Seller Billing Address</label>
               <textarea
                 rows={2}
                 value={brandForm.merchantBillingAddress}
@@ -865,12 +865,12 @@ export const MerchantConnectPanel: React.FC<MerchantConnectPanelProps> = ({
                   setBrandForm({ ...brandForm, merchantBillingAddress: e.target.value })
                 }
                 placeholder="Street, City, State, PIN"
-                className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-slate-900 focus:bg-white focus:border-blue-600 focus:outline-none"
+                className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 px-3 py-2 text-slate-900 dark:text-slate-100 focus:bg-white dark:focus:bg-slate-900 focus:border-blue-600 focus:outline-none"
               />
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block text-slate-600 font-medium mb-1">Invoice Prefix</label>
+                <label className="block text-slate-600 dark:text-slate-400 font-medium mb-1">Invoice Prefix</label>
                 <input
                   type="text"
                   maxLength={12}
@@ -879,17 +879,17 @@ export const MerchantConnectPanel: React.FC<MerchantConnectPanelProps> = ({
                     setBrandForm({ ...brandForm, invoicePrefix: e.target.value.toUpperCase() })
                   }
                   placeholder="INV"
-                  className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 font-mono uppercase text-slate-900 focus:bg-white focus:border-blue-600 focus:outline-none"
+                  className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 px-3 py-2 font-mono uppercase text-slate-900 dark:text-slate-100 focus:bg-white dark:focus:bg-slate-900 focus:border-blue-600 focus:outline-none"
                 />
               </div>
               <div>
-                <label className="block text-slate-600 font-medium mb-1">Default GST Rate (%)</label>
+                <label className="block text-slate-600 dark:text-slate-400 font-medium mb-1">Default GST Rate (%)</label>
                 <select
                   value={brandForm.defaultTaxRatePercent}
                   onChange={(e) =>
                     setBrandForm({ ...brandForm, defaultTaxRatePercent: Number(e.target.value) })
                   }
-                  className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-slate-900"
+                  className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 px-3 py-2 font-mono text-slate-900 dark:text-slate-100"
                 >
                   <option value={0}>0% (Exempt)</option>
                   <option value={5}>5%</option>
@@ -914,18 +914,18 @@ export const MerchantConnectPanel: React.FC<MerchantConnectPanelProps> = ({
       {/* 4. Create Quick Hosted Payment Session (INR / USD) */}
       <form onSubmit={handleCreateSession} className="surface-card rounded-2xl p-6 space-y-4">
         <div>
-          <h2 className="font-display text-base font-semibold text-slate-900 flex items-center gap-2">
+          <h2 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-2">
             <CreditCard className="w-4 h-4 text-blue-600" />
             Create hosted payment link
           </h2>
-          <p className="text-xs text-slate-500 mt-0.5">
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
             Generate a live buyer checkout page in INR or USD using your saved brand and gateways.
           </p>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 text-xs">
           <div>
-            <label className="block text-slate-600 font-medium mb-1">Amount</label>
+            <label className="block text-slate-600 dark:text-slate-400 font-medium mb-1">Amount</label>
             <input
               type="number"
               min={1}
@@ -933,51 +933,51 @@ export const MerchantConnectPanel: React.FC<MerchantConnectPanelProps> = ({
               required
               value={sessionForm.amount}
               onChange={(e) => setSessionForm({ ...sessionForm, amount: e.target.value })}
-              className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-slate-900"
+              className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 px-3 py-2 font-mono text-slate-900 dark:text-slate-100"
             />
           </div>
           <div>
-            <label className="block text-slate-600 font-medium mb-1">Currency</label>
+            <label className="block text-slate-600 dark:text-slate-400 font-medium mb-1">Currency</label>
             <select
               value={sessionForm.currency}
               onChange={(e) => setSessionForm({ ...sessionForm, currency: e.target.value })}
-              className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-slate-900"
+              className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 px-3 py-2 font-mono text-slate-900 dark:text-slate-100"
             >
               <option value="INR">INR (₹)</option>
               <option value="USD">USD ($)</option>
             </select>
           </div>
           <div>
-            <label className="block text-slate-600 font-medium mb-1">Gateway</label>
+            <label className="block text-slate-600 dark:text-slate-400 font-medium mb-1">Gateway</label>
             <select
               value={sessionForm.gatewayCode}
               onChange={(e) => setSessionForm({ ...sessionForm, gatewayCode: e.target.value })}
-              className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-slate-900"
+              className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 px-3 py-2 text-slate-900 dark:text-slate-100"
             >
               <option value="PAYU">PayU India</option>
               <option value="ZOHO_PAYMENTS">Zoho Payments</option>
             </select>
           </div>
           <div>
-            <label className="block text-slate-600 font-medium mb-1">Customer Name</label>
+            <label className="block text-slate-600 dark:text-slate-400 font-medium mb-1">Customer Name</label>
             <input
               type="text"
               required
               value={sessionForm.customerName}
               onChange={(e) => setSessionForm({ ...sessionForm, customerName: e.target.value })}
               placeholder="Buyer name"
-              className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-slate-900"
+              className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 px-3 py-2 text-slate-900 dark:text-slate-100"
             />
           </div>
           <div>
-            <label className="block text-slate-600 font-medium mb-1">Customer Email</label>
+            <label className="block text-slate-600 dark:text-slate-400 font-medium mb-1">Customer Email</label>
             <input
               type="email"
               required
               value={sessionForm.customerEmail}
               onChange={(e) => setSessionForm({ ...sessionForm, customerEmail: e.target.value })}
               placeholder="buyer@email.com"
-              className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-slate-900"
+              className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 px-3 py-2 text-slate-900 dark:text-slate-100"
             />
           </div>
         </div>
@@ -996,7 +996,7 @@ export const MerchantConnectPanel: React.FC<MerchantConnectPanelProps> = ({
             <button
               type="button"
               onClick={() => onNavigate(lastCreatedUrl)}
-              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-900 text-xs font-semibold"
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-900 dark:text-slate-100 text-xs font-semibold"
             >
               <span>Open New Checkout Page</span>
               <ExternalLink className="w-3.5 h-3.5" />
@@ -1007,14 +1007,14 @@ export const MerchantConnectPanel: React.FC<MerchantConnectPanelProps> = ({
 
       {/* 5. Recent Merchant Checkout Sessions */}
       <section className="surface-card rounded-2xl overflow-hidden">
-        <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
-          <h2 className="font-display text-base font-semibold text-slate-900">
+        <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-700 flex items-center justify-between">
+          <h2 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">
             Recent checkout sessions ({sessions.length})
           </h2>
           <button
             type="button"
             onClick={loadState}
-            className="text-xs font-medium text-slate-600 hover:text-blue-700 inline-flex items-center gap-1"
+            className="text-xs font-medium text-slate-600 dark:text-slate-400 hover:text-blue-700 dark:hover:text-blue-400 inline-flex items-center gap-1"
           >
             <RefreshCw className="w-3.5 h-3.5" />
             Refresh
@@ -1022,14 +1022,14 @@ export const MerchantConnectPanel: React.FC<MerchantConnectPanelProps> = ({
         </div>
 
         {sessions.length === 0 ? (
-          <div className="p-10 text-center text-xs text-slate-500">
+          <div className="p-10 text-center text-xs text-slate-500 dark:text-slate-400">
             No sessions created yet. Use the form above or your API key to generate a buyer payment page.
           </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead>
-                <tr className="border-b border-slate-200 bg-slate-50/70 text-slate-500">
+                <tr className="border-b border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/50 text-slate-500 dark:text-slate-400">
                   <th className="py-3 px-4">Order Ref</th>
                   <th className="py-3 px-4">Customer</th>
                   <th className="py-3 px-4">Amount</th>
@@ -1038,26 +1038,26 @@ export const MerchantConnectPanel: React.FC<MerchantConnectPanelProps> = ({
                   <th className="py-3 px-4 text-right">Link</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                 {sessions.map((s) => (
-                  <tr key={s.id} className="hover:bg-slate-50/60">
-                    <td className="py-3 px-4 font-mono font-semibold text-slate-900">
+                  <tr key={s.id} className="hover:bg-slate-50/60 dark:hover:bg-slate-800/45">
+                    <td className="py-3 px-4 font-mono font-semibold text-slate-900 dark:text-slate-100">
                       {s.orderReference}
                     </td>
-                    <td className="py-3 px-4 text-slate-700">
+                    <td className="py-3 px-4 text-slate-700 dark:text-slate-300">
                       <div>{s.customerName}</div>
                       <div className="text-[11px] text-slate-400">{s.customerEmail}</div>
                     </td>
-                    <td className="py-3 px-4 font-mono tabular-nums font-semibold text-slate-900">
+                    <td className="py-3 px-4 font-mono tabular-nums font-semibold text-slate-900 dark:text-slate-100">
                       {formatMoney(s.amountMinor, s.currency)}
                     </td>
-                    <td className="py-3 px-4 font-mono text-slate-600">{s.gatewayCode}</td>
-                    <td className="py-3 px-4 font-medium text-slate-800">{s.status}</td>
+                    <td className="py-3 px-4 font-mono text-slate-600 dark:text-slate-400">{s.gatewayCode}</td>
+                    <td className="py-3 px-4 font-medium text-slate-800 dark:text-slate-200">{s.status}</td>
                     <td className="py-3 px-4 text-right">
                       <button
                         type="button"
                         onClick={() => onNavigate(`/merchant-pay/${s.sessionToken}`)}
-                        className="inline-flex items-center gap-1 text-blue-700 hover:underline font-medium"
+                        className="inline-flex items-center gap-1 text-blue-700 dark:text-blue-400 hover:underline font-medium"
                       >
                         <span>Open</span>
                         <ExternalLink className="w-3 h-3" />

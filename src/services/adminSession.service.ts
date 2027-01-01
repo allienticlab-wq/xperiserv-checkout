@@ -2,6 +2,7 @@ import crypto from 'crypto';
 import { eq } from 'drizzle-orm';
 import { db } from '../db/index.ts';
 import { systemSettings, users } from '../db/schema.ts';
+import { normalizeEnvValue } from './authPassword.service.ts';
 
 const ADMIN_SESSION_TTL_MS = 8 * 60 * 60 * 1000; // 8 hours
 const ADMIN_SESSION_MAX_LIFETIME_MS = 24 * 60 * 60 * 1000; // 24 hours absolute cap
@@ -99,7 +100,7 @@ export async function isAuthorizedAdminEmail(rawEmail: string | null | undefined
   const email = String(rawEmail || '').trim().toLowerCase();
   if (!email) return false;
 
-  const envAdmin = String(process.env.ADMIN_USER_ID || 'admin@allienticlab.in').trim().toLowerCase();
+  const envAdmin = normalizeEnvValue(process.env.ADMIN_USER_ID).toLowerCase() || 'admin@allienticlab.in';
   if (email === envAdmin || email === 'admin@allienticlab.in' || email === 'swayamsiddhantn@gmail.com') {
     return true;
   }

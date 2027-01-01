@@ -1,5 +1,5 @@
 import crypto from 'crypto';
-import { hashPasswordScrypt } from '../services/authPassword.service.ts';
+import { hashPasswordScrypt, normalizeEnvValue } from '../services/authPassword.service.ts';
 import { desc, eq, sql } from 'drizzle-orm';
 import { db } from './index.ts';
 import {
@@ -730,7 +730,7 @@ export async function ensureSeeded() {
     }
 
     // 2. Ensure Super Administrator Account
-    const adminEmail = process.env.ADMIN_USER_ID || 'admin@allienticlab.in';
+    const adminEmail = normalizeEnvValue(process.env.ADMIN_USER_ID).toLowerCase() || 'admin@allienticlab.in';
     await db
       .insert(users)
       .values([
@@ -747,7 +747,7 @@ export async function ensureSeeded() {
       .onConflictDoNothing();
 
     // 3. Ensure Production System Settings (never auto-seed a hardcoded admin password; allow first-time claim unless ADMIN_PASSWORD env is set)
-    const envAdminPassword = (process.env.ADMIN_PASSWORD || '').trim();
+    const envAdminPassword = normalizeEnvValue(process.env.ADMIN_PASSWORD);
     const envAdminPasswordHash = envAdminPassword ? hashPasswordScrypt(envAdminPassword) : null;
 
     // Remove any legacy Mailgun settings row from PostgreSQL

@@ -33,6 +33,9 @@ export const MerchantPublicPage: React.FC<MerchantPublicPageProps> = ({ slug }) 
   const [quantity, setQuantity] = useState(1);
   const [customAmount, setCustomAmount] = useState('');
   const [couponCode, setCouponCode] = useState('');
+  const [appliedCoupon, setAppliedCoupon] = useState<{ code: string; discountMinor: number; label: string } | null>(null);
+  const [couponMsg, setCouponMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [validatingCoupon, setValidatingCoupon] = useState(false);
   const [fieldValues, setFieldValues] = useState<Record<string, any>>({});
 
   useEffect(() => {
@@ -81,6 +84,42 @@ export const MerchantPublicPage: React.FC<MerchantPublicPageProps> = ({ slug }) 
     page.pricingMode === 'CUSTOMER_AMOUNT'
       ? Math.max(0, Math.round(Number(customAmount || 0) * 100))
       : page.amountMinor * (page.allowQuantity && page.pricingMode === 'ONE_TIME' ? quantity : 1);
+  const discountMinor = appliedCoupon ? Math.min(appliedCoupon.discountMinor, Math.max(0, subtotalMinor - 100)) : 0;
+  const totalPayMinor = Math.max(0, subtotalMinor - discountMinor);
+
+  const handleApplyCoupon = async () => {
+    const code = couponCode.trim().toUpperCase();
+    if (!code) return;
+    setValidatingCoupon(true);
+    setCouponMsg(null);
+    try {
+      const res = await fetch(`/api/v1/merchant-page/${encodeURIComponent(slug)}/validate-coupon`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          couponCode: code,
+          quantity,
+          customAmount: page.pricingMode === 'CUSTOMER_AMOUNT' ? Number(customAmount) : undefined,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.valid) {
+        setAppliedCoupon(null);
+        setCouponMsg({ ok: false, text: json.error || 'Coupon is not valid for this order.' });
+      } else {
+        setAppliedCoupon({
+          code: json.code,
+          discountMinor: Number(json.discountMinor || 0),
+          label: json.label || json.code,
+        });
+        setCouponMsg({ ok: true, text: `${json.label} applied!` });
+      }
+    } catch {
+      setCouponMsg({ ok: false, text: 'Could not validate coupon right now.' });
+    } finally {
+      setValidatingCoupon(false);
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -222,10 +261,22 @@ export const MerchantPublicPage: React.FC<MerchantPublicPageProps> = ({ slug }) 
               </div>
 
               <div className="rounded-xl bg-white border border-slate-200 p-4 space-y-2 text-xs">
+                {discountMinor > 0 && (
+                  <>
+                    <div className="flex justify-between text-slate-500">
+                      <span>Subtotal</span>
+                      <span className="font-mono tabular-nums">{formatMoney(subtotalMinor, page.currency)}</span>
+                    </div>
+                    <div className="flex justify-between text-emerald-700 font-medium">
+                      <span>Coupon ({appliedCoupon?.code})</span>
+                      <span className="font-mono tabular-nums">-{formatMoney(discountMinor, page.currency)}</span>
+                    </div>
+                  </>
+                )}
                 <div className="flex justify-between font-semibold text-slate-900">
-                  <span>Amount</span>
+                  <span>{discountMinor > 0 ? 'Total Payable' : 'Amount'}</span>
                   <span className="font-mono text-base tabular-nums">
-                    {formatMoney(subtotalMinor, page.currency)}
+                    {formatMoney(totalPayMinor, page.currency)}
                     {page.pricingMode === 'RECURRING'
                       ? page.billingInterval === 'YEARLY'
                         ? ' / yr'
@@ -373,15 +424,34 @@ export const MerchantPublicPage: React.FC<MerchantPublicPageProps> = ({ slug }) 
               ))}
 
               {page.hasCoupon && (
-                <div>
-                  <label className="block font-medium text-slate-700 mb-1">Coupon Code (optional)</label>
-                  <input
-                    type="text"
-                    value={couponCode}
-                    onChange={(e) => setCouponCode(e.target.value.toUpperCase())}
-                    placeholder="Enter promo code"
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 font-mono text-slate-900 focus:bg-white focus:outline-none"
-                  />
+                <div className="space-y-1.5">
+                  <label className="block font-medium text-slate-700">Coupon Code (optional)</label>
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={couponCode}
+                      onChange={(e) => {
+                        setCouponCode(e.target.value.toUpperCase());
+                        if (appliedCoupon) setAppliedCoupon(null);
+                        if (couponMsg) setCouponMsg(null);
+                      }}
+                      placeholder="Enter promo code"
+                      className="flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 font-mono text-slate-900 focus:bg-white focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      disabled={validatingCoupon || !couponCode.trim()}
+                      onClick={handleApplyCoupon}
+                      className="rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-50"
+                    >
+                      {validatingCoupon ? 'Checking…' : 'Apply'}
+                    </button>
+                  </div>
+                  {couponMsg && (
+                    <div className={`text-[11px] font-medium ${couponMsg.ok ? 'text-emerald-700' : 'text-rose-600'}`}>
+                      {couponMsg.text}
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -391,7 +461,7 @@ export const MerchantPublicPage: React.FC<MerchantPublicPageProps> = ({ slug }) 
                 className="w-full py-3.5 rounded-xl text-white text-sm font-semibold transition-opacity hover:opacity-95 disabled:opacity-60"
                 style={{ backgroundColor: accent }}
               >
-                {busy ? 'Processing...' : `Pay ${formatMoney(subtotalMinor, page.currency)}`}
+                {busy ? 'Processing...' : `Pay ${formatMoney(totalPayMinor, page.currency)}`}
               </button>
             </form>
           </div>

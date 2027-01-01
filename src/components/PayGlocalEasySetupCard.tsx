@@ -541,31 +541,31 @@ export const PayGlocalEasySetupCard: React.FC<PayGlocalEasySetupCardProps> = ({
 
   return (
     <div
-      className={`bg-slate-50 border rounded-xl p-6 space-y-5 flex flex-col justify-between transition-colors ${
+      className={`bg-slate-50 dark:bg-slate-800/70 border rounded-xl p-6 space-y-5 flex flex-col justify-between transition-colors ${
         gw.enabled ? 'border-emerald-300/80' : 'border-slate-200/80 opacity-85'
       }`}
     >
       {/* Card Header */}
       <div className="space-y-4">
-        <div className="flex items-start justify-between border-b border-slate-200 pb-4 gap-3">
+        <div className="flex items-start justify-between border-b border-slate-200 dark:border-slate-700 pb-4 gap-3">
           <div>
             <div className="flex items-center gap-2 flex-wrap">
-              <h3 className="text-sm font-bold text-slate-900">{gw.displayName || 'PayGlocal'}</h3>
-              <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-slate-50 border border-slate-200 text-emerald-600">
+              <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">{gw.displayName || 'PayGlocal'}</h3>
+              <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-emerald-600">
                 PAYGLOCAL
               </span>
-              <span className="text-[10px] font-medium px-2 py-0.5 rounded bg-sky-50 border border-sky-200 text-sky-700">
+              <span className="text-[10px] font-medium px-2 py-0.5 rounded bg-sky-50 dark:bg-sky-950/35 border border-sky-200 dark:border-sky-800/70 text-sky-700 dark:text-sky-400">
                 Global + India
               </span>
               {gw.isDefault && (
-                <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-50 border border-emerald-300 text-emerald-700">
+                <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/35 border border-emerald-300 text-emerald-700 dark:text-emerald-400">
                   DEFAULT
                 </span>
               )}
             </div>
-            <p className="text-xs text-slate-500 mt-1.5 flex items-center gap-1.5 flex-wrap">
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1.5 flex items-center gap-1.5 flex-wrap">
               {!gw.enabled ? (
-                <span className="text-slate-500 font-medium">Turned OFF</span>
+                <span className="text-slate-500 dark:text-slate-400 font-medium">Turned OFF</span>
               ) : isConnected ? (
                 <span className="text-emerald-600 font-medium inline-flex items-center gap-1">
                   <CheckCircle2 className="w-3.5 h-3.5" /> Connected & Ready
@@ -574,16 +574,16 @@ export const PayGlocalEasySetupCard: React.FC<PayGlocalEasySetupCardProps> = ({
                 <span className="text-amber-600 font-medium">Quick 2-step setup</span>
               )}
               <span>·</span>
-              <span className="font-mono text-slate-700">
+              <span className="font-mono text-slate-700 dark:text-slate-300">
                 {environment === 'PRODUCTION' ? 'Live' : 'Test (UAT)'}
               </span>
               <span>·</span>
-              <span className="font-mono text-slate-500">{activeModeLabel}</span>
+              <span className="font-mono text-slate-500 dark:text-slate-400">{activeModeLabel}</span>
             </p>
           </div>
 
           <div className="flex items-center gap-2.5 shrink-0">
-            <div className="flex items-center gap-2 bg-slate-50 border border-slate-200 px-2.5 py-1.5 rounded-lg">
+            <div className="flex items-center gap-2 bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 px-2.5 py-1.5 rounded-lg">
               <span
                 className={`text-[11px] font-mono font-bold ${
                   gw.enabled ? 'text-emerald-600' : 'text-slate-500'
@@ -601,7 +601,7 @@ export const PayGlocalEasySetupCard: React.FC<PayGlocalEasySetupCardProps> = ({
                 }`}
               >
                 <span
-                  className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${
+                  className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white dark:bg-slate-900 shadow ring-0 transition duration-200 ease-in-out ${
                     gw.enabled ? 'translate-x-4' : 'translate-x-0'
                   }`}
                 />
@@ -612,7 +612,7 @@ export const PayGlocalEasySetupCard: React.FC<PayGlocalEasySetupCardProps> = ({
               <button
                 type="button"
                 onClick={onSetDefault}
-                className="px-2.5 py-1.5 text-xs font-medium bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-lg"
+                className="px-2.5 py-1.5 text-xs font-medium bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 rounded-lg"
               >
                 Set Default
               </button>
@@ -628,15 +628,15 @@ export const PayGlocalEasySetupCard: React.FC<PayGlocalEasySetupCardProps> = ({
                 <div className="flex items-start gap-2.5">
                   <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
                   <div>
-                    <div className="text-sm font-semibold text-emerald-800">
+                    <div className="text-sm font-semibold text-emerald-800 dark:text-emerald-300">
                       PayGlocal is connected and ready
                     </div>
                     <p className="text-xs text-emerald-300/80 mt-0.5">
                       Merchant{' '}
-                      <span className="font-mono text-slate-900">
+                      <span className="font-mono text-slate-900 dark:text-slate-100">
                         {merchantId || 'Configured'}
                       </span>{' '}
-                      · Mode <span className="font-mono text-slate-900">{activeModeLabel}</span> ·{' '}
+                      · Mode <span className="font-mono text-slate-900 dark:text-slate-100">{activeModeLabel}</span> ·{' '}
                       {environment === 'PRODUCTION' ? 'Live Production' : 'UAT Sandbox'}
                     </p>
                   </div>
@@ -658,7 +658,7 @@ export const PayGlocalEasySetupCard: React.FC<PayGlocalEasySetupCardProps> = ({
                 <button
                   type="button"
                   onClick={() => copyText('cb', callbackUrl, 'PayGlocal Callback URL')}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white hover:bg-slate-100 border border-slate-300 text-slate-800 text-xs font-medium"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-700 border border-slate-300 dark:border-slate-600 text-slate-800 dark:text-slate-200 text-xs font-medium"
                 >
                   {copiedKey === 'cb' ? (
                     <Check className="w-3.5 h-3.5 text-emerald-600" />
@@ -670,7 +670,7 @@ export const PayGlocalEasySetupCard: React.FC<PayGlocalEasySetupCardProps> = ({
                 <button
                   type="button"
                   onClick={() => setEditingConnected(true)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-medium"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 text-xs font-medium"
                 >
                   Edit Setup
                 </button>
@@ -682,7 +682,7 @@ export const PayGlocalEasySetupCard: React.FC<PayGlocalEasySetupCardProps> = ({
           <div className="space-y-4">
             {/* Environment Switcher + Back to Connected */}
             <div className="flex items-center justify-between gap-2 flex-wrap">
-              <div className="inline-flex rounded-lg bg-slate-50 border border-slate-200 p-1">
+              <div className="inline-flex rounded-lg bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 p-1">
                 <button
                   type="button"
                   onClick={() => onChangeDraft({ environment: 'PRODUCTION' })}
@@ -711,7 +711,7 @@ export const PayGlocalEasySetupCard: React.FC<PayGlocalEasySetupCardProps> = ({
                 <button
                   type="button"
                   onClick={() => setEditingConnected(false)}
-                  className="text-xs text-slate-500 hover:text-slate-900 underline"
+                  className="text-xs text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 underline"
                 >
                   Done editing
                 </button>
@@ -719,7 +719,7 @@ export const PayGlocalEasySetupCard: React.FC<PayGlocalEasySetupCardProps> = ({
             </div>
 
             {/* Setup Method Switcher */}
-            <div className="grid grid-cols-2 gap-2 bg-slate-50 border border-slate-200 rounded-xl p-1">
+            <div className="grid grid-cols-2 gap-2 bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-xl p-1">
               <button
                 type="button"
                 onClick={() => {
@@ -754,13 +754,13 @@ export const PayGlocalEasySetupCard: React.FC<PayGlocalEasySetupCardProps> = ({
                 {/* STEP 1: UNIFIED ZERO-MISTAKE DROPZONE */}
                 <div className="space-y-2">
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-semibold text-slate-900 flex items-center gap-1.5">
-                      <span className="w-5 h-5 rounded-full bg-emerald-100/80 text-emerald-700 border border-emerald-300 inline-flex items-center justify-center text-[11px] font-bold">
+                    <span className="text-xs font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
+                      <span className="w-5 h-5 rounded-full bg-emerald-100/80 text-emerald-700 dark:text-emerald-400 border border-emerald-300 inline-flex items-center justify-center text-[11px] font-bold">
                         1
                       </span>
                       Drop or select your PayGlocal .pem files
                     </span>
-                    <span className="text-[11px] text-slate-500">Auto-detects keys & IDs</span>
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400">Auto-detects keys & IDs</span>
                   </div>
 
                   <div
@@ -797,15 +797,15 @@ export const PayGlocalEasySetupCard: React.FC<PayGlocalEasySetupCardProps> = ({
                       }}
                     />
                     <div className="flex flex-col items-center gap-2">
-                      <div className="w-10 h-10 rounded-full bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-600">
+                      <div className="w-10 h-10 rounded-full bg-emerald-50 dark:bg-emerald-950/35 border border-emerald-200 dark:border-emerald-800/70 flex items-center justify-center text-emerald-600">
                         <Upload className="w-5 h-5" />
                       </div>
-                      <div className="text-xs font-semibold text-slate-900">
+                      <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
                         Click to choose both <span className="text-emerald-600">.pem</span> files at
                         once, or drag & drop here
                       </div>
-                      <p className="text-[11px] text-slate-500 max-w-md">
-                        From <span className="text-slate-800">PayGlocal Dashboard → API Keys</span>.
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 max-w-md">
+                        From <span className="text-slate-800 dark:text-slate-200">PayGlocal Dashboard → API Keys</span>.
                         We automatically detect Private vs Public key and fill your IDs from the
                         filenames.
                       </p>
@@ -830,7 +830,7 @@ export const PayGlocalEasySetupCard: React.FC<PayGlocalEasySetupCardProps> = ({
                           )}
                           <span>Merchant Private Key</span>
                         </div>
-                        <div className="text-[10px] font-mono text-slate-500 truncate mt-0.5">
+                        <div className="text-[10px] font-mono text-slate-500 dark:text-slate-400 truncate mt-0.5">
                           {uploadedFileNames.privateFile
                             ? uploadedFileNames.privateFile
                             : draft.secretOrSalt?.includes('BEGIN')
@@ -858,7 +858,7 @@ export const PayGlocalEasySetupCard: React.FC<PayGlocalEasySetupCardProps> = ({
                           )}
                           <span>PayGlocal Public Key</span>
                         </div>
-                        <div className="text-[10px] font-mono text-slate-500 truncate mt-0.5">
+                        <div className="text-[10px] font-mono text-slate-500 dark:text-slate-400 truncate mt-0.5">
                           {uploadedFileNames.publicFile
                             ? uploadedFileNames.publicFile
                             : draft.payglocalPublicKeyPem?.includes('BEGIN')
@@ -882,7 +882,7 @@ export const PayGlocalEasySetupCard: React.FC<PayGlocalEasySetupCardProps> = ({
                             });
                             showToast('Cleared PayGlocal Public Key (switched to JWS-only mode)');
                           }}
-                          className="text-[10px] text-slate-500 hover:text-rose-700 underline shrink-0"
+                          className="text-[10px] text-slate-500 dark:text-slate-400 hover:text-rose-700 underline shrink-0"
                         >
                           Remove
                         </button>
@@ -894,13 +894,13 @@ export const PayGlocalEasySetupCard: React.FC<PayGlocalEasySetupCardProps> = ({
                 {/* STEP 2: 3 SIMPLE ID FIELDS */}
                 <div className="space-y-2.5">
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-semibold text-slate-900 flex items-center gap-1.5">
-                      <span className="w-5 h-5 rounded-full bg-emerald-100/80 text-emerald-700 border border-emerald-300 inline-flex items-center justify-center text-[11px] font-bold">
+                    <span className="text-xs font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
+                      <span className="w-5 h-5 rounded-full bg-emerald-100/80 text-emerald-700 dark:text-emerald-400 border border-emerald-300 inline-flex items-center justify-center text-[11px] font-bold">
                         2
                       </span>
                       Confirm your IDs
                     </span>
-                    <span className="text-[11px] text-slate-500">
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400">
                       Auto-filled if filenames match PayGlocal format
                     </span>
                   </div>
@@ -908,7 +908,7 @@ export const PayGlocalEasySetupCard: React.FC<PayGlocalEasySetupCardProps> = ({
                   <div className="space-y-2.5 text-xs">
                     <div>
                       <div className="flex items-center justify-between mb-1">
-                        <label className="text-slate-700 font-medium">Merchant ID *</label>
+                        <label className="text-slate-700 dark:text-slate-300 font-medium">Merchant ID *</label>
                         {autoFilledBadges.merchantId && (
                           <span className="text-[10px] text-emerald-600 font-medium inline-flex items-center gap-1">
                             <Sparkles className="w-3 h-3" /> Auto-filled
@@ -923,14 +923,14 @@ export const PayGlocalEasySetupCard: React.FC<PayGlocalEasySetupCardProps> = ({
                           onChangeDraft({ merchantId: e.target.value, payglocalAuthMode: 'TOKEN' });
                         }}
                         placeholder="e.g. xperiserv_prod"
-                        className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 font-mono text-slate-900 focus:outline-none focus:border-emerald-500"
+                        className="w-full bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
                       />
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                       <div>
                         <div className="flex items-center justify-between mb-1">
-                          <label className="text-slate-700 font-medium">Private Key ID *</label>
+                          <label className="text-slate-700 dark:text-slate-300 font-medium">Private Key ID *</label>
                           {autoFilledBadges.privateKeyId && (
                             <span className="text-[10px] text-emerald-600 font-medium inline-flex items-center gap-1">
                               <Sparkles className="w-3 h-3" /> Auto-filled
@@ -948,13 +948,13 @@ export const PayGlocalEasySetupCard: React.FC<PayGlocalEasySetupCardProps> = ({
                             });
                           }}
                           placeholder="e.g. 884hiurh-8e0b-..."
-                          className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 font-mono text-slate-900 focus:outline-none focus:border-emerald-500"
+                          className="w-full bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
                         />
                       </div>
 
                       <div>
                         <div className="flex items-center justify-between mb-1">
-                          <label className="text-slate-700 font-medium">
+                          <label className="text-slate-700 dark:text-slate-300 font-medium">
                             Public Key ID {hasPublicPem ? '*' : '(Optional)'}
                           </label>
                           {autoFilledBadges.publicKeyId && (
@@ -975,7 +975,7 @@ export const PayGlocalEasySetupCard: React.FC<PayGlocalEasySetupCardProps> = ({
                             });
                           }}
                           placeholder="From <kid>_glocal.pem (different from Private Key ID)"
-                          className={`w-full bg-slate-50 border rounded-lg px-3 py-2 font-mono text-slate-800 focus:outline-none ${
+                          className={`w-full bg-slate-50 dark:bg-slate-800/70 border rounded-lg px-3 py-2 font-mono text-slate-800 dark:text-slate-200 focus:outline-none ${
                             isDuplicateKeyIdError
                               ? 'border-rose-500 focus:border-rose-400'
                               : 'border-slate-200 focus:border-emerald-500'
@@ -985,7 +985,7 @@ export const PayGlocalEasySetupCard: React.FC<PayGlocalEasySetupCardProps> = ({
                     </div>
 
                     {isDuplicateKeyIdError && (
-                      <div className="rounded-lg bg-rose-50/90 border border-rose-300 px-3 py-2 text-[11px] text-rose-800 flex items-start gap-2">
+                      <div className="rounded-lg bg-rose-50/90 border border-rose-300 px-3 py-2 text-[11px] text-rose-800 dark:text-rose-300 flex items-start gap-2">
                         <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
                         <span>
                           <strong>Public Key ID cannot match Private Key ID.</strong> Paste the ID
@@ -1002,14 +1002,14 @@ export const PayGlocalEasySetupCard: React.FC<PayGlocalEasySetupCardProps> = ({
               /* TAB 2: SIMPLE API KEY MODE + SMART CONFIG PASTE */
               <div className="space-y-4 text-xs">
                 {/* Option A: Simple API Key Mode */}
-                <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-3">
+                <div className="bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-xl p-3.5 space-y-3">
                   <div className="flex items-center justify-between gap-2">
                     <div>
-                      <div className="font-semibold text-slate-900">
+                      <div className="font-semibold text-slate-900 dark:text-slate-100">
                         Simple API Key Mode (No .pem files needed)
                       </div>
-                      <p className="text-[11px] text-slate-500 mt-0.5">
-                        If PayGlocal gave you an <span className="font-mono text-slate-800">API Key</span>{' '}
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                        If PayGlocal gave you an <span className="font-mono text-slate-800 dark:text-slate-200">API Key</span>{' '}
                         instead of PEM files, enter it below.
                       </p>
                     </div>
@@ -1032,7 +1032,7 @@ export const PayGlocalEasySetupCard: React.FC<PayGlocalEasySetupCardProps> = ({
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     <div>
-                      <label className="text-slate-700 block mb-1 font-medium">
+                      <label className="text-slate-700 dark:text-slate-300 block mb-1 font-medium">
                         Merchant ID (Optional)
                       </label>
                       <input
@@ -1045,12 +1045,12 @@ export const PayGlocalEasySetupCard: React.FC<PayGlocalEasySetupCardProps> = ({
                           })
                         }
                         placeholder="e.g. xperiserv_prod"
-                        className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 font-mono text-slate-900 focus:outline-none focus:border-sky-500"
+                        className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"
                       />
                     </div>
                     <div>
                       <div className="flex items-center justify-between mb-1">
-                        <label className="text-slate-700 font-medium">PayGlocal API Key *</label>
+                        <label className="text-slate-700 dark:text-slate-300 font-medium">PayGlocal API Key *</label>
                         <button
                           type="button"
                           onClick={() => setShowApiKey((v) => !v)}
@@ -1069,16 +1069,16 @@ export const PayGlocalEasySetupCard: React.FC<PayGlocalEasySetupCardProps> = ({
                           })
                         }
                         placeholder="Paste your x-gl-auth API Key"
-                        className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 font-mono text-slate-900 focus:outline-none focus:border-sky-500"
+                        className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"
                       />
                     </div>
                   </div>
                 </div>
 
                 {/* Option B: Smart Config Paste */}
-                <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-2.5">
+                <div className="bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-xl p-3.5 space-y-2.5">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-semibold text-slate-800 inline-flex items-center gap-1.5">
+                    <span className="font-semibold text-slate-800 dark:text-slate-200 inline-flex items-center gap-1.5">
                       <ClipboardPaste className="w-3.5 h-3.5 text-emerald-600" />
                       Quick Paste (.env / JSON / PayGlocal Email)
                     </span>
@@ -1096,7 +1096,7 @@ export const PayGlocalEasySetupCard: React.FC<PayGlocalEasySetupCardProps> = ({
                     value={pasteBox}
                     onChange={(e) => setPasteBox(e.target.value)}
                     placeholder={`Paste any PayGlocal snippet here, e.g.:\nMERCHANT_ID=your_merchant_id\nPRIVATE_KEY_ID=your_private_kid\nPUBLIC_KEY_ID=your_public_kid`}
-                    className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 font-mono text-[11px] text-slate-800 focus:outline-none focus:border-emerald-500"
+                    className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 font-mono text-[11px] text-slate-800 dark:text-slate-200 focus:outline-none focus:border-emerald-500"
                   />
                 </div>
               </div>
@@ -1139,14 +1139,14 @@ export const PayGlocalEasySetupCard: React.FC<PayGlocalEasySetupCardProps> = ({
                 type="button"
                 disabled={submitting || saving || verifying}
                 onClick={onSave}
-                className="px-3.5 py-2.5 rounded-lg bg-slate-100 hover:bg-slate-200 disabled:opacity-50 text-slate-800 text-xs font-medium"
+                className="px-3.5 py-2.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-50 text-slate-800 dark:text-slate-200 text-xs font-medium"
               >
                 {saving ? 'Saving...' : 'Save Only'}
               </button>
             </div>
 
             {!isReadyToVerify && (
-              <p className="text-[11px] text-slate-500">
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
                 {authMode === 'API_KEY'
                   ? 'Tip: Paste your PayGlocal API Key above, then click Save & Verify PayGlocal.'
                   : 'Tip: Drop your Merchant Private Key (.pem) and PayGlocal Public Key (.pem) above — most IDs fill in automatically.'}
@@ -1176,11 +1176,11 @@ export const PayGlocalEasySetupCard: React.FC<PayGlocalEasySetupCardProps> = ({
       </div>
 
       {/* Collapsible Callback URLs & Advanced Settings */}
-      <div className="border-t border-slate-200 pt-3">
+      <div className="border-t border-slate-200 dark:border-slate-700 pt-3">
         <button
           type="button"
           onClick={() => setShowAdvanced((v) => !v)}
-          className="w-full flex items-center justify-between text-xs font-medium text-slate-500 hover:text-slate-900 transition-colors"
+          className="w-full flex items-center justify-between text-xs font-medium text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 transition-colors"
         >
           <span>Callback URLs & Advanced Settings</span>
           {showAdvanced ? (
@@ -1193,9 +1193,9 @@ export const PayGlocalEasySetupCard: React.FC<PayGlocalEasySetupCardProps> = ({
         {showAdvanced && (
           <div className="mt-3 space-y-3 text-xs">
             {/* Callback & Webhook URLs */}
-            <div className="bg-slate-50 border border-slate-200 rounded-lg p-3 space-y-2">
+            <div className="bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-lg p-3 space-y-2">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-slate-500 shrink-0">Callback URL:</span>
+                <span className="text-slate-500 dark:text-slate-400 shrink-0">Callback URL:</span>
                 <button
                   type="button"
                   onClick={() => copyText('adv_cb', callbackUrl, 'PayGlocal Callback URL')}
@@ -1210,7 +1210,7 @@ export const PayGlocalEasySetupCard: React.FC<PayGlocalEasySetupCardProps> = ({
                 </button>
               </div>
               <div className="flex items-center justify-between gap-2">
-                <span className="text-slate-500 shrink-0">Webhook URL:</span>
+                <span className="text-slate-500 dark:text-slate-400 shrink-0">Webhook URL:</span>
                 <button
                   type="button"
                   onClick={() => copyText('adv_wh', webhookUrl, 'PayGlocal Webhook URL')}
@@ -1229,7 +1229,7 @@ export const PayGlocalEasySetupCard: React.FC<PayGlocalEasySetupCardProps> = ({
             {/* Optional Manual PEM Textboxes */}
             <div className="grid grid-cols-1 gap-2.5">
               <div>
-                <label className="text-slate-500 block mb-1">
+                <label className="text-slate-500 dark:text-slate-400 block mb-1">
                   Manual Private Key PEM (optional override)
                 </label>
                 <textarea
@@ -1239,11 +1239,11 @@ export const PayGlocalEasySetupCard: React.FC<PayGlocalEasySetupCardProps> = ({
                     onChangeDraft({ secretOrSalt: e.target.value, payglocalAuthMode: 'TOKEN' })
                   }
                   placeholder="-----BEGIN PRIVATE KEY-----"
-                  className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 font-mono text-[11px] text-slate-800 focus:outline-none focus:border-emerald-500"
+                  className="w-full bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 font-mono text-[11px] text-slate-800 dark:text-slate-200 focus:outline-none focus:border-emerald-500"
                 />
               </div>
               <div>
-                <label className="text-slate-500 block mb-1">
+                <label className="text-slate-500 dark:text-slate-400 block mb-1">
                   Manual PayGlocal Public Key PEM (optional override)
                 </label>
                 <textarea
@@ -1256,7 +1256,7 @@ export const PayGlocalEasySetupCard: React.FC<PayGlocalEasySetupCardProps> = ({
                     })
                   }
                   placeholder="-----BEGIN PUBLIC KEY-----"
-                  className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 font-mono text-[11px] text-slate-800 focus:outline-none focus:border-emerald-500"
+                  className="w-full bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 font-mono text-[11px] text-slate-800 dark:text-slate-200 focus:outline-none focus:border-emerald-500"
                 />
               </div>
             </div>
@@ -1264,35 +1264,35 @@ export const PayGlocalEasySetupCard: React.FC<PayGlocalEasySetupCardProps> = ({
             {/* Webhook Secret, Currencies, Methods */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <div>
-                <label className="text-slate-500 block mb-1">Webhook Secret (Optional)</label>
+                <label className="text-slate-500 dark:text-slate-400 block mb-1">Webhook Secret (Optional)</label>
                 <input
                   type="password"
                   value={draft.webhookSecret}
                   onChange={(e) => onChangeDraft({ webhookSecret: e.target.value })}
                   placeholder="Optional webhook secret"
-                  className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 font-mono text-slate-900 focus:outline-none focus:border-emerald-500"
+                  className="w-full bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
                 />
               </div>
               <div>
-                <label className="text-slate-500 block mb-1">Supported Currencies</label>
+                <label className="text-slate-500 dark:text-slate-400 block mb-1">Supported Currencies</label>
                 <input
                   type="text"
                   value={draft.supportedCurrencies}
                   onChange={(e) => onChangeDraft({ supportedCurrencies: e.target.value })}
                   placeholder="INR,USD,EUR,GBP,AED,SGD"
-                  className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 font-mono text-slate-900 focus:outline-none focus:border-emerald-500"
+                  className="w-full bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
                 />
               </div>
             </div>
 
             <div>
-              <label className="text-slate-500 block mb-1">Supported Payment Methods</label>
+              <label className="text-slate-500 dark:text-slate-400 block mb-1">Supported Payment Methods</label>
               <input
                 type="text"
                 value={draft.supportedMethods}
                 onChange={(e) => onChangeDraft({ supportedMethods: e.target.value })}
                 placeholder="CARD,UPI,NETBANKING,WALLET"
-                className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 font-mono text-slate-900 focus:outline-none focus:border-emerald-500"
+                className="w-full bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
               />
             </div>
           </div>
