@@ -381,6 +381,12 @@ export const saasPlans = pgTable('saas_plans', {
   servicesIncludedJson: text('services_included_json').notNull().default('[]'),
   allowByoKeys: boolean('allow_byo_keys').notNull().default(true),
   allowCustomDomain: boolean('allow_custom_domain').notNull().default(false),
+  allowCustomCheckout: boolean('allow_custom_checkout').notNull().default(true),
+  allowProducts: boolean('allow_products').notNull().default(true),
+  maxProducts: integer('max_products').notNull().default(25),
+  allowOrders: boolean('allow_orders').notNull().default(true),
+  allowOrderTracking: boolean('allow_order_tracking').notNull().default(true),
+  allowAnalytics: boolean('allow_analytics').notNull().default(true),
   maxPaymentGateways: integer('max_payment_gateways').notNull().default(2),
   isFeatured: boolean('is_featured').notNull().default(false),
   badgeLabel: text('badge_label'),
@@ -449,6 +455,7 @@ export const merchantWorkspaces = pgTable('merchant_workspaces', {
   apiKeyPrefix: text('api_key_prefix'),
   apiKeyHash: text('api_key_hash').unique(),
   apiKeyMask: text('api_key_mask'),
+  checkoutSubdomain: text('checkout_subdomain').unique(),
   customDomain: text('custom_domain').unique(),
   domainVerificationToken: text('domain_verification_token'),
   domainStatus: text('domain_status').notNull().default('NotConfigured'),
@@ -456,6 +463,11 @@ export const merchantWorkspaces = pgTable('merchant_workspaces', {
   brandName: text('brand_name'),
   brandAccentColor: text('brand_accent_color').notNull().default('#2563EB'),
   brandLogoUrl: text('brand_logo_url'),
+  merchantGstin: text('merchant_gstin'),
+  merchantLegalName: text('merchant_legal_name'),
+  merchantBillingAddress: text('merchant_billing_address'),
+  invoicePrefix: text('invoice_prefix').notNull().default('INV'),
+  defaultTaxRatePercent: integer('default_tax_rate_percent').notNull().default(18),
   webhookUrl: text('webhook_url'),
   webhookSecretEncrypted: text('webhook_secret_encrypted'),
   webhookSecretMask: text('webhook_secret_mask'),
@@ -596,4 +608,80 @@ export const merchantAuthAccounts = pgTable('merchant_auth_accounts', {
 });
 
 export type MerchantAuthAccount = typeof merchantAuthAccounts.$inferSelect;
+
+export const merchantProducts = pgTable('merchant_products', {
+  id: serial('id').primaryKey(),
+  workspaceId: integer('workspace_id').references(() => merchantWorkspaces.id).notNull(),
+  sku: text('sku').notNull(),
+  name: text('name').notNull(),
+  slug: text('slug').notNull(),
+  description: text('description').notNull().default(''),
+  category: text('category').notNull().default('General'),
+  imageUrl: text('image_url'),
+  currency: text('currency').notNull().default('INR'),
+  priceMinor: integer('price_minor').notNull().default(0),
+  compareAtPriceMinor: integer('compare_at_price_minor'),
+  discountPercent: integer('discount_percent').notNull().default(0),
+  variantsJson: text('variants_json').notNull().default('[]'),
+  stockQuantity: integer('stock_quantity').notNull().default(0),
+  trackInventory: boolean('track_inventory').notNull().default(true),
+  active: boolean('active').notNull().default(true),
+  checkoutSlug: text('checkout_slug'),
+  createdAt: timestamp('created_at').defaultNow(),
+  updatedAt: timestamp('updated_at').defaultNow(),
+});
+
+export const merchantCustomers = pgTable('merchant_customers', {
+  id: serial('id').primaryKey(),
+  workspaceId: integer('workspace_id').references(() => merchantWorkspaces.id).notNull(),
+  name: text('name').notNull(),
+  email: text('email').notNull(),
+  mobile: text('mobile'),
+  companyName: text('company_name'),
+  city: text('city'),
+  state: text('state'),
+  address: text('address'),
+  ordersCount: integer('orders_count').notNull().default(0),
+  totalSpentMinor: integer('total_spent_minor').notNull().default(0),
+  currency: text('currency').notNull().default('INR'),
+  lastOrderAt: timestamp('last_order_at'),
+  createdAt: timestamp('created_at').defaultNow(),
+  updatedAt: timestamp('updated_at').defaultNow(),
+});
+
+export const merchantOrders = pgTable('merchant_orders', {
+  id: serial('id').primaryKey(),
+  workspaceId: integer('workspace_id').references(() => merchantWorkspaces.id).notNull(),
+  customerId: integer('customer_id').references(() => merchantCustomers.id),
+  productId: integer('product_id').references(() => merchantProducts.id),
+  checkoutSessionId: integer('checkout_session_id').references(() => merchantCheckoutSessions.id),
+  paymentPageId: integer('payment_page_id').references(() => merchantPaymentPages.id),
+  orderNumber: text('order_number').notNull().unique(),
+  trackingCode: text('tracking_code').notNull().unique(),
+  customerName: text('customer_name').notNull(),
+  customerEmail: text('customer_email').notNull(),
+  customerMobile: text('customer_mobile'),
+  shippingAddress: text('shipping_address'),
+  shippingCity: text('shipping_city'),
+  itemsJson: text('items_json').notNull().default('[]'),
+  subtotalMinor: integer('subtotal_minor').notNull().default(0),
+  discountMinor: integer('discount_minor').notNull().default(0),
+  totalMinor: integer('total_minor').notNull().default(0),
+  currency: text('currency').notNull().default('INR'),
+  gatewayCode: text('gateway_code').notNull().default('PAYU'),
+  paymentStatus: text('payment_status').notNull().default('Pending'),
+  orderStatus: text('order_status').notNull().default('Pending'),
+  courierName: text('courier_name'),
+  trackingNumber: text('tracking_number'),
+  trackingUrl: text('tracking_url'),
+  notes: text('notes'),
+  timelineJson: text('timeline_json').notNull().default('[]'),
+  createdAt: timestamp('created_at').defaultNow(),
+  updatedAt: timestamp('updated_at').defaultNow(),
+});
+
+export type MerchantProduct = typeof merchantProducts.$inferSelect;
+export type MerchantCustomer = typeof merchantCustomers.$inferSelect;
+export type MerchantOrder = typeof merchantOrders.$inferSelect;
+
 

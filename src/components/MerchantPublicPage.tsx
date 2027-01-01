@@ -136,8 +136,14 @@ export const MerchantPublicPage: React.FC<MerchantPublicPageProps> = ({ slug }) 
               </div>
               <div className="flex justify-between">
                 <span className="text-slate-500">Order</span>
-                <span className="font-mono text-slate-800">{receipt.orderReference}</span>
+                <span className="font-mono text-slate-800">{receipt.orderNumber || receipt.orderReference}</span>
               </div>
+              {receipt.trackingCode && (
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Tracking Code</span>
+                  <span className="font-mono font-semibold text-blue-700">{receipt.trackingCode}</span>
+                </div>
+              )}
               <div className="flex justify-between pt-2 border-t border-slate-200">
                 <span className="font-semibold text-slate-700">Paid</span>
                 <span className="font-mono font-semibold text-slate-900 tabular-nums">
@@ -145,16 +151,27 @@ export const MerchantPublicPage: React.FC<MerchantPublicPageProps> = ({ slug }) 
                 </span>
               </div>
             </div>
-            {receipt.redirectUrl && (
-              <a
-                href={receipt.redirectUrl}
-                className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl text-white text-xs font-semibold"
-                style={{ backgroundColor: accent }}
-              >
-                <span>Continue</span>
-                <ExternalLink className="w-3.5 h-3.5" />
-              </a>
-            )}
+            <div className="flex flex-wrap items-center justify-center gap-3">
+              {receipt.trackingPath && (
+                <a
+                  href={receipt.trackingPath}
+                  className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold"
+                >
+                  <span>Track Your Order</span>
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </a>
+              )}
+              {receipt.redirectUrl && (
+                <a
+                  href={receipt.redirectUrl}
+                  className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl text-white text-xs font-semibold"
+                  style={{ backgroundColor: accent }}
+                >
+                  <span>Continue</span>
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </a>
+              )}
+            </div>
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-12">

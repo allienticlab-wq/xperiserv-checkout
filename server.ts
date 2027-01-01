@@ -17,6 +17,7 @@ import {
   payments,
   products,
   refunds,
+  saasSubscriptions,
   settlementRecords,
   systemSettings,
   users,
@@ -74,6 +75,7 @@ import {
   getOrCreateMerchantWorkspace,
   getPublicMerchantCheckoutSession,
   listMerchantWorkspacesForAdmin,
+  resolvePublicTenantByHost,
   resolveWorkspaceByApiKey,
   rotateMerchantApiKey,
   saveMerchantCustomDomain,
@@ -106,6 +108,24 @@ import {
   updateMerchantPaymentPage,
   updateMerchantTeamMember,
 } from './src/services/merchantPages.service.ts';
+import {
+  SubscriptionRequiredError,
+  createCheckoutPageForProduct,
+  createMerchantProduct,
+  deleteMerchantProduct,
+  getMerchantAnalytics,
+  getMerchantOrderInvoice,
+  getPublicOrderTracking,
+  getWorkspaceEntitlements,
+  listMerchantCustomers,
+  listMerchantOrders,
+  listMerchantProducts,
+  listMerchantTransactions,
+  recordMerchantOrderFromCheckout,
+  requireWorkspaceFeature,
+  updateMerchantOrder,
+  updateMerchantProduct,
+} from './src/services/merchantSaas.service.ts';
 import {
   createEnterpriseQuoteRequest,
   exportGstLedgerCsv,
@@ -2811,6 +2831,40 @@ app.post('/api/v1/checkout/sessions/:id/pay', async (req, res) => {
         error: emailCheck.error,
         code: 'EMAIL_VERIFICATION_REQUIRED',
       });
+    }
+
+    // Validate optional GSTIN & sync Business Name / GSTIN onto matching SaaS subscription for GST invoicing
+    if (billingAddress) {
+      try {
+        const parsedBill =
+          typeof billingAddress === 'string' ? JSON.parse(billingAddress) : billingAddress;
+        const rawGstin = String(parsedBill?.gstin || '').trim().toUpperCase();
+        const rawCompany = String(parsedBill?.companyName || '').trim().slice(0, 140);
+        if (rawGstin && !/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(rawGstin)) {
+          return res.status(400).json({
+            error: 'Invalid GSTIN format. Please enter a valid 15-character Indian GST number or leave it blank.',
+          });
+        }
+        if (rawGstin || rawCompany) {
+          const sessLookup = await db
+            .select({ orderId: checkoutSessions.orderId })
+            .from(checkoutSessions)
+            .where(eq(checkoutSessions.sessionToken, sessionToken))
+            .limit(1);
+          if (sessLookup[0]?.orderId) {
+            await db
+              .update(saasSubscriptions)
+              .set({
+                ...(rawGstin ? { gstin: rawGstin } : {}),
+                ...(rawCompany ? { companyName: rawCompany } : {}),
+                updatedAt: new Date(),
+              })
+              .where(eq(saasSubscriptions.orderId, sessLookup[0].orderId));
+          }
+        }
+      } catch {
+        // non-JSON plain billing address string is valid
+      }
     }
 
     // Optional Zoho Payments UPI AutoPay Mandate Enrollment directly from Checkout (INR only)
@@ -6071,10 +6125,18 @@ app.post('/api/v1/account/merchant/domain/verify', requireCustomerAuth, async (r
 app.post('/api/v1/account/merchant/sessions', requireCustomerAuth, async (req, res) => {
   try {
     const email = (req as any).customerEmail as string;
-    const ws = await getOrCreateMerchantWorkspace(email);
+    const { workspace: ws } = await requireWorkspaceFeature(email, 'custom_checkout');
     const created = await createMerchantHostedSession(ws, req.body || {});
     res.status(201).json(created);
   } catch (error: any) {
+    if (error instanceof SubscriptionRequiredError) {
+      return res.status(403).json({
+        error: error.message,
+        upgradeRequired: true,
+        featureKey: error.featureKey,
+        reason: error.reason,
+      });
+    }
     res.status(400).json({ error: error.message || 'Failed to create checkout session' });
   }
 });
@@ -6110,11 +6172,39 @@ app.post('/api/v1/merchant-pay/:token/complete', async (req, res) => {
       String(req.params.token),
       req.body?.gatewayCode
     );
+    let trackingInfo: { orderNumber: string; trackingCode: string; trackingPath: string } | null = null;
     if (!result.alreadyCompleted && result.session) {
+      try {
+        const createdOrder = await recordMerchantOrderFromCheckout({
+          workspaceId: result.session.workspaceId,
+          checkoutSessionId: result.session.id,
+          itemName: result.session.description || 'Checkout Order',
+          quantity: 1,
+          subtotalMinor: result.session.amountMinor,
+          discountMinor: 0,
+          totalMinor: result.session.amountMinor,
+          currency: result.session.currency,
+          gatewayCode: result.session.gatewayCode,
+          customerName: result.session.customerName,
+          customerEmail: result.session.customerEmail,
+          customerMobile: result.session.customerMobile,
+          paymentStatus: 'Paid',
+        });
+        trackingInfo = {
+          orderNumber: createdOrder.orderNumber,
+          trackingCode: createdOrder.trackingCode,
+          trackingPath: `/track/${createdOrder.trackingCode}`,
+        };
+      } catch (err) {
+        console.warn('[MerchantOrder] Hosted checkout auto-order skipped:', (err as any)?.message);
+      }
+
       await dispatchSignedMerchantWebhook(result.session.workspaceId, 'payment.succeeded', {
         event: 'payment.succeeded',
         sessionToken: result.session.sessionToken,
         orderReference: result.session.orderReference,
+        orderNumber: trackingInfo?.orderNumber || result.session.orderReference,
+        trackingCode: trackingInfo?.trackingCode || null,
         amountMinor: result.session.amountMinor,
         currency: result.session.currency,
         gatewayCode: result.session.gatewayCode,
@@ -6124,7 +6214,7 @@ app.post('/api/v1/merchant-pay/:token/complete', async (req, res) => {
         paidAt: new Date().toISOString(),
       }).catch(() => {});
     }
-    res.json(result);
+    res.json({ ...result, tracking: trackingInfo });
   } catch (error: any) {
     res.status(400).json({ error: error.message || 'Could not complete checkout session' });
   }
@@ -6144,9 +6234,18 @@ app.get('/api/v1/account/merchant/pages', requireCustomerAuth, async (req, res) 
 app.post('/api/v1/account/merchant/pages', requireCustomerAuth, async (req, res) => {
   try {
     const email = (req as any).customerEmail;
+    await requireWorkspaceFeature(email, 'custom_checkout');
     const page = await createMerchantPaymentPage(email, req.body || {});
     res.status(201).json({ page });
   } catch (error: any) {
+    if (error instanceof SubscriptionRequiredError) {
+      return res.status(403).json({
+        error: error.message,
+        upgradeRequired: true,
+        featureKey: error.featureKey,
+        reason: error.reason,
+      });
+    }
     res.status(400).json({ error: error.message || 'Failed to create payment page' });
   }
 });
@@ -6154,9 +6253,18 @@ app.post('/api/v1/account/merchant/pages', requireCustomerAuth, async (req, res)
 app.patch('/api/v1/account/merchant/pages/:id', requireCustomerAuth, async (req, res) => {
   try {
     const email = (req as any).customerEmail;
+    await requireWorkspaceFeature(email, 'custom_checkout');
     const page = await updateMerchantPaymentPage(email, Number(req.params.id), req.body || {});
     res.json({ page });
   } catch (error: any) {
+    if (error instanceof SubscriptionRequiredError) {
+      return res.status(403).json({
+        error: error.message,
+        upgradeRequired: true,
+        featureKey: error.featureKey,
+        reason: error.reason,
+      });
+    }
     res.status(400).json({ error: error.message || 'Failed to update payment page' });
   }
 });
@@ -6253,6 +6361,207 @@ app.post('/api/v1/account/merchant/webhooks/test', requireCustomerAuth, async (r
   }
 });
 
+// === MULTI-TENANT SUBSCRIBER SAAS: ENTITLEMENTS, PRODUCTS, ORDERS, CUSTOMERS, ANALYTICS & PUBLIC TRACKING ===
+
+app.get('/api/v1/account/merchant/entitlements', requireCustomerAuth, async (req, res) => {
+  try {
+    const email = (req as any).customerEmail as string;
+    const entitlements = await getWorkspaceEntitlements(email);
+    res.json({ entitlements });
+  } catch (error: any) {
+    res.status(500).json({ error: error.message || 'Failed to resolve workspace entitlements' });
+  }
+});
+
+app.get('/api/v1/account/merchant/products', requireCustomerAuth, async (req, res) => {
+  try {
+    const email = (req as any).customerEmail as string;
+    const data = await listMerchantProducts(email);
+    res.json(data);
+  } catch (error: any) {
+    res.status(500).json({ error: error.message || 'Failed to load products' });
+  }
+});
+
+app.post('/api/v1/account/merchant/products', requireCustomerAuth, async (req, res) => {
+  try {
+    const email = (req as any).customerEmail as string;
+    const product = await createMerchantProduct(email, req.body || {});
+    res.status(201).json({ product });
+  } catch (error: any) {
+    if (error instanceof SubscriptionRequiredError) {
+      return res.status(403).json({
+        error: error.message,
+        upgradeRequired: true,
+        featureKey: error.featureKey,
+        reason: error.reason,
+      });
+    }
+    res.status(400).json({ error: error.message || 'Failed to create product' });
+  }
+});
+
+app.patch('/api/v1/account/merchant/products/:id', requireCustomerAuth, async (req, res) => {
+  try {
+    const email = (req as any).customerEmail as string;
+    const product = await updateMerchantProduct(email, Number(req.params.id), req.body || {});
+    res.json({ product });
+  } catch (error: any) {
+    if (error instanceof SubscriptionRequiredError) {
+      return res.status(403).json({
+        error: error.message,
+        upgradeRequired: true,
+        featureKey: error.featureKey,
+        reason: error.reason,
+      });
+    }
+    res.status(400).json({ error: error.message || 'Failed to update product' });
+  }
+});
+
+app.delete('/api/v1/account/merchant/products/:id', requireCustomerAuth, async (req, res) => {
+  try {
+    const email = (req as any).customerEmail as string;
+    const result = await deleteMerchantProduct(email, Number(req.params.id));
+    res.json(result);
+  } catch (error: any) {
+    if (error instanceof SubscriptionRequiredError) {
+      return res.status(403).json({
+        error: error.message,
+        upgradeRequired: true,
+        featureKey: error.featureKey,
+        reason: error.reason,
+      });
+    }
+    res.status(400).json({ error: error.message || 'Failed to delete product' });
+  }
+});
+
+app.post('/api/v1/account/merchant/products/:id/checkout-page', requireCustomerAuth, async (req, res) => {
+  try {
+    const email = (req as any).customerEmail as string;
+    const result = await createCheckoutPageForProduct(
+      email,
+      Number(req.params.id),
+      req.body?.gatewayCode
+    );
+    res.status(result.reused ? 200 : 201).json(result);
+  } catch (error: any) {
+    if (error instanceof SubscriptionRequiredError) {
+      return res.status(403).json({
+        error: error.message,
+        upgradeRequired: true,
+        featureKey: error.featureKey,
+        reason: error.reason,
+      });
+    }
+    res.status(400).json({ error: error.message || 'Failed to generate product checkout link' });
+  }
+});
+
+app.get('/api/v1/account/merchant/orders', requireCustomerAuth, async (req, res) => {
+  try {
+    const email = (req as any).customerEmail as string;
+    const data = await listMerchantOrders(email, String(req.query.q || ''));
+    res.json(data);
+  } catch (error: any) {
+    res.status(500).json({ error: error.message || 'Failed to load orders' });
+  }
+});
+
+app.patch('/api/v1/account/merchant/orders/:id', requireCustomerAuth, async (req, res) => {
+  try {
+    const email = (req as any).customerEmail as string;
+    const order = await updateMerchantOrder(email, Number(req.params.id), req.body || {});
+    res.json({ order });
+  } catch (error: any) {
+    if (error instanceof SubscriptionRequiredError) {
+      return res.status(403).json({
+        error: error.message,
+        upgradeRequired: true,
+        featureKey: error.featureKey,
+        reason: error.reason,
+      });
+    }
+    res.status(400).json({ error: error.message || 'Failed to update order' });
+  }
+});
+
+app.get('/api/v1/account/merchant/orders/:id/invoice', requireCustomerAuth, async (req, res) => {
+  try {
+    const email = (req as any).customerEmail as string;
+    const invoice = await getMerchantOrderInvoice(email, Number(req.params.id));
+    if (!invoice) {
+      return res.status(404).json({ error: 'Order invoice not found in your workspace.' });
+    }
+    res.json({ invoice });
+  } catch (error: any) {
+    if (error instanceof SubscriptionRequiredError) {
+      return res.status(403).json({
+        error: error.message,
+        upgradeRequired: true,
+        featureKey: error.featureKey,
+        reason: error.reason,
+      });
+    }
+    res.status(400).json({ error: error.message || 'Failed to generate order invoice' });
+  }
+});
+
+app.get('/api/v1/account/merchant/customers', requireCustomerAuth, async (req, res) => {
+  try {
+    const email = (req as any).customerEmail as string;
+    const data = await listMerchantCustomers(email);
+    res.json(data);
+  } catch (error: any) {
+    res.status(500).json({ error: error.message || 'Failed to load customers' });
+  }
+});
+
+app.get('/api/v1/account/merchant/transactions', requireCustomerAuth, async (req, res) => {
+  try {
+    const email = (req as any).customerEmail as string;
+    const data = await listMerchantTransactions(email);
+    res.json(data);
+  } catch (error: any) {
+    res.status(500).json({ error: error.message || 'Failed to load transactions' });
+  }
+});
+
+app.get('/api/v1/account/merchant/analytics', requireCustomerAuth, async (req, res) => {
+  try {
+    const email = (req as any).customerEmail as string;
+    const data = await getMerchantAnalytics(email);
+    res.json(data);
+  } catch (error: any) {
+    res.status(500).json({ error: error.message || 'Failed to load analytics' });
+  }
+});
+
+// Public Wildcard Subdomain / Custom Domain Host Resolver
+app.get('/api/v1/public/tenant-host', async (req, res) => {
+  try {
+    const rawHost = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim();
+    const tenant = await resolvePublicTenantByHost(rawHost);
+    res.json({ tenant: tenant || null, host: rawHost });
+  } catch (error: any) {
+    res.status(500).json({ error: error.message || 'Failed to resolve tenant host' });
+  }
+});
+
+// Public Privacy-Safe Customer Order Tracking API (Both merchant store orders & platform plan orders)
+app.get('/api/v1/track/:code', async (req, res) => {
+  try {
+    const tracking = await getPublicOrderTracking(String(req.params.code));
+    if (!tracking) {
+      return res.status(404).json({ error: 'Order tracking code not found. Double-check your order ID or tracking code.' });
+    }
+    res.json({ tracking });
+  } catch (error: any) {
+    res.status(500).json({ error: error.message || 'Failed to look up order tracking' });
+  }
+});
+
 // Superadmin: Merchant Workspaces & White-Label Custom Domain Oversight
 app.get('/api/v1/superadmin/saas/merchants', requireAdminAuth, async (_req: AuthRequest, res) => {
   try {
@@ -6273,6 +6582,72 @@ app.patch('/api/v1/superadmin/saas/merchants/:id', requireAdminAuth, async (req:
     res.json({ workspace });
   } catch (error: any) {
     res.status(400).json({ error: error.message || 'Failed to update merchant workspace' });
+  }
+});
+
+app.post('/api/v1/superadmin/saas/send-expiry-reminders', requireAdminAuth, async (req: AuthRequest, res) => {
+  try {
+    const rawDays = Number(req.body?.withinDays);
+    const withinDays = Number.isFinite(rawDays) && rawDays >= 1 && rawDays <= 60 ? Math.floor(rawDays) : 7;
+    const rows = await db
+      .select()
+      .from(saasSubscriptions)
+      .where(inArray(saasSubscriptions.status, ['Active', 'Trialing', 'Expired']));
+
+    const nowMs = Date.now();
+    const thresholdMs = nowMs + withinDays * 86400000;
+    let attempted = 0;
+    let sent = 0;
+    let failed = 0;
+    let skipped = 0;
+
+    for (const sub of rows) {
+      if (!sub.subscriberEmail || !sub.subscriberEmail.includes('@')) {
+        skipped += 1;
+        continue;
+      }
+      const endDate = sub.currentPeriodEnd ? new Date(sub.currentPeriodEnd) : null;
+      const isExpired =
+        sub.status === 'Expired' || (endDate ? endDate.getTime() < nowMs : false);
+      const isExpiringSoon = endDate ? endDate.getTime() <= thresholdMs : false;
+      if (!isExpired && !isExpiringSoon) {
+        skipped += 1;
+        continue;
+      }
+      attempted += 1;
+      const daysRemaining = endDate
+        ? Math.ceil((endDate.getTime() - nowMs) / 86400000)
+        : 0;
+      try {
+        const result = await NotificationService.sendSubscriptionExpiryReminderEmail({
+          toEmail: sub.subscriberEmail,
+          subscriberName: sub.subscriberName || sub.companyName || 'Subscriber',
+          planName: sub.planName || 'Subscription',
+          subscriptionCode: sub.subscriptionCode,
+          expiresAt: endDate ? endDate.toISOString() : null,
+          daysRemaining,
+          expired: isExpired,
+        });
+        if (result.dispatched) sent += 1;
+        else failed += 1;
+      } catch {
+        failed += 1;
+      }
+    }
+
+    await db.insert(auditLogs).values({
+      actorEmail: req.dbUser?.email || 'admin@allienticlab.in',
+      actorRole: 'Super Administrator',
+      action: 'EXPIRY_REMINDERS_BATCH_SENT',
+      resourceType: 'saas_subscriptions',
+      resourceId: `within_${withinDays}d`,
+      severity: 'INFO',
+      detailsJson: JSON.stringify({ attempted, sent, failed, skipped }),
+    });
+
+    res.json({ attempted, sent, failed, skipped, withinDays });
+  } catch (error: any) {
+    res.status(500).json({ error: error.message || 'Failed to send expiry reminders' });
   }
 });
 

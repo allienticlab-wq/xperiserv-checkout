@@ -5,7 +5,11 @@ import { db } from '../db/index.ts';
 import {
   auditLogs,
   merchantCheckoutSessions,
+  merchantCustomers,
   merchantGatewayConfigs,
+  merchantOrders,
+  merchantPaymentPages,
+  merchantProducts,
   merchantWorkspaces,
   saasPlans,
   saasSubscriptions,
@@ -172,26 +176,130 @@ export async function isWhiteLabelEligible(emailRaw: string, workspaceOverride =
   };
 }
 
+export const PLATFORM_CHECKOUT_DOMAIN = 'checkout.allienticlab.in';
+
+const RESERVED_SUBDOMAINS = new Set([
+  'www', 'api', 'admin', 'superadmin', 'app', 'mail', 'smtp', 'imap', 'pop',
+  'checkout', 'pay', 'track', 'static', 'cdn', 'docs', 'status', 'ftp',
+  'ns1', 'ns2', 'support', 'billing', 'auth', 'login', 'account', 'portal',
+]);
+
+function sanitizeSubdomainLabel(raw: string): string {
+  const cleaned = raw
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 28);
+  if (!cleaned || cleaned.length < 3 || RESERVED_SUBDOMAINS.has(cleaned)) {
+    return '';
+  }
+  return cleaned;
+}
+
+export async function generateUniqueCheckoutSubdomain(
+  businessName: string,
+  email: string,
+  workspaceCode: string
+): Promise<string> {
+  const baseCandidates = [
+    sanitizeSubdomainLabel(businessName),
+    sanitizeSubdomainLabel(email.split('@')[0] || ''),
+    sanitizeSubdomainLabel(workspaceCode),
+  ].filter(Boolean);
+  const base = baseCandidates[0] || `shop-${crypto.randomBytes(2).toString('hex')}`;
+
+  for (let attempt = 0; attempt < 12; attempt++) {
+    const candidate =
+      attempt === 0
+        ? base
+        : `${base.slice(0, 22)}-${crypto.randomBytes(2).toString('hex')}`;
+    const existing = await db
+      .select({ id: merchantWorkspaces.id })
+      .from(merchantWorkspaces)
+      .where(eq(merchantWorkspaces.checkoutSubdomain, candidate))
+      .limit(1);
+    if (!existing[0]) return candidate;
+  }
+  return `store-${crypto.randomBytes(4).toString('hex')}`;
+}
+
+export async function resolvePublicTenantByHost(rawHost: string) {
+  const host = String(rawHost || '').split(':')[0].trim().toLowerCase();
+  if (!host || host === 'localhost' || host === '127.0.0.1' || host === PLATFORM_CHECKOUT_DOMAIN) {
+    return null;
+  }
+
+  let ws: typeof merchantWorkspaces.$inferSelect | undefined;
+  const suffix = `.${PLATFORM_CHECKOUT_DOMAIN}`;
+  if (host.endsWith(suffix)) {
+    const sub = host.slice(0, -suffix.length);
+    if (/^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$/.test(sub) && !RESERVED_SUBDOMAINS.has(sub)) {
+      const rows = await db
+        .select()
+        .from(merchantWorkspaces)
+        .where(eq(merchantWorkspaces.checkoutSubdomain, sub))
+        .limit(1);
+      ws = rows[0];
+    }
+  } else {
+    const rows = await db
+      .select()
+      .from(merchantWorkspaces)
+      .where(and(eq(merchantWorkspaces.customDomain, host), eq(merchantWorkspaces.domainStatus, 'Verified')))
+      .limit(1);
+    ws = rows[0];
+  }
+
+  if (!ws) return null;
+  return {
+    checkoutSubdomain: ws.checkoutSubdomain,
+    checkoutHost: ws.checkoutSubdomain ? `${ws.checkoutSubdomain}.${PLATFORM_CHECKOUT_DOMAIN}` : host,
+    businessName: ws.businessName,
+    brandName: ws.brandName || ws.businessName,
+    brandAccentColor: sanitizeHexColor(ws.brandAccentColor),
+    brandLogoUrl: ws.brandLogoUrl || '',
+  };
+}
+
 export async function getOrCreateMerchantWorkspace(emailRaw: string) {
   const email = normalizeEmail(emailRaw);
   const existing = await db
     .select()
     .from(merchantWorkspaces)
     .where(eq(merchantWorkspaces.ownerEmail, email));
-  if (existing[0]) return existing[0];
+  if (existing[0]) {
+    if (!existing[0].checkoutSubdomain) {
+      const sub = await generateUniqueCheckoutSubdomain(
+        existing[0].businessName,
+        email,
+        existing[0].workspaceCode
+      );
+      const [updated] = await db
+        .update(merchantWorkspaces)
+        .set({ checkoutSubdomain: sub, updatedAt: new Date() })
+        .where(eq(merchantWorkspaces.id, existing[0].id))
+        .returning();
+      return updated || existing[0];
+    }
+    return existing[0];
+  }
 
   const code = `MCH-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
   const defaultBiz = email.split('@')[0]?.replace(/[._-]+/g, ' ') || 'Merchant Workspace';
+  const businessName = defaultBiz.charAt(0).toUpperCase() + defaultBiz.slice(1);
+  const checkoutSubdomain = await generateUniqueCheckoutSubdomain(businessName, email, code);
   const verifyToken = `allientic-verify=${crypto.randomBytes(12).toString('hex')}`;
   const [created] = await db
     .insert(merchantWorkspaces)
     .values({
       workspaceCode: code,
       ownerEmail: email,
-      businessName: defaultBiz.charAt(0).toUpperCase() + defaultBiz.slice(1),
+      businessName,
+      checkoutSubdomain,
       domainVerificationToken: verifyToken,
       domainStatus: 'NotConfigured',
-      brandAccentColor: '#059669',
+      brandAccentColor: '#2563EB',
       whiteLabelOverride: false,
     })
     .returning();
@@ -202,6 +310,9 @@ function formatWorkspaceSafe(
   ws: typeof merchantWorkspaces.$inferSelect,
   whiteLabel: { eligible: boolean; planName: string | null; reason: string }
 ) {
+  const checkoutHost = ws.checkoutSubdomain
+    ? `${ws.checkoutSubdomain}.${PLATFORM_CHECKOUT_DOMAIN}`
+    : '';
   return {
     id: ws.id,
     workspaceCode: ws.workspaceCode,
@@ -210,6 +321,10 @@ function formatWorkspaceSafe(
     hasApiKey: Boolean(ws.apiKeyHash),
     apiKeyPrefix: ws.apiKeyPrefix || null,
     apiKeyMask: ws.apiKeyMask || null,
+    checkoutSubdomain: ws.checkoutSubdomain || '',
+    checkoutHost,
+    checkoutUrl: checkoutHost ? `https://${checkoutHost}` : '',
+    platformCheckoutDomain: PLATFORM_CHECKOUT_DOMAIN,
     customDomain: ws.customDomain || '',
     domainVerificationToken: ws.domainVerificationToken || '',
     domainStatus: ws.domainStatus,
@@ -217,6 +332,11 @@ function formatWorkspaceSafe(
     brandName: ws.brandName || ws.businessName,
     brandAccentColor: sanitizeHexColor(ws.brandAccentColor),
     brandLogoUrl: ws.brandLogoUrl || '',
+    merchantGstin: ws.merchantGstin || '',
+    merchantLegalName: ws.merchantLegalName || '',
+    merchantBillingAddress: ws.merchantBillingAddress || '',
+    invoicePrefix: ws.invoicePrefix || 'INV',
+    defaultTaxRatePercent: ws.defaultTaxRatePercent ?? 18,
     webhookUrl: ws.webhookUrl || '',
     hasWebhookSecret: Boolean(ws.webhookSecretEncrypted),
     webhookSecretMask: ws.webhookSecretMask || '',
@@ -454,6 +574,11 @@ export async function updateMerchantBrandingAndWebhook(
     brandName?: string;
     brandAccentColor?: string;
     brandLogoUrl?: string;
+    merchantGstin?: string;
+    merchantLegalName?: string;
+    merchantBillingAddress?: string;
+    invoicePrefix?: string;
+    defaultTaxRatePercent?: number;
     webhookUrl?: string;
     webhookSecret?: string;
   }
@@ -478,6 +603,29 @@ export async function updateMerchantBrandingAndWebhook(
       const safe = sanitizeExternalHttpUrl(rawLogo);
       if (!safe) throw new Error('Logo URL must be a valid public https:// URL.');
       updates.brandLogoUrl = safe;
+    }
+  }
+  if (body.merchantGstin !== undefined) {
+    const cleanGstin = String(body.merchantGstin || '').trim().toUpperCase();
+    if (cleanGstin && !/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(cleanGstin)) {
+      throw new Error('Invalid seller GSTIN format. Enter a valid 15-character Indian GST number.');
+    }
+    updates.merchantGstin = cleanGstin || null;
+  }
+  if (body.merchantLegalName !== undefined) {
+    updates.merchantLegalName = String(body.merchantLegalName || '').trim().slice(0, 140) || null;
+  }
+  if (body.merchantBillingAddress !== undefined) {
+    updates.merchantBillingAddress = String(body.merchantBillingAddress || '').trim().slice(0, 320) || null;
+  }
+  if (body.invoicePrefix !== undefined) {
+    const cleanPrefix = String(body.invoicePrefix || 'INV').trim().toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 12);
+    updates.invoicePrefix = cleanPrefix || 'INV';
+  }
+  if (body.defaultTaxRatePercent !== undefined) {
+    const rate = Math.round(Number(body.defaultTaxRatePercent));
+    if (Number.isFinite(rate)) {
+      updates.defaultTaxRatePercent = Math.min(28, Math.max(0, rate));
     }
   }
   if (body.webhookUrl !== undefined) {
@@ -778,10 +926,15 @@ export async function completeMerchantHostedCheckout(
 }
 
 export async function listMerchantWorkspacesForAdmin() {
-  const [workspaces, gwRows, sessions] = await Promise.all([
+  const [workspaces, gwRows, sessions, products, mOrders, mCustomers, mPages, subs] = await Promise.all([
     db.select().from(merchantWorkspaces).orderBy(desc(merchantWorkspaces.updatedAt)),
     db.select().from(merchantGatewayConfigs),
     db.select().from(merchantCheckoutSessions),
+    db.select({ id: merchantProducts.id, workspaceId: merchantProducts.workspaceId, active: merchantProducts.active }).from(merchantProducts),
+    db.select({ id: merchantOrders.id, workspaceId: merchantOrders.workspaceId, totalMinor: merchantOrders.totalMinor, paymentStatus: merchantOrders.paymentStatus }).from(merchantOrders),
+    db.select({ id: merchantCustomers.id, workspaceId: merchantCustomers.workspaceId }).from(merchantCustomers),
+    db.select({ id: merchantPaymentPages.id, workspaceId: merchantPaymentPages.workspaceId }).from(merchantPaymentPages),
+    db.select().from(saasSubscriptions).orderBy(desc(saasSubscriptions.id)),
   ]);
 
   const enriched = await Promise.all(
@@ -789,11 +942,29 @@ export async function listMerchantWorkspacesForAdmin() {
       const eligibility = await isWhiteLabelEligible(ws.ownerEmail, Boolean(ws.whiteLabelOverride));
       const gws = gwRows.filter((g) => g.workspaceId === ws.id).map(formatGatewaySafe);
       const wsSessions = sessions.filter((s) => s.workspaceId === ws.id);
+      const wsProducts = products.filter((p) => p.workspaceId === ws.id);
+      const wsOrders = mOrders.filter((o) => o.workspaceId === ws.id);
+      const wsCustomers = mCustomers.filter((c) => c.workspaceId === ws.id);
+      const wsPages = mPages.filter((p) => p.workspaceId === ws.id);
+      const latestSub = subs.find((s) => s.subscriberEmail.toLowerCase() === ws.ownerEmail.toLowerCase()) || null;
+      const grossRevenueMinor = wsOrders
+        .filter((o) => o.paymentStatus === 'Paid')
+        .reduce((sum, o) => sum + Number(o.totalMinor || 0), 0);
+
       return {
         ...formatWorkspaceSafe(ws, eligibility),
         gateways: gws,
         totalSessions: wsSessions.length,
-        completedSessions: wsSessions.filter((s) => s.status === 'Completed').length,
+        completedSessions: wsSessions.filter((s) => s.status === 'Paid' || s.status === 'Completed').length,
+        productsCount: wsProducts.length,
+        activeProductsCount: wsProducts.filter((p) => p.active).length,
+        ordersCount: wsOrders.length,
+        customersCount: wsCustomers.length,
+        pagesCount: wsPages.length,
+        grossRevenueMinor,
+        activePlanName: latestSub?.planName || null,
+        subscriptionStatus: latestSub?.status || 'None',
+        currentPeriodEnd: latestSub?.currentPeriodEnd ? new Date(latestSub.currentPeriodEnd).toISOString() : null,
       };
     })
   );

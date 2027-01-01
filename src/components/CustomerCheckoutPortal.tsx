@@ -1199,20 +1199,6 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
             Pricing
           </a>
           <a
-            href="/products"
-            onClick={(e) => {
-              e.preventDefault();
-              navigateMode('PRODUCTS', '/products');
-            }}
-            className={`h-full flex items-center transition-colors whitespace-nowrap shrink-0 border-b-2 ${
-              portalMode === 'PRODUCTS'
-                ? 'text-slate-900 border-blue-600 font-semibold'
-                : 'text-slate-500 border-transparent hover:text-slate-900'
-            }`}
-          >
-            Products
-          </a>
-          <a
             href="/checkout"
             onClick={(e) => {
               e.preventDefault();
@@ -1304,7 +1290,6 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
         <div className="md:hidden bg-white border-b border-slate-200 shadow-lg px-4 py-3 space-y-1 z-40">
           {[
             { label: 'Pricing', mode: 'PRICING' as CustomerPortalMode, path: '/' },
-            { label: 'Products', mode: 'PRODUCTS' as CustomerPortalMode, path: '/products' },
             {
               label: 'Checkout',
               mode: 'CHECKOUT' as CustomerPortalMode,
@@ -2774,86 +2759,41 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
       )}
 
       {/* ===================================================================== */}
-      {/* DEDICATED PUBLIC PRODUCTS CATALOG (/products)                         */}
+      {/* NO GLOBAL PRODUCT STORE — MULTI-TENANT SAAS NOTICE (/products)        */}
       {/* ===================================================================== */}
       {portalMode === 'PRODUCTS' && (
-        <main className="flex-1 max-w-6xl w-full mx-auto px-6 py-8 lg:py-12 space-y-8 animate-fade-up">
-          <div className="flex flex-wrap items-end justify-between gap-4 border-b border-slate-200 pb-5">
-            <div className="space-y-1.5">
-              <p className="text-xs font-semibold text-blue-700 tracking-wide">
-                {COMPANY_LEGAL_NAME}
-              </p>
-              <h1 className="font-display text-2xl md:text-3xl font-semibold text-slate-900 tracking-tight">
-                Digital Products &amp; Add-ons
-              </h1>
-              <p className="text-sm text-slate-500">
-                Select any published item to open a dedicated verified checkout session · {publicProductsOnly.length} available
-              </p>
+        <main className="flex-1 max-w-4xl w-full mx-auto px-6 py-16 lg:py-24 animate-fade-up">
+          <div className="surface-card rounded-2xl p-10 md:p-14 text-center space-y-5">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-blue-50 text-blue-600">
+              <Package className="w-6 h-6" />
             </div>
-            <button
-              type="button"
-              onClick={() => navigateMode('PRICING', '/')}
-              className="text-[13px] font-medium text-blue-700 hover:text-blue-800 transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0"
-            >
-              <span>View SaaS Pricing Plans</span>
-              <ArrowRight className="w-3.5 h-3.5" />
-            </button>
+            <p className="text-xs font-semibold uppercase tracking-wider text-blue-700">
+              Multi-Tenant Checkout SaaS
+            </p>
+            <h1 className="font-display text-2xl md:text-3xl font-semibold text-slate-900 tracking-tight">
+              Products belong privately to each subscriber
+            </h1>
+            <p className="text-sm text-slate-500 max-w-xl mx-auto leading-relaxed">
+              Allientic Checkout does not operate a public product store or shared marketplace. Businesses with an active subscription manage their own isolated products, private payment links, customers, and order tracking inside their workspace dashboard.
+            </p>
+            <div className="pt-3 flex flex-wrap items-center justify-center gap-3">
+              <button
+                type="button"
+                onClick={() => navigateMode('ACCOUNT', '/account')}
+                className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 transition-colors"
+              >
+                <span>Open My Workspace</span>
+                <ArrowRight className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => navigateMode('PRICING', '/')}
+                className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-5 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 transition-colors"
+              >
+                <span>View Subscription Plans</span>
+              </button>
+            </div>
           </div>
-
-          {publicProductsOnly.length === 0 ? (
-            <div className="surface-card rounded-2xl p-12 text-center space-y-2.5">
-              <Package className="w-7 h-7 text-slate-400 mx-auto" />
-              <div className="text-sm font-semibold text-slate-900">
-                No standalone products published yet
-              </div>
-              <p className="text-[13px] text-slate-500 max-w-sm mx-auto">
-                Explore our active SaaS subscription plans on the pricing page or open a direct payment link.
-              </p>
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-              {publicProductsOnly.map((prd: any) => {
-                const isCurrentProduct = items.some((i) => i.sku === prd.sku);
-                const isActivating = activatingProductId === prd.id;
-                return (
-                  <button
-                    key={prd.id}
-                    type="button"
-                    disabled={isActivating}
-                    onClick={() => handleActivateProductCheckout(prd)}
-                    className={`group text-left p-6 rounded-2xl flex flex-col justify-between gap-5 surface-card-hover ${
-                      isCurrentProduct
-                        ? 'bg-white border-2 border-blue-600 shadow-[0_8px_24px_-12px_rgba(5,150,105,0.28)]'
-                        : 'surface-card'
-                    }`}
-                  >
-                    <div className="space-y-2.5">
-                      <div className="flex items-center justify-between text-[11px] font-mono text-slate-500">
-                        <span>{prd.sku}</span>
-                        {isCurrentProduct && (
-                          <span className="text-blue-700 font-semibold">In Checkout</span>
-                        )}
-                      </div>
-                      <div className="font-display text-base font-semibold text-slate-900 line-clamp-2 leading-snug">
-                        {prd.name}
-                      </div>
-                      <p className="text-[13px] text-slate-500 line-clamp-3 leading-relaxed">
-                        {prd.description}
-                      </p>
-                    </div>
-                    <div className="pt-4 border-t border-slate-100 flex items-center justify-between gap-2">
-                      <span className="font-mono tabular-nums text-[15px] font-semibold text-slate-900">
-                        {formatINR(prd.unitPricePaise)}
-                      </span>
-                      <span className="text-xs font-semibold text-blue-700 group-hover:translate-x-0.5 transition-transform whitespace-nowrap">
-                        {isActivating ? 'Opening...' : 'Checkout →'}
-                      </span>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          )}
         </main>
       )}
 
@@ -2909,10 +2849,10 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => navigateMode('PRODUCTS', '/products')}
+                  onClick={() => navigateMode('ACCOUNT', '/account')}
                   className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-[13px] font-medium bg-white border border-slate-200 hover:bg-slate-50 text-slate-800"
                 >
-                  <span>Browse Products</span>
+                  <span>Open Workspace</span>
                 </button>
               </div>
             </div>
@@ -3080,16 +3020,12 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                               </div>
                             </div>
                             <div className="flex items-center gap-2">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setTrackOrderIdInput(order.orderNumber);
-                                  setPortalMode('TRACK_ORDER');
-                                }}
+                              <a
+                                href={`/track/${encodeURIComponent(order.orderNumber)}`}
                                 className="px-3 py-2 text-xs font-semibold bg-blue-600 text-white rounded-lg hover:bg-blue-500 whitespace-nowrap"
                               >
                                 Track Order Status
-                              </button>
+                              </a>
                               <button
                                 type="button"
                                 onClick={() => setCustomerInvoiceOrder(order)}
@@ -3294,30 +3230,72 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                             className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-xs font-mono text-slate-900 focus:outline-none focus:border-blue-600"
                           />
                         </div>
-                        <div>
-                          <label className="block text-xs text-slate-500 mb-1">
-                            Customer GSTIN (Optional — 15-Digit GST No.)
-                          </label>
-                          <input
-                            type="text"
-                            maxLength={15}
-                            value={customerGstin}
-                            onChange={(e) => setCustomerGstin(e.target.value.toUpperCase())}
-                            placeholder="15-character GSTIN"
-                            className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-xs font-mono text-slate-900 uppercase focus:outline-none focus:border-blue-600"
-                          />
-                        </div>
-                        <div>
-                          <label className="block text-xs text-slate-500 mb-1">
-                            Company / Legal Entity Name (Optional)
-                          </label>
-                          <input
-                            type="text"
-                            value={companyName}
-                            onChange={(e) => setCompanyName(e.target.value)}
-                            placeholder="Company or Organization"
-                            className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-xs text-slate-900 focus:outline-none focus:border-blue-600"
-                          />
+                        <div className="sm:col-span-2 rounded-xl border border-blue-200 bg-blue-50/60 p-4 space-y-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                              <div className="text-xs font-semibold text-slate-900">
+                                GST Tax Invoice Details (Optional — Claim Input Tax Credit)
+                              </div>
+                              <div className="text-[11px] text-slate-600">
+                                Add your business GSTIN &amp; legal name to receive a GST-compliant invoice automatically after payment.
+                              </div>
+                            </div>
+                            {customerGstin.trim().length > 0 && (
+                              <span
+                                className={`rounded-full px-2.5 py-0.5 text-[10px] font-semibold ${
+                                  /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(
+                                    customerGstin.trim().toUpperCase()
+                                  )
+                                    ? 'bg-emerald-100 text-emerald-700'
+                                    : 'bg-amber-100 text-amber-800'
+                                }`}
+                              >
+                                {/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(
+                                  customerGstin.trim().toUpperCase()
+                                )
+                                  ? 'Valid GSTIN Format'
+                                  : 'Enter 15-char GSTIN'}
+                              </span>
+                            )}
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div>
+                              <label className="block text-[11px] font-medium text-slate-700 mb-1">
+                                Customer GSTIN (15-Digit GST No.)
+                              </label>
+                              <input
+                                type="text"
+                                maxLength={15}
+                                value={customerGstin}
+                                onChange={(e) => setCustomerGstin(e.target.value.toUpperCase())}
+                                placeholder="e.g. 27ABCDE1234F1Z5"
+                                className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-xs font-mono text-slate-900 uppercase focus:outline-none focus:border-blue-600"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-[11px] font-medium text-slate-700 mb-1">
+                                Company / Legal Entity Name
+                              </label>
+                              <input
+                                type="text"
+                                value={companyName}
+                                onChange={(e) => setCompanyName(e.target.value)}
+                                placeholder="Company or Organization"
+                                className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-xs text-slate-900 focus:outline-none focus:border-blue-600"
+                              />
+                            </div>
+                          </div>
+                          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-blue-200/70 pt-2 text-[11px] text-slate-700">
+                            <span>
+                              Taxable Base: <strong className="font-mono">{formatINR(order.subtotalPaise)}</strong>
+                            </span>
+                            <span>
+                              GST / Tax: <strong className="font-mono">{formatINR(order.taxAmountPaise)}</strong>
+                            </span>
+                            <span>
+                              Invoice Total: <strong className="font-mono text-slate-900">{formatINR(order.totalAmountPaise)}</strong>
+                            </span>
+                          </div>
                         </div>
                         <div className="sm:col-span-2">
                           <label className="block text-xs text-slate-500 mb-1">

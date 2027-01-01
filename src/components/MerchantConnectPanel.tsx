@@ -68,6 +68,11 @@ export const MerchantConnectPanel: React.FC<MerchantConnectPanelProps> = ({
     brandName: '',
     brandAccentColor: '#059669',
     brandLogoUrl: '',
+    merchantLegalName: '',
+    merchantGstin: '',
+    merchantBillingAddress: '',
+    invoicePrefix: 'INV',
+    defaultTaxRatePercent: 18,
     webhookUrl: '',
   });
   const [brandBusy, setBrandBusy] = useState(false);
@@ -132,6 +137,11 @@ export const MerchantConnectPanel: React.FC<MerchantConnectPanelProps> = ({
           brandName: data.workspace.brandName || '',
           brandAccentColor: data.workspace.brandAccentColor || '#059669',
           brandLogoUrl: data.workspace.brandLogoUrl || '',
+          merchantLegalName: data.workspace.merchantLegalName || '',
+          merchantGstin: data.workspace.merchantGstin || '',
+          merchantBillingAddress: data.workspace.merchantBillingAddress || '',
+          invoicePrefix: data.workspace.invoicePrefix || 'INV',
+          defaultTaxRatePercent: Number(data.workspace.defaultTaxRatePercent ?? 18),
           webhookUrl: data.workspace.webhookUrl || '',
         });
         setDomainInput(data.workspace.customDomain || '');
@@ -606,7 +616,51 @@ export const MerchantConnectPanel: React.FC<MerchantConnectPanelProps> = ({
         </div>
       </section>
 
-      {/* 3. White-Label Custom Domain & Branding */}
+      {/* 3. Auto-Generated Checkout Subdomain & White-Label Custom Domain */}
+      {ws?.checkoutHost && (
+        <section className="surface-card rounded-2xl p-6 space-y-4 border border-blue-200/80 bg-blue-50/40">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div className="space-y-1">
+              <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-blue-700">
+                <Globe className="w-3.5 h-3.5" />
+                Auto-Generated Checkout Subdomain
+              </div>
+              <h2 className="font-display text-base font-semibold text-slate-900">
+                {ws.checkoutHost}
+              </h2>
+              <p className="text-xs text-slate-600 max-w-2xl">
+                Every workspace automatically receives a dedicated subdomain under <span className="font-mono text-slate-800">{ws.platformCheckoutDomain || 'checkout.allienticlab.in'}</span>. Share private checkout pages (<span className="font-mono">/p/:slug</span>), hosted sessions (<span className="font-mono">/merchant-pay/:token</span>), and order tracking (<span className="font-mono">/track/:code</span>) on this subdomain.
+              </p>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => copyText('subdomain', ws.checkoutUrl)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-white border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-800"
+              >
+                {copiedId === 'subdomain' ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+                <span>{copiedId === 'subdomain' ? 'Copied' : 'Copy URL'}</span>
+              </button>
+              <a
+                href={ws.checkoutUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-xs font-semibold text-white"
+              >
+                <span>Open</span>
+                <ExternalLink className="w-3.5 h-3.5" />
+              </a>
+            </div>
+          </div>
+          <div className="rounded-lg bg-white border border-slate-200 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600">
+            <span>
+              Example product checkout: <code className="font-mono text-slate-900">{ws.checkoutUrl}/p/your-product</code>
+            </span>
+            <span className="text-emerald-700 font-semibold">Auto-provisioned · SSL via wildcard DNS</span>
+          </div>
+        </section>
+      )}
+
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
         <div className="surface-card rounded-2xl p-6 space-y-4">
           <div>
@@ -615,7 +669,7 @@ export const MerchantConnectPanel: React.FC<MerchantConnectPanelProps> = ({
               White-label custom domain
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Serve checkout pages directly on your own domain (e.g. pay.yourbrand.com).
+              Optional: serve checkout pages directly on your own domain (e.g. pay.yourbrand.com).
             </p>
           </div>
 
@@ -765,12 +819,94 @@ export const MerchantConnectPanel: React.FC<MerchantConnectPanelProps> = ({
               className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-slate-900 focus:bg-white focus:border-blue-600 focus:outline-none"
             />
           </div>
+
+          <div className="border-t border-slate-200 pt-4 space-y-3">
+            <div>
+              <div className="text-xs font-semibold text-slate-900">
+                Seller GST Invoice Details
+              </div>
+              <p className="text-[11px] text-slate-500">
+                Shown on GST Tax Invoices issued to your buyers from the Orders tab.
+              </p>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-slate-600 font-medium mb-1">Legal Entity Name</label>
+                <input
+                  type="text"
+                  value={brandForm.merchantLegalName}
+                  onChange={(e) =>
+                    setBrandForm({ ...brandForm, merchantLegalName: e.target.value })
+                  }
+                  placeholder="Acme Commerce Pvt. Ltd."
+                  className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-slate-900 focus:bg-white focus:border-blue-600 focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-slate-600 font-medium mb-1">Seller GSTIN (15 chars)</label>
+                <input
+                  type="text"
+                  maxLength={15}
+                  value={brandForm.merchantGstin}
+                  onChange={(e) =>
+                    setBrandForm({ ...brandForm, merchantGstin: e.target.value.toUpperCase() })
+                  }
+                  placeholder="27ABCDE1234F1Z5"
+                  className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 font-mono uppercase text-slate-900 focus:bg-white focus:border-blue-600 focus:outline-none"
+                />
+              </div>
+            </div>
+            <div>
+              <label className="block text-slate-600 font-medium mb-1">Seller Billing Address</label>
+              <textarea
+                rows={2}
+                value={brandForm.merchantBillingAddress}
+                onChange={(e) =>
+                  setBrandForm({ ...brandForm, merchantBillingAddress: e.target.value })
+                }
+                placeholder="Street, City, State, PIN"
+                className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-slate-900 focus:bg-white focus:border-blue-600 focus:outline-none"
+              />
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-slate-600 font-medium mb-1">Invoice Prefix</label>
+                <input
+                  type="text"
+                  maxLength={12}
+                  value={brandForm.invoicePrefix}
+                  onChange={(e) =>
+                    setBrandForm({ ...brandForm, invoicePrefix: e.target.value.toUpperCase() })
+                  }
+                  placeholder="INV"
+                  className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 font-mono uppercase text-slate-900 focus:bg-white focus:border-blue-600 focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-slate-600 font-medium mb-1">Default GST Rate (%)</label>
+                <select
+                  value={brandForm.defaultTaxRatePercent}
+                  onChange={(e) =>
+                    setBrandForm({ ...brandForm, defaultTaxRatePercent: Number(e.target.value) })
+                  }
+                  className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-slate-900"
+                >
+                  <option value={0}>0% (Exempt)</option>
+                  <option value={5}>5%</option>
+                  <option value={12}>12%</option>
+                  <option value={18}>18%</option>
+                  <option value={28}>28%</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
           <button
             type="submit"
             disabled={brandBusy}
             className="w-full py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white font-semibold"
           >
-            {brandBusy ? 'Saving...' : 'Save Branding'}
+            {brandBusy ? 'Saving...' : 'Save Branding & GST Settings'}
           </button>
         </form>
       </div>

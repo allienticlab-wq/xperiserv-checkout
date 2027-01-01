@@ -24,11 +24,28 @@ import {
   Sun,
   Lock,
   UserPlus,
+  LayoutDashboard,
+  Package,
+  Link2,
+  ShoppingBag,
+  Truck,
+  Receipt,
+  BarChart3,
+  Settings,
 } from 'lucide-react';
 import { InvoicePreviewModal } from './AdminModals.tsx';
 import { MerchantConnectPanel } from './MerchantConnectPanel.tsx';
 import { MerchantPaymentPagesPanel } from './MerchantPaymentPagesPanel.tsx';
 import { MerchantTeamWebhooksPanel } from './MerchantTeamWebhooksPanel.tsx';
+import { MerchantProductsPanel } from './MerchantProductsPanel.tsx';
+import { MerchantOrdersPanel } from './MerchantOrdersPanel.tsx';
+import {
+  MerchantAnalyticsPanel,
+  MerchantCustomersPanel,
+  MerchantTransactionsPanel,
+  SubscriptionGateBanner,
+  WorkspaceEntitlements,
+} from './MerchantInsightsPanels.tsx';
 import { COMPANY_LEGAL_NAME } from '../data/xperiservPolicies.ts';
 
 interface CustomerAccountPortalProps {
@@ -76,9 +93,23 @@ export const CustomerAccountPortal: React.FC<CustomerAccountPortalProps> = ({
   const [overview, setOverview] = useState<any>(null);
   const [loading, setLoading] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [entitlements, setEntitlements] = useState<WorkspaceEntitlements | null>(null);
   const [activeTab, setActiveTab] = useState<
-    'subscriptions' | 'connect' | 'pages' | 'team' | 'services' | 'billing'
-  >('pages');
+    | 'dashboard'
+    | 'products'
+    | 'pages'
+    | 'payment_links'
+    | 'orders'
+    | 'tracking'
+    | 'customers'
+    | 'transactions'
+    | 'analytics'
+    | 'subscriptions'
+    | 'connect'
+    | 'team'
+    | 'services'
+    | 'billing'
+  >('dashboard');
   const [darkMode, setDarkMode] = useState<boolean>(() => {
     try {
       return window.localStorage.getItem('allientic_portal_theme') === 'dark';
@@ -110,15 +141,33 @@ export const CustomerAccountPortal: React.FC<CustomerAccountPortalProps> = ({
 
   const [invoiceOrder, setInvoiceOrder] = useState<any>(null);
 
+  const loadEntitlements = useCallback(async (token: string) => {
+    try {
+      const res = await fetch('/api/v1/account/merchant/entitlements', {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setEntitlements(data.entitlements || null);
+      }
+    } catch {
+      // non-blocking
+    }
+  }, []);
+
   const loadOverview = useCallback(async (token: string) => {
     setLoading(true);
     try {
-      const res = await fetch('/api/v1/account/overview', {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const [res] = await Promise.all([
+        fetch('/api/v1/account/overview', {
+          headers: { Authorization: `Bearer ${token}` },
+        }),
+        loadEntitlements(token),
+      ]);
       if (res.status === 401) {
         setCustomerToken(null);
         setOverview(null);
+        setEntitlements(null);
         setOtpSent(false);
         setAuthError('Your session expired. Please verify your email again.');
         return;
@@ -131,7 +180,7 @@ export const CustomerAccountPortal: React.FC<CustomerAccountPortalProps> = ({
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [loadEntitlements]);
 
   useEffect(() => {
     if (customerToken) {
@@ -694,50 +743,292 @@ export const CustomerAccountPortal: React.FC<CustomerAccountPortalProps> = ({
         </div>
       </div>
 
-      {/* Section Tabs */}
-      <div className="flex items-center gap-2 border-b border-slate-200 dark:border-slate-800 overflow-x-auto">
-        {[
-          { id: 'pages', label: 'Payment Pages', icon: QrCode },
-          { id: 'connect', label: 'API Keys & Domain', icon: KeyRound },
-          { id: 'team', label: 'Team & Webhooks', icon: Users },
-          { id: 'subscriptions', label: `Subscriptions (${subscriptions.length})`, icon: Layers },
-          { id: 'services', label: `Service Delivery (${services.length})`, icon: Wrench },
-          { id: 'billing', label: `Invoices & Payments (${myOrders.length})`, icon: CreditCard },
-        ].map((t) => {
-          const Icon = t.icon;
-          const active = activeTab === t.id;
-          return (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => setActiveTab(t.id as any)}
-              className={`px-4 py-3 text-[13px] font-medium whitespace-nowrap flex items-center gap-2 border-b-2 transition-colors ${
-                active
-                  ? 'border-blue-600 text-slate-900 dark:text-white font-semibold'
-                  : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-              }`}
-            >
-              <Icon className="w-4 h-4" />
-              <span>{t.label}</span>
-            </button>
-          );
-        })}
-      </div>
-
-      {/* TAB: Reusable Merchant Payment Pages (Links, QR, Embeds, Coupons, Custom Fields) */}
-      {activeTab === 'pages' && customerToken && (
-        <MerchantPaymentPagesPanel customerToken={customerToken} />
+      {/* Subscription Alert Banner when inactive or expired */}
+      {entitlements && !entitlements.hasActiveSubscription && (
+        <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-amber-200 dark:border-amber-900/50 bg-amber-50 dark:bg-amber-950/30 px-5 py-3.5 text-xs">
+          <div className="flex items-center gap-2.5 text-amber-900 dark:text-amber-200">
+            <AlertCircle className="h-4 w-4 shrink-0 text-amber-600" />
+            <span>
+              {entitlements.reason === 'EXPIRED'
+                ? 'Your subscription has expired. Paid workspace features are restricted until renewed.'
+                : 'No active subscription detected. Subscribe to unlock Products, Private Checkout, Orders, Tracking, and Analytics.'}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => onNavigate('/')}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-1.5 font-semibold text-white hover:bg-blue-700"
+          >
+            <span>{entitlements.reason === 'EXPIRED' ? 'Renew Plan' : 'Choose Plan'}</span>
+            <ArrowUpRight className="h-3.5 w-3.5" />
+          </button>
+        </div>
       )}
 
-      {/* TAB: Merchant BYO API Keys, Integration & White-Label Domain */}
-      {activeTab === 'connect' && customerToken && (
-        <MerchantConnectPanel customerToken={customerToken} onNavigate={onNavigate} />
-      )}
+      {/* Dedicated 11-Section Subscriber SaaS Workspace Layout */}
+      <div className="grid grid-cols-1 lg:grid-cols-[240px_1fr] gap-6 items-start">
+        <aside className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3 lg:sticky lg:top-20">
+          <div className="px-3 pb-2.5 pt-1 border-b border-slate-100 dark:border-slate-800 mb-2">
+            <div className="text-[11px] font-mono uppercase tracking-wider text-slate-400">
+              Current Plan
+            </div>
+            <div className="mt-0.5 flex items-center justify-between gap-2">
+              <span className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                {entitlements?.subscription?.planName || 'No Active Plan'}
+              </span>
+              <span
+                className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                  entitlements?.hasActiveSubscription
+                    ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-400'
+                    : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400'
+                }`}
+              >
+                {entitlements?.hasActiveSubscription ? 'Active' : 'Locked'}
+              </span>
+            </div>
+          </div>
 
-      {/* TAB: Team Roles & Signed Webhook Logs */}
-      {activeTab === 'team' && customerToken && (
-        <MerchantTeamWebhooksPanel customerToken={customerToken} />
-      )}
+          <nav className="flex lg:flex-col gap-1 overflow-x-auto pb-1 lg:pb-0">
+            {[
+              { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, locked: false },
+              { id: 'products', label: 'Products', icon: Package, locked: Boolean(entitlements && !entitlements.features.products) },
+              { id: 'pages', label: 'Create Checkout', icon: QrCode, locked: Boolean(entitlements && !entitlements.features.custom_checkout) },
+              { id: 'payment_links', label: 'Payment Links', icon: Link2, locked: Boolean(entitlements && !entitlements.features.custom_checkout) },
+              { id: 'orders', label: 'Orders', icon: ShoppingBag, locked: Boolean(entitlements && !entitlements.features.orders) },
+              { id: 'tracking', label: 'Order Tracking', icon: Truck, locked: Boolean(entitlements && !entitlements.features.order_tracking) },
+              { id: 'customers', label: 'Customers', icon: Users, locked: Boolean(entitlements && !entitlements.hasActiveSubscription) },
+              { id: 'transactions', label: 'Transactions', icon: Receipt, locked: false },
+              { id: 'analytics', label: 'Analytics', icon: BarChart3, locked: Boolean(entitlements && !entitlements.features.analytics) },
+              { id: 'subscriptions', label: 'Subscription & Billing', icon: CreditCard, locked: false },
+              { id: 'connect', label: 'Settings', icon: Settings, locked: false },
+            ].map((item) => {
+              const Icon = item.icon;
+              const active =
+                activeTab === item.id ||
+                (item.id === 'subscriptions' && (activeTab === 'billing' || activeTab === 'services')) ||
+                (item.id === 'connect' && activeTab === 'team');
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setActiveTab(item.id as any)}
+                  className={`flex items-center justify-between gap-2.5 rounded-lg px-3 py-2 text-[13px] font-medium whitespace-nowrap transition-colors text-left ${
+                    active
+                      ? 'bg-blue-600 text-white font-semibold'
+                      : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5">
+                    <Icon className="h-4 w-4 shrink-0" />
+                    <span>{item.label}</span>
+                  </span>
+                  {item.locked && (
+                    <Lock className={`h-3.5 w-3.5 shrink-0 ${active ? 'text-blue-100' : 'text-slate-400'}`} />
+                  )}
+                </button>
+              );
+            })}
+          </nav>
+        </aside>
+
+        <div className="min-w-0 space-y-6">
+          {/* Sub-tabs for Subscription & Billing and Settings */}
+          {(activeTab === 'subscriptions' || activeTab === 'services' || activeTab === 'billing') && (
+            <div className="flex items-center gap-2 border-b border-slate-200 dark:border-slate-800 overflow-x-auto">
+              {[
+                { id: 'subscriptions', label: `Subscriptions (${subscriptions.length})`, icon: Layers },
+                { id: 'services', label: `Service Delivery (${services.length})`, icon: Wrench },
+                { id: 'billing', label: `Invoices & Payments (${myOrders.length})`, icon: CreditCard },
+              ].map((subTab) => {
+                const Icon = subTab.icon;
+                const active = activeTab === subTab.id;
+                return (
+                  <button
+                    key={subTab.id}
+                    type="button"
+                    onClick={() => setActiveTab(subTab.id as any)}
+                    className={`px-3.5 py-2.5 text-xs font-medium whitespace-nowrap flex items-center gap-1.5 border-b-2 transition-colors ${
+                      active
+                        ? 'border-blue-600 text-slate-900 dark:text-white font-semibold'
+                        : 'border-transparent text-slate-500 hover:text-slate-900 dark:hover:text-slate-200'
+                    }`}
+                  >
+                    <Icon className="w-3.5 h-3.5" />
+                    <span>{subTab.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {(activeTab === 'connect' || activeTab === 'team') && (
+            <div className="flex items-center gap-2 border-b border-slate-200 dark:border-slate-800 overflow-x-auto">
+              {[
+                { id: 'connect', label: 'API Keys, Gateways & Domain', icon: KeyRound },
+                { id: 'team', label: 'Team & Webhooks', icon: Users },
+              ].map((subTab) => {
+                const Icon = subTab.icon;
+                const active = activeTab === subTab.id;
+                return (
+                  <button
+                    key={subTab.id}
+                    type="button"
+                    onClick={() => setActiveTab(subTab.id as any)}
+                    className={`px-3.5 py-2.5 text-xs font-medium whitespace-nowrap flex items-center gap-1.5 border-b-2 transition-colors ${
+                      active
+                        ? 'border-blue-600 text-slate-900 dark:text-white font-semibold'
+                        : 'border-transparent text-slate-500 hover:text-slate-900 dark:hover:text-slate-200'
+                    }`}
+                  >
+                    <Icon className="w-3.5 h-3.5" />
+                    <span>{subTab.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {/* TAB: Dashboard Overview */}
+          {activeTab === 'dashboard' && (
+            <div className="space-y-5">
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                {[
+                  { label: 'My Products', value: entitlements?.usage.productsCount ?? 0, tab: 'products' },
+                  { label: 'Payment Links', value: entitlements?.usage.pagesCount ?? 0, tab: 'payment_links' },
+                  { label: 'Orders', value: entitlements?.usage.ordersCount ?? 0, tab: 'orders' },
+                  { label: 'Customers', value: entitlements?.usage.customersCount ?? 0, tab: 'customers' },
+                ].map((card) => (
+                  <button
+                    key={card.label}
+                    type="button"
+                    onClick={() => setActiveTab(card.tab as any)}
+                    className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 text-left hover:border-blue-400 transition-colors"
+                  >
+                    <div className="text-[11px] font-mono uppercase tracking-wider text-slate-400">
+                      {card.label}
+                    </div>
+                    <div className="mt-1 font-display text-2xl font-bold text-slate-900 dark:text-white tabular-nums">
+                      {card.value}
+                    </div>
+                  </button>
+                ))}
+              </div>
+
+              <div className="grid gap-4 md:grid-cols-2">
+                <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-3">
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-white">Quick Actions</h3>
+                  <div className="grid grid-cols-2 gap-2.5 text-xs">
+                    {[
+                      { label: 'Add Product', tab: 'products', icon: Package },
+                      { label: 'Create Checkout', tab: 'pages', icon: QrCode },
+                      { label: 'Manage Orders', tab: 'orders', icon: ShoppingBag },
+                      { label: 'Track Dispatch', tab: 'tracking', icon: Truck },
+                    ].map((qa) => {
+                      const Icon = qa.icon;
+                      return (
+                        <button
+                          key={qa.label}
+                          type="button"
+                          onClick={() => setActiveTab(qa.tab as any)}
+                          className="flex items-center gap-2 rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-2.5 font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+                        >
+                          <Icon className="h-4 w-4 text-blue-600" />
+                          <span>{qa.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-2.5">
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-white">Workspace Isolation</h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                    All products, private checkout links, customers, orders, and tracking pages created here belong exclusively to your account. Nothing is ever listed on a shared public store.
+                  </p>
+                  {entitlements?.subscription?.currentPeriodEnd && (
+                    <div className="pt-1 text-xs font-medium text-slate-700 dark:text-slate-200">
+                      Current period ends:{' '}
+                      <span className="font-mono">
+                        {new Date(entitlements.subscription.currentPeriodEnd).toLocaleDateString()}
+                      </span>
+                      {entitlements.subscription.daysRemaining !== null && (
+                        <span className="ml-2 text-emerald-600">
+                          ({entitlements.subscription.daysRemaining} days remaining)
+                        </span>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* TAB: Subscriber Product Management */}
+          {activeTab === 'products' && customerToken && (
+            <MerchantProductsPanel
+              token={customerToken}
+              entitlements={entitlements}
+              onUpgrade={() => onNavigate('/')}
+              onEntitlementsChanged={() => customerToken && loadEntitlements(customerToken)}
+            />
+          )}
+
+          {/* TAB: Create Checkout / Payment Links */}
+          {(activeTab === 'pages' || activeTab === 'payment_links') && customerToken && (
+            entitlements && !entitlements.features.custom_checkout ? (
+              <SubscriptionGateBanner
+                featureName="Custom Private Checkout & Payment Links"
+                reason={entitlements.reason}
+                planName={entitlements.subscription?.planName}
+                onUpgrade={() => onNavigate('/')}
+              />
+            ) : (
+              <MerchantPaymentPagesPanel customerToken={customerToken} />
+            )
+          )}
+
+          {/* TAB: Orders & Order Tracking */}
+          {(activeTab === 'orders' || activeTab === 'tracking') && customerToken && (
+            <MerchantOrdersPanel
+              token={customerToken}
+              entitlements={entitlements}
+              trackingFocus={activeTab === 'tracking'}
+              onUpgrade={() => onNavigate('/')}
+            />
+          )}
+
+          {/* TAB: Customers */}
+          {activeTab === 'customers' && customerToken && (
+            <MerchantCustomersPanel
+              token={customerToken}
+              entitlements={entitlements}
+              onUpgrade={() => onNavigate('/')}
+            />
+          )}
+
+          {/* TAB: Transactions */}
+          {activeTab === 'transactions' && customerToken && (
+            <MerchantTransactionsPanel token={customerToken} />
+          )}
+
+          {/* TAB: Analytics */}
+          {activeTab === 'analytics' && customerToken && (
+            <MerchantAnalyticsPanel
+              token={customerToken}
+              entitlements={entitlements}
+              onUpgrade={() => onNavigate('/')}
+            />
+          )}
+
+          {/* TAB: Merchant BYO API Keys, Integration & White-Label Domain */}
+          {activeTab === 'connect' && customerToken && (
+            <MerchantConnectPanel customerToken={customerToken} onNavigate={onNavigate} />
+          )}
+
+          {/* TAB: Team Roles & Signed Webhook Logs */}
+          {activeTab === 'team' && customerToken && (
+            <MerchantTeamWebhooksPanel customerToken={customerToken} />
+          )}
 
       {/* TAB 1: Subscriptions */}
       {activeTab === 'subscriptions' && (
@@ -1060,6 +1351,8 @@ export const CustomerAccountPortal: React.FC<CustomerAccountPortalProps> = ({
           )}
         </div>
       )}
+        </div>
+      </div>
 
       {/* Self-Serve Action Modal */}
       {actionModal && (

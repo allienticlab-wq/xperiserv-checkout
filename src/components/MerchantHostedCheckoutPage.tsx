@@ -66,6 +66,7 @@ export const MerchantHostedCheckoutPage: React.FC<MerchantHostedCheckoutPageProp
         prev
           ? {
               ...prev,
+              tracking: json.tracking || prev.tracking || null,
               session: {
                 ...prev.session,
                 status: json.session?.status || 'Completed',
@@ -182,18 +183,35 @@ export const MerchantHostedCheckoutPage: React.FC<MerchantHostedCheckoutPageProp
                   Thank you, {session.customerName}. Reference:{' '}
                   <span className="font-mono text-slate-800">{session.externalPaymentRef}</span>
                 </p>
+                {data?.tracking?.trackingCode && (
+                  <p className="text-xs text-slate-500">
+                    Order: <span className="font-mono font-semibold text-slate-800">{data.tracking.orderNumber}</span> · Tracking:{' '}
+                    <span className="font-mono font-semibold text-blue-700">{data.tracking.trackingCode}</span>
+                  </p>
+                )}
               </div>
-              {session.returnUrl && (
-                <a
-                  href={session.returnUrl}
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-2 px-6 py-3 rounded-xl text-white text-sm font-semibold"
-                  style={{ backgroundColor: accent }}
-                >
-                  <span>Continue to {merchant.brandName}</span>
-                  <ArrowRight className="w-4 h-4" />
-                </a>
-              )}
+              <div className="flex flex-wrap items-center justify-center gap-3">
+                {data?.tracking?.trackingPath && (
+                  <a
+                    href={data.tracking.trackingPath}
+                    className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold"
+                  >
+                    <span>Track Your Order</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </a>
+                )}
+                {session.returnUrl && (
+                  <a
+                    href={session.returnUrl}
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-2 px-6 py-3 rounded-xl text-white text-sm font-semibold"
+                    style={{ backgroundColor: accent }}
+                  >
+                    <span>Continue to {merchant.brandName}</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </a>
+                )}
+              </div>
             </div>
           ) : (
             <div className="space-y-5">

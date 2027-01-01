@@ -20,11 +20,12 @@ import {
   Download,
   Mail,
   MessageSquare,
+  Building2,
 } from 'lucide-react';
 import { adminFetch } from '../lib/adminAuthClient.ts';
 import { KpiGrowthBadge, computePeriodGrowth } from './KpiGrowthBadge.tsx';
 
-type SaasAdminTab = 'plans' | 'subscriptions' | 'services' | 'users' | 'quotes';
+type SaasAdminTab = 'plans' | 'subscriptions' | 'merchants' | 'services' | 'users' | 'quotes';
 
 interface SuperadminSaasPanelProps {
   initialTab?: SaasAdminTab;
@@ -86,6 +87,12 @@ export const SuperadminSaasPanel: React.FC<SuperadminSaasPanelProps> = ({
     monthlyPriceUsd: '59',
     yearlyPriceUsd: '590',
     allowCustomDomain: false,
+    allowCustomCheckout: true,
+    allowProducts: true,
+    maxProducts: '25',
+    allowOrders: true,
+    allowOrderTracking: true,
+    allowAnalytics: true,
     seatLimit: '10',
     usageQuotaLabel: '5,000 orders / mo',
     taxRatePercent: '18',
@@ -124,6 +131,7 @@ export const SuperadminSaasPanel: React.FC<SuperadminSaasPanelProps> = ({
   }, [initialTab]);
 
   const [quotesList, setQuotesList] = useState<any[]>([]);
+  const [merchantsList, setMerchantsList] = useState<any[]>([]);
   const [exportingCsv, setExportingCsv] = useState<string | null>(null);
   const [sendingReminders, setSendingReminders] = useState(false);
 
@@ -131,9 +139,10 @@ export const SuperadminSaasPanel: React.FC<SuperadminSaasPanelProps> = ({
     setLoading(true);
     setError(null);
     try {
-      const [res, qRes] = await Promise.all([
+      const [res, qRes, mRes] = await Promise.all([
         adminFetch('/api/v1/superadmin/saas/overview'),
         adminFetch('/api/v1/superadmin/saas/quotes'),
+        adminFetch('/api/v1/superadmin/saas/merchants'),
       ]);
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || 'Failed to load SaaS console data');
@@ -141,6 +150,10 @@ export const SuperadminSaasPanel: React.FC<SuperadminSaasPanelProps> = ({
       if (qRes.ok) {
         const qJson = await qRes.json();
         setQuotesList(Array.isArray(qJson.quotes) ? qJson.quotes : []);
+      }
+      if (mRes.ok) {
+        const mJson = await mRes.json();
+        setMerchantsList(Array.isArray(mJson.merchants) ? mJson.merchants : []);
       }
     } catch (err: any) {
       setError(err.message || 'Unable to fetch SaaS overview');
@@ -194,14 +207,18 @@ export const SuperadminSaasPanel: React.FC<SuperadminSaasPanelProps> = ({
   const handleBulkReminders = async () => {
     setSendingReminders(true);
     try {
-      const res = await adminFetch('/api/v1/superadmin/saas/send-bulk-reminders', {
+      const res = await adminFetch('/api/v1/superadmin/saas/send-expiry-reminders', {
         method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ withinDays: 7 }),
       });
       const json = await res.json();
-      if (!res.ok) throw new Error(json.error || 'Bulk reminder failed');
-      showToast(`Processed ${json.count} renewal / overdue reminder email(s).`);
+      if (!res.ok) throw new Error(json.error || 'Expiry reminder failed');
+      showToast(
+        `Expiry reminders: ${json.sent || 0} sent, ${json.failed || 0} failed, ${json.skipped || 0} not due (7d window).`
+      );
     } catch (err: any) {
-      showToast(err.message || 'Could not send due reminders');
+      showToast(err.message || 'Could not send expiry reminders');
     } finally {
       setSendingReminders(false);
     }
@@ -241,6 +258,12 @@ export const SuperadminSaasPanel: React.FC<SuperadminSaasPanelProps> = ({
       monthlyPriceUsd: '59',
       yearlyPriceUsd: '590',
       allowCustomDomain: false,
+      allowCustomCheckout: true,
+      allowProducts: true,
+      maxProducts: '25',
+      allowOrders: true,
+      allowOrderTracking: true,
+      allowAnalytics: true,
       seatLimit: '10',
       usageQuotaLabel: '5,000 orders / mo',
       taxRatePercent: '18',
@@ -264,6 +287,12 @@ export const SuperadminSaasPanel: React.FC<SuperadminSaasPanelProps> = ({
       monthlyPriceUsd: String((plan.monthlyPriceUsdCents || 3900) / 100),
       yearlyPriceUsd: String((plan.yearlyPriceUsdCents || 39000) / 100),
       allowCustomDomain: Boolean(plan.allowCustomDomain),
+      allowCustomCheckout: plan.allowCustomCheckout !== undefined ? Boolean(plan.allowCustomCheckout) : true,
+      allowProducts: plan.allowProducts !== undefined ? Boolean(plan.allowProducts) : true,
+      maxProducts: String(plan.maxProducts ?? 25),
+      allowOrders: plan.allowOrders !== undefined ? Boolean(plan.allowOrders) : true,
+      allowOrderTracking: plan.allowOrderTracking !== undefined ? Boolean(plan.allowOrderTracking) : true,
+      allowAnalytics: plan.allowAnalytics !== undefined ? Boolean(plan.allowAnalytics) : true,
       seatLimit: String(plan.seatLimit || 5),
       usageQuotaLabel: plan.usageQuotaLabel || '',
       taxRatePercent: String(plan.taxRatePercent ?? 18),
@@ -521,6 +550,21 @@ export const SuperadminSaasPanel: React.FC<SuperadminSaasPanelProps> = ({
       .some((v) => String(v).toLowerCase().includes(q));
   });
 
+  const filteredMerchants = merchantsList.filter((m) => {
+    if (!q) return true;
+    return [
+      m.businessName,
+      m.brandName,
+      m.ownerEmail,
+      m.checkoutHost,
+      m.customDomain,
+      m.activePlanName,
+      m.workspaceCode,
+    ]
+      .filter(Boolean)
+      .some((v) => String(v).toLowerCase().includes(q));
+  });
+
   const statusTone = (status: string) => {
     if (status === 'Active' || status === 'Completed') {
       return 'bg-blue-50 text-blue-700 border-blue-200';
@@ -585,7 +629,7 @@ export const SuperadminSaasPanel: React.FC<SuperadminSaasPanelProps> = ({
             <Download className="w-3.5 h-3.5" />
             {exportingCsv === 'gst' ? 'Exporting...' : 'GST Ledger CSV'}
           </button>
-          {tab === 'subscriptions' && (
+          {(tab === 'subscriptions' || tab === 'merchants') && (
             <button
               type="button"
               disabled={sendingReminders}
@@ -593,7 +637,7 @@ export const SuperadminSaasPanel: React.FC<SuperadminSaasPanelProps> = ({
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold bg-slate-900 hover:bg-slate-800 text-white disabled:opacity-60"
             >
               <Mail className="w-3.5 h-3.5" />
-              {sendingReminders ? 'Sending...' : 'Send Due Reminders'}
+              {sendingReminders ? 'Sending...' : 'Send Expiry Reminders'}
             </button>
           )}
           {tab === 'plans' && (
@@ -720,6 +764,7 @@ export const SuperadminSaasPanel: React.FC<SuperadminSaasPanelProps> = ({
         {(
           [
             { id: 'subscriptions', label: 'Subscriptions & Billing', icon: CreditCard, count: subscriptions.length },
+            { id: 'merchants', label: 'Merchants', icon: Building2, count: merchantsList.length },
             { id: 'plans', label: 'Pricing Plans', icon: Layers, count: plans.length },
             { id: 'services', label: 'Services Provided', icon: Wrench, count: services.length },
             { id: 'users', label: 'User Management', icon: Users, count: usersList.length },
@@ -845,6 +890,58 @@ export const SuperadminSaasPanel: React.FC<SuperadminSaasPanelProps> = ({
                   </div>
                 </div>
               ))}
+            </div>
+          )}
+
+          {tab === 'plans' && (
+            <div className="rounded-2xl border border-blue-200 bg-blue-50/50 p-6 space-y-4">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">
+                  Wildcard DNS Setup for Auto-Generated Subdomains
+                </h3>
+                <p className="text-xs text-slate-600 mt-0.5">
+                  Every subscriber automatically receives a checkout subdomain like <span className="font-mono text-slate-900">brand.checkout.allienticlab.in</span>. Add these DNS records in your DNS provider (Cloudflare, Hostinger, GoDaddy, Namecheap, or Route 53) pointing to your Easypanel / VPS server:
+                </p>
+              </div>
+              <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase tracking-wider text-[10px]">
+                    <tr>
+                      <th className="px-4 py-2.5 font-semibold">Type</th>
+                      <th className="px-4 py-2.5 font-semibold">Host / Name</th>
+                      <th className="px-4 py-2.5 font-semibold">Value / Target</th>
+                      <th className="px-4 py-2.5 font-semibold">TTL / Proxy</th>
+                      <th className="px-4 py-2.5 font-semibold">Purpose</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 font-mono text-[11px]">
+                    <tr>
+                      <td className="px-4 py-2.5 font-semibold text-blue-700">A</td>
+                      <td className="px-4 py-2.5 text-slate-900">checkout</td>
+                      <td className="px-4 py-2.5 text-slate-700">&lt;YOUR_SERVER_PUBLIC_IP&gt;</td>
+                      <td className="px-4 py-2.5 text-slate-500 font-sans">Auto / DNS Only (for SSL)</td>
+                      <td className="px-4 py-2.5 text-slate-600 font-sans">Main SaaS dashboard &amp; API</td>
+                    </tr>
+                    <tr>
+                      <td className="px-4 py-2.5 font-semibold text-blue-700">A</td>
+                      <td className="px-4 py-2.5 text-slate-900">*.checkout</td>
+                      <td className="px-4 py-2.5 text-slate-700">&lt;YOUR_SERVER_PUBLIC_IP&gt;</td>
+                      <td className="px-4 py-2.5 text-slate-500 font-sans">Auto / DNS Only (or CF Wildcard SSL)</td>
+                      <td className="px-4 py-2.5 text-slate-600 font-sans">Auto-generated merchant subdomains</td>
+                    </tr>
+                    <tr>
+                      <td className="px-4 py-2.5 font-semibold text-blue-700">CNAME</td>
+                      <td className="px-4 py-2.5 text-slate-900">*.checkout</td>
+                      <td className="px-4 py-2.5 text-slate-700">checkout.allienticlab.in</td>
+                      <td className="px-4 py-2.5 text-slate-500 font-sans">Alternative to wildcard A</td>
+                      <td className="px-4 py-2.5 text-slate-600 font-sans">Use instead of A record if preferred</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+              <p className="text-[11px] text-slate-500">
+                In <strong>Easypanel / Traefik</strong>, add both <code className="font-mono">checkout.allienticlab.in</code> and <code className="font-mono">*.checkout.allienticlab.in</code> as domains on your app service. For wildcard SSL via Let&apos;s Encrypt, enable Cloudflare DNS-01 challenge in your reverse proxy (or use Cloudflare&apos;s Free Proxied SSL on both records).
+              </p>
             </div>
           )}
 
@@ -998,6 +1095,125 @@ export const SuperadminSaasPanel: React.FC<SuperadminSaasPanelProps> = ({
                                   </button>
                                 )}
                               </div>
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* TAB: MERCHANTS DIRECTORY & USAGE MONITOR */}
+          {tab === 'merchants' && (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="relative w-full sm:w-80">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    placeholder="Search brand, owner email, subdomain..."
+                    className="w-full bg-white border border-slate-200 rounded-lg pl-9 pr-3 py-2 text-[13px] text-slate-900 focus:outline-none focus:border-blue-600"
+                  />
+                </div>
+                <div className="text-xs text-slate-500">
+                  Showing <span className="font-semibold text-slate-900">{filteredMerchants.length}</span> of {merchantsList.length} merchant workspace(s)
+                </div>
+              </div>
+
+              <div className="surface-card rounded-2xl overflow-hidden">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead>
+                      <tr className="border-b border-slate-200 bg-slate-50 text-slate-500 uppercase tracking-wider text-[10px]">
+                        <th className="py-3 px-4">Merchant &amp; Owner</th>
+                        <th className="py-3 px-4">Subdomain / Domain</th>
+                        <th className="py-3 px-4">Plan &amp; Status</th>
+                        <th className="py-3 px-4 text-right">Products</th>
+                        <th className="py-3 px-4 text-right">Pages</th>
+                        <th className="py-3 px-4 text-right">Orders</th>
+                        <th className="py-3 px-4 text-right">Customers</th>
+                        <th className="py-3 px-4 text-right">Paid Volume</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {filteredMerchants.length === 0 ? (
+                        <tr>
+                          <td colSpan={8} className="py-12 text-center text-slate-500 text-sm">
+                            No merchant workspaces found yet. When businesses sign up at /account, their isolated workspaces and subdomains appear here.
+                          </td>
+                        </tr>
+                      ) : (
+                        filteredMerchants.map((m) => (
+                          <tr key={m.id} className="hover:bg-slate-50/70 transition-colors">
+                            <td className="py-3.5 px-4">
+                              <div className="font-semibold text-slate-900">
+                                {m.brandName || m.businessName}
+                              </div>
+                              <div className="font-mono text-[11px] text-slate-500">{m.ownerEmail}</div>
+                              {m.merchantGstin && (
+                                <div className="font-mono text-[10px] text-blue-700 mt-0.5">
+                                  GSTIN: {m.merchantGstin}
+                                </div>
+                              )}
+                            </td>
+                            <td className="py-3.5 px-4">
+                              {m.checkoutHost ? (
+                                <a
+                                  href={m.checkoutUrl || `https://${m.checkoutHost}`}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1 font-mono text-[11px] text-blue-700 hover:underline"
+                                >
+                                  <span>{m.checkoutHost}</span>
+                                  <ExternalLink className="w-3 h-3 shrink-0" />
+                                </a>
+                              ) : (
+                                <span className="text-slate-400">—</span>
+                              )}
+                              {m.customDomain && (
+                                <div className="text-[10px] font-mono text-slate-500 mt-0.5">
+                                  {m.customDomain} · {m.domainStatus}
+                                </div>
+                              )}
+                            </td>
+                            <td className="py-3.5 px-4">
+                              <div className="font-medium text-slate-900">
+                                {m.activePlanName || 'No Active Plan'}
+                              </div>
+                              <div className="flex items-center gap-1.5 mt-0.5">
+                                <span
+                                  className={`inline-flex px-2 py-0.5 rounded text-[10px] font-semibold border ${statusTone(
+                                    m.subscriptionStatus || 'None'
+                                  )}`}
+                                >
+                                  {m.subscriptionStatus || 'None'}
+                                </span>
+                                {m.currentPeriodEnd && (
+                                  <span className="text-[10px] text-slate-400 font-mono">
+                                    til {new Date(m.currentPeriodEnd).toLocaleDateString('en-IN')}
+                                  </span>
+                                )}
+                              </div>
+                            </td>
+                            <td className="py-3.5 px-4 text-right font-mono tabular-nums text-slate-800">
+                              {m.activeProductsCount ?? 0}/{m.productsCount ?? 0}
+                            </td>
+                            <td className="py-3.5 px-4 text-right font-mono tabular-nums text-slate-800">
+                              {m.pagesCount ?? 0}
+                            </td>
+                            <td className="py-3.5 px-4 text-right font-mono tabular-nums text-slate-800">
+                              {m.ordersCount ?? 0}
+                            </td>
+                            <td className="py-3.5 px-4 text-right font-mono tabular-nums text-slate-800">
+                              {m.customersCount ?? 0}
+                            </td>
+                            <td className="py-3.5 px-4 text-right font-mono tabular-nums font-semibold text-slate-900">
+                              {formatINR(m.grossRevenueMinor || 0)}
                             </td>
                           </tr>
                         ))
@@ -1413,6 +1629,63 @@ export const SuperadminSaasPanel: React.FC<SuperadminSaasPanelProps> = ({
                 />
                 Allow White-Label Custom Domain Checkout on this plan
               </label>
+              <div className="sm:col-span-2 rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-2.5">
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                  Subscription Feature Entitlements
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs text-slate-700">
+                  <label className="flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={planForm.allowCustomCheckout}
+                      onChange={(e) => setPlanForm({ ...planForm, allowCustomCheckout: e.target.checked })}
+                    />
+                    Custom Private Checkout &amp; Links
+                  </label>
+                  <label className="flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={planForm.allowProducts}
+                      onChange={(e) => setPlanForm({ ...planForm, allowProducts: e.target.checked })}
+                    />
+                    Product Management
+                  </label>
+                  <label className="flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={planForm.allowOrders}
+                      onChange={(e) => setPlanForm({ ...planForm, allowOrders: e.target.checked })}
+                    />
+                    Order Management
+                  </label>
+                  <label className="flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={planForm.allowOrderTracking}
+                      onChange={(e) => setPlanForm({ ...planForm, allowOrderTracking: e.target.checked })}
+                    />
+                    Customer Order Tracking
+                  </label>
+                  <label className="flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={planForm.allowAnalytics}
+                      onChange={(e) => setPlanForm({ ...planForm, allowAnalytics: e.target.checked })}
+                    />
+                    Workspace Analytics
+                  </label>
+                  <label className="flex items-center gap-2">
+                    <span className="text-slate-600">Max Products (-1 = unlimited)</span>
+                    <input
+                      type="number"
+                      min={-1}
+                      value={planForm.maxProducts}
+                      onChange={(e) => setPlanForm({ ...planForm, maxProducts: e.target.value })}
+                      className="w-20 bg-white border border-slate-200 rounded px-2 py-1 font-mono text-slate-900"
+                    />
+                  </label>
+                </div>
+              </div>
               <div>
                 <label className="block text-xs font-medium text-slate-700 mb-1">Seat Limit</label>
                 <input

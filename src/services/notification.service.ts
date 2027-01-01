@@ -1233,4 +1233,233 @@ export class NotificationService {
     }
     return { dispatched: false };
   }
+
+  private static async sendBrandedTransactional(params: {
+    toEmail: string;
+    subject: string;
+    htmlBody: string;
+    eventType: TransactionalEmailInput['eventType'];
+    templateName: string;
+  }): Promise<{ dispatched: boolean; via?: 'SMTP' | 'REST_API'; error?: string }> {
+    const config = await this.getSavedZohoCpaasConfig();
+    const ep = getZohoCpaasEndpoints(config.zohoRegion);
+    let dispatched = false;
+    let via: 'SMTP' | 'REST_API' | undefined;
+    let errorMsg: string | undefined;
+
+    const smtpAttempt = await this.sendViaDirectSmtp({
+      config,
+      toEmail: params.toEmail,
+      subject: params.subject,
+      htmlBody: params.htmlBody,
+    });
+
+    if (smtpAttempt.ok) {
+      dispatched = true;
+      via = 'SMTP';
+    } else if (config.sendMailToken) {
+      const diag = await this.runLiveDiagnostics({
+        config,
+        sendTestEmailTo: params.toEmail,
+        subject: params.subject,
+        htmlBody: params.htmlBody,
+      });
+      if (diag.emailDispatched) {
+        dispatched = true;
+        via = diag.apiWorking ? 'REST_API' : 'SMTP';
+      } else {
+        errorMsg = smtpAttempt.error || 'Email delivery failed.';
+      }
+    } else {
+      errorMsg = smtpAttempt.error || 'SMTP credentials are not configured yet.';
+    }
+
+    try {
+      await db.insert(notificationLogs).values({
+        eventType: params.eventType,
+        recipientEmail: params.toEmail,
+        subject: params.subject,
+        status: dispatched
+          ? via === 'SMTP'
+            ? 'Delivered (Live SMTP 250 OK)'
+            : 'Delivered (Live REST API)'
+          : `Pending / Failed (${errorMsg || 'SMTP Not Configured'})`,
+        smtpHost: via === 'SMTP' ? config.smtpHost || ep.smtpHost : ep.restHost,
+        templateName: params.templateName,
+        previewHtml: params.htmlBody,
+      });
+    } catch {
+      // ignore logging error
+    }
+
+    return { dispatched, via, error: errorMsg };
+  }
+
+  static async sendMerchantOrderConfirmationEmail(input: {
+    toEmail: string;
+    customerName: string;
+    businessName: string;
+    orderNumber: string;
+    trackingCode: string;
+    trackingUrl: string;
+    itemName: string;
+    quantity: number;
+    amountLabel: string;
+  }) {
+    const safeName = this.escapeHtml(input.customerName || 'Customer');
+    const safeBiz = this.escapeHtml(input.businessName || 'Merchant Store');
+    const safeOrd = this.escapeHtml(input.orderNumber);
+    const safeTrk = this.escapeHtml(input.trackingCode);
+    const safeItem = this.escapeHtml(input.itemName);
+    const safeAmt = this.escapeHtml(input.amountLabel);
+    const safeTrackUrl = /^https?:\/\//i.test(input.trackingUrl)
+      ? this.escapeHtml(input.trackingUrl)
+      : `https://checkout.allienticlab.in/track/${encodeURIComponent(input.trackingCode)}`;
+
+    const subject = `Order Confirmed (${input.orderNumber}) — ${input.businessName}`;
+    const html = `<!DOCTYPE html><html><body style="margin:0;padding:24px;background:#f8fafc;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#0f172a;">
+      <div style="max-width:560px;margin:0 auto;background:#ffffff;border:1px solid #e2e8f0;border-radius:14px;overflow:hidden;">
+        <div style="background:#0f172a;padding:20px 24px;color:#ffffff;">
+          <div style="font-size:16px;font-weight:700;">${safeBiz}</div>
+          <div style="font-size:12px;color:#93c5fd;margin-top:2px;">Order Confirmation &amp; Tracking</div>
+        </div>
+        <div style="padding:24px;font-size:14px;line-height:1.6;color:#334155;">
+          <p style="margin:0 0 12px;">Hello <strong>${safeName}</strong>, thank you for your order!</p>
+          <div style="background:#f1f5f9;border:1px solid #e2e8f0;border-radius:10px;padding:14px 16px;margin:16px 0;font-size:13px;">
+            <div><strong>Order ID:</strong> ${safeOrd}</div>
+            <div style="margin-top:4px;"><strong>Tracking Code:</strong> ${safeTrk}</div>
+            <div style="margin-top:4px;"><strong>Item:</strong> ${safeItem} (Qty: ${Number(input.quantity || 1)})</div>
+            <div style="margin-top:4px;"><strong>Total Paid:</strong> ${safeAmt}</div>
+          </div>
+          <a href="${safeTrackUrl}" style="display:inline-block;background:#2563eb;color:#ffffff;text-decoration:none;font-weight:600;font-size:13px;padding:11px 20px;border-radius:8px;">Track Your Order</a>
+        </div>
+        <div style="padding:12px 24px;border-top:1px solid #e2e8f0;background:#f8fafc;font-size:11px;color:#64748b;">
+          Track anytime at <a href="${safeTrackUrl}" style="color:#2563eb;">${safeTrackUrl}</a>
+        </div>
+      </div>
+    </body></html>`;
+
+    return this.sendBrandedTransactional({
+      toEmail: input.toEmail,
+      subject,
+      htmlBody: html,
+      eventType: 'order.created',
+      templateName: 'MerchantOrderConfirmation',
+    });
+  }
+
+  static async sendMerchantOrderStatusEmail(input: {
+    toEmail: string;
+    customerName: string;
+    businessName: string;
+    orderNumber: string;
+    trackingCode: string;
+    trackingUrl: string;
+    orderStatus: string;
+    courierName?: string | null;
+    trackingNumber?: string | null;
+    courierUrl?: string | null;
+    message?: string | null;
+  }) {
+    const safeName = this.escapeHtml(input.customerName || 'Customer');
+    const safeBiz = this.escapeHtml(input.businessName || 'Merchant Store');
+    const safeOrd = this.escapeHtml(input.orderNumber);
+    const safeStatus = this.escapeHtml(input.orderStatus);
+    const safeCourier = input.courierName ? this.escapeHtml(input.courierName) : '';
+    const safeAwb = input.trackingNumber ? this.escapeHtml(input.trackingNumber) : '';
+    const safeMsg = input.message ? this.escapeHtml(input.message) : '';
+    const safeTrackUrl = /^https?:\/\//i.test(input.trackingUrl)
+      ? this.escapeHtml(input.trackingUrl)
+      : `https://checkout.allienticlab.in/track/${encodeURIComponent(input.trackingCode)}`;
+    const safeCourierUrl = input.courierUrl && /^https?:\/\//i.test(input.courierUrl)
+      ? this.escapeHtml(input.courierUrl)
+      : '';
+
+    const subject = `Order ${input.orderStatus}: ${input.orderNumber} — ${input.businessName}`;
+    const html = `<!DOCTYPE html><html><body style="margin:0;padding:24px;background:#f8fafc;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#0f172a;">
+      <div style="max-width:560px;margin:0 auto;background:#ffffff;border:1px solid #e2e8f0;border-radius:14px;overflow:hidden;">
+        <div style="background:#0f172a;padding:20px 24px;color:#ffffff;">
+          <div style="font-size:16px;font-weight:700;">${safeBiz}</div>
+          <div style="font-size:12px;color:#93c5fd;margin-top:2px;">Shipment &amp; Order Update</div>
+        </div>
+        <div style="padding:24px;font-size:14px;line-height:1.6;color:#334155;">
+          <p style="margin:0 0 12px;">Hello <strong>${safeName}</strong>, your order <strong>${safeOrd}</strong> is now <strong>${safeStatus}</strong>.</p>
+          ${safeMsg ? `<p style="margin:0 0 12px;font-size:13px;color:#475569;">${safeMsg}</p>` : ''}
+          ${
+            safeCourier || safeAwb
+              ? `<div style="background:#f1f5f9;border:1px solid #e2e8f0;border-radius:10px;padding:12px 16px;margin:14px 0;font-size:13px;">
+                  ${safeCourier ? `<div><strong>Courier:</strong> ${safeCourier}</div>` : ''}
+                  ${safeAwb ? `<div style="margin-top:4px;"><strong>Tracking / AWB:</strong> ${safeAwb}</div>` : ''}
+                </div>`
+              : ''
+          }
+          <div style="margin-top:16px;">
+            <a href="${safeTrackUrl}" style="display:inline-block;background:#2563eb;color:#ffffff;text-decoration:none;font-weight:600;font-size:13px;padding:10px 18px;border-radius:8px;margin-right:8px;">View Tracking Page</a>
+            ${safeCourierUrl ? `<a href="${safeCourierUrl}" style="display:inline-block;background:#0f172a;color:#ffffff;text-decoration:none;font-weight:600;font-size:13px;padding:10px 18px;border-radius:8px;">Open Courier Site</a>` : ''}
+          </div>
+        </div>
+      </div>
+    </body></html>`;
+
+    return this.sendBrandedTransactional({
+      toEmail: input.toEmail,
+      subject,
+      htmlBody: html,
+      eventType: 'order.created',
+      templateName: 'MerchantOrderStatusUpdate',
+    });
+  }
+
+  static async sendSubscriptionExpiryReminderEmail(input: {
+    toEmail: string;
+    subscriberName: string;
+    planName: string;
+    subscriptionCode: string;
+    expiresAt: string | null;
+    daysRemaining: number | null;
+    expired: boolean;
+  }) {
+    const safeName = this.escapeHtml(input.subscriberName || 'Subscriber');
+    const safePlan = this.escapeHtml(input.planName);
+    const safeCode = this.escapeHtml(input.subscriptionCode);
+    const expiryLabel = input.expiresAt ? new Date(input.expiresAt).toLocaleDateString() : 'soon';
+    const headline = input.expired
+      ? `Your ${safePlan} subscription has expired`
+      : `Your ${safePlan} subscription renews in ${Math.max(0, input.daysRemaining ?? 0)} day(s)`;
+    const subject = input.expired
+      ? `Action Required: ${input.planName} Plan Expired — Allientic Checkout`
+      : `Renewal Reminder: ${input.planName} Plan Ends ${expiryLabel} — Allientic Checkout`;
+
+    const html = `<!DOCTYPE html><html><body style="margin:0;padding:24px;background:#f8fafc;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#0f172a;">
+      <div style="max-width:560px;margin:0 auto;background:#ffffff;border:1px solid #e2e8f0;border-radius:14px;overflow:hidden;">
+        <div style="background:#050912;padding:20px 24px;color:#ffffff;">
+          <div style="font-size:16px;font-weight:700;">Allientic Checkout</div>
+          <div style="font-size:12px;color:#93c5fd;margin-top:2px;">Subscription Billing Notice</div>
+        </div>
+        <div style="padding:24px;font-size:14px;line-height:1.6;color:#334155;">
+          <h2 style="margin:0 0 10px;font-size:17px;color:#0f172a;">${headline}</h2>
+          <p style="margin:0 0 12px;">Hello <strong>${safeName}</strong>,</p>
+          <p style="margin:0 0 16px;font-size:13px;">
+            ${
+              input.expired
+                ? `Your subscription (<strong>${safeCode}</strong>) has expired. Renew your plan to restore full access to your products, private checkout links, orders, tracking, and analytics.`
+                : `Your subscription (<strong>${safeCode}</strong>) is scheduled to expire on <strong>${expiryLabel}</strong>. Renew ahead of time to avoid any interruption to your checkout pages and customer tracking.`
+            }
+          </p>
+          <a href="https://checkout.allienticlab.in/account" style="display:inline-block;background:#2563eb;color:#ffffff;text-decoration:none;font-weight:600;font-size:13px;padding:11px 20px;border-radius:8px;">Renew Subscription</a>
+        </div>
+        <div style="padding:12px 24px;border-top:1px solid #e2e8f0;background:#f8fafc;font-size:11px;color:#64748b;">
+          Allientic Global Internet Services · support@allienticlab.in
+        </div>
+      </div>
+    </body></html>`;
+
+    return this.sendBrandedTransactional({
+      toEmail: input.toEmail,
+      subject,
+      htmlBody: html,
+      eventType: input.expired ? 'subscription.overdue' : 'subscription.reminder',
+      templateName: 'SubscriptionExpiryReminder',
+    });
+  }
 }

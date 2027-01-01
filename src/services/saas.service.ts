@@ -380,6 +380,12 @@ export async function startSaasPlanCheckout(input: {
   const billingLabel = cycle === 'YEARLY' ? 'Annual Plan (12 Months)' : 'Monthly Plan';
   const sku = `SAAS-${plan.slug.toUpperCase()}-${cycle}-${currency}`;
 
+  const cleanCompany = String(input.companyName || '').trim().slice(0, 140) || null;
+  const cleanGstin = String(input.gstin || '').trim().toUpperCase() || null;
+  if (cleanGstin && !/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(cleanGstin)) {
+    throw new Error('Invalid GSTIN format. Please enter a valid 15-character Indian GST number.');
+  }
+
   const orderResult = await createOrderAndCheckoutSession({
     customerName: String(input.customerName || 'Customer').trim() || 'Customer',
     customerEmail: String(input.customerEmail || 'customer@example.com').trim().toLowerCase(),
@@ -401,6 +407,19 @@ export async function startSaasPlanCheckout(input: {
     actorEmail: 'SaaS Pricing Checkout',
   });
 
+  if (cleanCompany || cleanGstin) {
+    await db
+      .update(orders)
+      .set({
+        billingAddress: JSON.stringify({
+          companyName: cleanCompany || undefined,
+          gstin: cleanGstin || undefined,
+        }),
+        updatedAt: new Date(),
+      })
+      .where(eq(orders.id, orderResult.order.id));
+  }
+
   const subscriptionCode = `SUB-${new Date().getFullYear()}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
   const inserted = await db
     .insert(saasSubscriptions)
@@ -413,8 +432,8 @@ export async function startSaasPlanCheckout(input: {
       subscriberName: String(input.customerName || 'Customer').trim() || 'Customer',
       subscriberEmail: String(input.customerEmail || 'customer@example.com').trim().toLowerCase(),
       subscriberMobile: String(input.customerMobile || '+91 99999 99999').trim(),
-      companyName: String(input.companyName || '').trim() || null,
-      gstin: String(input.gstin || '').trim().toUpperCase() || null,
+      companyName: cleanCompany,
+      gstin: cleanGstin,
       amountPaise: basePaise,
       taxAmountPaise: taxPaise,
       totalAmountPaise: totalPaise,
@@ -728,6 +747,12 @@ export async function createSaasPlan(body: any, actorEmail: string) {
       servicesIncludedJson: JSON.stringify(servicesIncluded),
       allowByoKeys: body.allowByoKeys !== undefined ? Boolean(body.allowByoKeys) : true,
       allowCustomDomain: Boolean(body.allowCustomDomain),
+      allowCustomCheckout: body.allowCustomCheckout !== undefined ? Boolean(body.allowCustomCheckout) : true,
+      allowProducts: body.allowProducts !== undefined ? Boolean(body.allowProducts) : true,
+      maxProducts: body.maxProducts !== undefined ? Math.max(-1, Math.round(Number(body.maxProducts))) : 25,
+      allowOrders: body.allowOrders !== undefined ? Boolean(body.allowOrders) : true,
+      allowOrderTracking: body.allowOrderTracking !== undefined ? Boolean(body.allowOrderTracking) : true,
+      allowAnalytics: body.allowAnalytics !== undefined ? Boolean(body.allowAnalytics) : true,
       maxPaymentGateways: Math.max(1, Number(body.maxPaymentGateways ?? 2)),
       isFeatured: Boolean(body.isFeatured),
       badgeLabel: body.badgeLabel ? String(body.badgeLabel).trim() : null,
@@ -781,6 +806,13 @@ export async function updateSaasPlan(id: number, body: any, actorEmail: string) 
   }
   if (body.allowByoKeys !== undefined) updates.allowByoKeys = Boolean(body.allowByoKeys);
   if (body.allowCustomDomain !== undefined) updates.allowCustomDomain = Boolean(body.allowCustomDomain);
+  if (body.allowCustomCheckout !== undefined) updates.allowCustomCheckout = Boolean(body.allowCustomCheckout);
+  if (body.allowProducts !== undefined) updates.allowProducts = Boolean(body.allowProducts);
+  if (body.maxProducts !== undefined) updates.maxProducts = Math.max(-1, Math.round(Number(body.maxProducts)));
+  if (body.allowOrders !== undefined) updates.allowOrders = Boolean(body.allowOrders);
+  if (body.allowOrderTracking !== undefined) updates.allowOrderTracking = Boolean(body.allowOrderTracking);
+  if (body.allowAnalytics !== undefined) updates.allowAnalytics = Boolean(body.allowAnalytics);
+  if (body.maxPaymentGateways !== undefined) updates.maxPaymentGateways = Math.max(1, Number(body.maxPaymentGateways));
   if (body.taxRatePercent !== undefined) {
     updates.taxRatePercent = Math.min(28, Math.max(0, Number(body.taxRatePercent)));
   }

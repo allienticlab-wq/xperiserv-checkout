@@ -16,6 +16,7 @@ import {
   sanitizeExternalHttpUrl,
   sanitizeHexColor,
 } from './merchantVault.service.ts';
+import { recordMerchantOrderFromCheckout } from './merchantSaas.service.ts';
 
 export interface CustomCheckoutField {
   id: string;
@@ -440,10 +441,45 @@ export async function createCheckoutFromPublicPage(slugRaw: string, body: any) {
     paidAt: new Date().toISOString(),
   }).catch(() => {});
 
+  // Automatically create isolated merchant order & customer tracking code
+  let generatedOrder: { orderNumber: string; trackingCode: string } | null = null;
+  try {
+    const addr = String(cleanResponses['Delivery Address'] || cleanResponses['Shipping Address'] || cleanResponses['Address'] || '').trim() || null;
+    const city = String(cleanResponses['City'] || cleanResponses['Shipping City'] || '').trim() || null;
+    const createdOrd = await recordMerchantOrderFromCheckout({
+      workspaceId: page.workspaceId,
+      checkoutSessionId: session.id,
+      paymentPageId: page.id,
+      pageSlug: page.slug,
+      itemName: page.title,
+      quantity: qty,
+      subtotalMinor,
+      discountMinor,
+      totalMinor: finalMinor,
+      currency: session.currency,
+      gatewayCode: session.gatewayCode,
+      customerName: session.customerName,
+      customerEmail: session.customerEmail,
+      customerMobile: session.customerMobile,
+      shippingAddress: addr,
+      shippingCity: city,
+      paymentStatus: 'Paid',
+    });
+    generatedOrder = {
+      orderNumber: createdOrd.orderNumber,
+      trackingCode: createdOrd.trackingCode,
+    };
+  } catch (err) {
+    console.warn('[MerchantOrder] Auto-order creation skipped:', (err as any)?.message);
+  }
+
   return {
     receipt: {
       sessionToken: session.sessionToken,
       orderReference: session.orderReference,
+      orderNumber: generatedOrder?.orderNumber || session.orderReference,
+      trackingCode: generatedOrder?.trackingCode || null,
+      trackingPath: generatedOrder?.trackingCode ? `/track/${generatedOrder.trackingCode}` : null,
       paymentRef: session.externalPaymentRef,
       amountMinor: session.amountMinor,
       discountMinor,

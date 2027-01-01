@@ -16,7 +16,9 @@ import {
   CustomerPortalMode,
 } from './components/CustomerCheckoutPortal.tsx';
 import { MerchantHostedCheckoutPage } from './components/MerchantHostedCheckoutPage.tsx';
+import { PublicOrderTrackingPage } from './components/PublicOrderTrackingPage.tsx';
 import { MerchantPublicPage } from './components/MerchantPublicPage.tsx';
+import { MerchantBrandedPortal, TenantBrandInfo } from './components/MerchantBrandedPortal.tsx';
 import {
   KpiGrowthBadge,
   computePeriodGrowth,
@@ -198,6 +200,15 @@ export default function App() {
     }
     return '';
   });
+  const [publicTrackingCode, setPublicTrackingCode] = useState<string | null>(() => {
+    const path = window.location.pathname;
+    if (path === '/track' || path === '/track/') return '';
+    if (path.startsWith('/track/')) {
+      return decodeURIComponent(path.replace('/track/', '').split('/')[0].trim());
+    }
+    return null;
+  });
+  const [tenantBrand, setTenantBrand] = useState<TenantBrandInfo | null>(null);
   const [adminDarkMode, setAdminDarkMode] = useState<boolean>(() => {
     try {
       return window.localStorage.getItem('allientic_admin_theme') === 'dark';
@@ -552,9 +563,19 @@ export default function App() {
         setIsAdminRoute(false);
         setMerchantPageSlug('');
         setMerchantPayToken(path.replace('/merchant-pay/', '').split('/')[0].trim());
+      } else if (path === '/track' || path === '/track/' || path.startsWith('/track/')) {
+        setIsAdminRoute(false);
+        setMerchantPayToken('');
+        setMerchantPageSlug('');
+        setPublicTrackingCode(
+          path.startsWith('/track/')
+            ? decodeURIComponent(path.replace('/track/', '').split('/')[0].trim())
+            : ''
+        );
       } else if (path.startsWith('/p/')) {
         setIsAdminRoute(false);
         setMerchantPayToken('');
+        setPublicTrackingCode(null);
         setMerchantPageSlug(path.replace('/p/', '').split('/')[0].trim());
       } else if (path.startsWith('/pay/') || queryPayToken || path.startsWith('/private-link')) {
         setIsAdminRoute(false);
@@ -786,6 +807,17 @@ export default function App() {
       fetchActiveCheckoutSession(activeCheckoutToken || '');
     }
   }, [isAdminRoute, activeCheckoutToken, fetchActiveCheckoutSession]);
+
+  useEffect(() => {
+    if (!isAdminRoute) {
+      fetch('/api/v1/public/tenant-host')
+        .then((res) => (res.ok ? res.json() : null))
+        .then((json) => {
+          if (json?.tenant) setTenantBrand(json.tenant);
+        })
+        .catch(() => {});
+    }
+  }, [isAdminRoute]);
 
   useEffect(() => {
     if (isAdminRoute && (adminSession?.token || authToken)) {
@@ -1227,6 +1259,11 @@ export default function App() {
     showToast(`Exported ${filename}`);
   };
 
+  // PUBLIC PRIVACY-SAFE CUSTOMER ORDER TRACKING (/track/:trackingCode)
+  if (!isAdminRoute && publicTrackingCode !== null) {
+    return <PublicOrderTrackingPage initialCode={publicTrackingCode} />;
+  }
+
   // PUBLIC REUSABLE MERCHANT PAYMENT PAGE (/p/:slug)
   if (!isAdminRoute && merchantPageSlug) {
     return <MerchantPublicPage slug={merchantPageSlug} />;
@@ -1246,6 +1283,25 @@ export default function App() {
           } else {
             setMerchantPayToken('');
             setCheckoutPortalMode(nextPath.startsWith('/account') ? 'ACCOUNT' : 'PRICING');
+          }
+        }}
+      />
+    );
+  }
+
+  // BRANDED MERCHANT PORTAL ON AUTO-GENERATED SUBDOMAIN / VERIFIED CUSTOM DOMAIN ROOT (/)
+  if (!isAdminRoute && tenantBrand && window.location.pathname === '/') {
+    return (
+      <MerchantBrandedPortal
+        tenant={tenantBrand}
+        onNavigate={(nextPath) => {
+          if (window.location.pathname !== nextPath) {
+            window.history.pushState({}, '', nextPath);
+          }
+          if (nextPath.startsWith('/track/')) {
+            setPublicTrackingCode(decodeURIComponent(nextPath.replace('/track/', '').split('/')[0].trim()));
+          } else if (nextPath === '/track' || nextPath === '/track/') {
+            setPublicTrackingCode('');
           }
         }}
       />
