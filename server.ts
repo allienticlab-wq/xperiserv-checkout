@@ -1,5 +1,4 @@
 import express from 'express';
-import { createServer as createViteServer } from 'vite';
 import path from 'path';
 import crypto from 'crypto';
 import * as dotenv from 'dotenv';
@@ -210,7 +209,7 @@ const orderTrackingOtpMap = new Map<
 
 const app = express();
 app.set('trust proxy', 1);
-const PORT = 3000;
+const PORT = Number(process.env.PORT) || 3000;
 
 app.use(
   express.json({
@@ -6922,12 +6921,8 @@ app.use((err: any, req: express.Request, res: express.Response, next: express.Ne
 });
 
 async function startServer() {
-  try {
-    await ensureEasypanelSchemaCompat();
-  } catch (err: any) {
-    console.warn('[startup] schema compat warning:', err?.message || err);
-  }
   if (process.env.NODE_ENV !== 'production') {
+    const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: 'spa',
@@ -6974,8 +6969,15 @@ async function startServer() {
   }
 
   app.listen(PORT, '0.0.0.0', () => {
-    console.log(`Allientic Checkout Server listening on http://0.0.0.0:${PORT}`);
+    console.log(`Allientic Checkout Server listening on http://0.0.0.0:${PORT} (NODE_ENV=${process.env.NODE_ENV || 'development'})`);
+    // Run additive schema compatibility check in the background so Easypanel health checks never time out into 502
+    ensureEasypanelSchemaCompat().catch((err: any) => {
+      console.warn('[startup] schema compat warning:', err?.message || err);
+    });
   });
 }
 
-startServer();
+startServer().catch((err) => {
+  console.error('[startup] fatal server boot error:', err);
+  process.exit(1);
+});

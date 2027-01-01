@@ -15,4 +15,4 @@ ENV PORT=3000
 
 EXPOSE 3000
 
-CMD ["sh", "-c", "npx drizzle-kit push --force --config=src/db/drizzle.config.ts || true; npx tsx server.ts"]
+CMD ["sh", "-c", "timeout 20 npx drizzle-kit push --force --config=src/db/drizzle.config.ts < /dev/null || echo '[startup] drizzle-kit skipped; server startup compat sync will handle additive schema'; exec npx tsx server.ts"]
