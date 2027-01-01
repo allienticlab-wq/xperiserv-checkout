@@ -106,3 +106,46 @@ export function installAdminFetchInterceptor() {
   // Intentionally does not overwrite window.fetch because some browsers and
   // sandboxed iframes define window.fetch as a getter-only property.
 }
+
+/**
+ * Safely parses a fetch Response as JSON. If the server or reverse proxy
+ * returned an HTML page (e.g. 502 Bad Gateway, 404, or SPA fallback), returns
+ * a clear human-readable error object instead of throwing Unexpected token '<'.
+ */
+export async function safeParseJson<T = any>(
+  response: Response
+): Promise<T & { error?: string; __nonJson?: boolean }> {
+  const rawText = await response.text();
+  if (!rawText) {
+    return {} as T & { error?: string; __nonJson?: boolean };
+  }
+  const trimmed = rawText.trim();
+  const contentType = (response.headers.get('content-type') || '').toLowerCase();
+  const looksHtml =
+    contentType.includes('text/html') ||
+    trimmed.startsWith('<!DOCTYPE') ||
+    trimmed.startsWith('<!doctype') ||
+    trimmed.startsWith('<html');
+
+  if (!looksHtml) {
+    try {
+      return JSON.parse(rawText);
+    } catch {
+      // fall through to diagnostic error below
+    }
+  }
+
+  let message =
+    'Server returned an HTML page instead of a JSON API response. Verify your deployment is running the Express backend (server.ts) and redeploy.';
+  if (response.status === 502 || response.status === 503 || response.status === 504) {
+    message = `Backend API is temporarily unreachable (HTTP ${response.status}). Check your Easypanel app logs and make sure the container is running on port 3000.`;
+  } else if (response.status === 404) {
+    message =
+      'API endpoint was not found (HTTP 404). Make sure you deployed the latest code to Easypanel.';
+  } else if (looksHtml && response.ok) {
+    message =
+      'Your hosting returned the frontend HTML page instead of the API. On Easypanel, make sure the app runs with Dockerfile / `npm start` (port 3000), not static-only hosting.';
+  }
+
+  return { error: message, __nonJson: true } as T & { error?: string; __nonJson?: boolean };
+}

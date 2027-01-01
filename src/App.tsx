@@ -8,6 +8,7 @@ import { onAuthStateChanged, signInWithPopup, signOut, User } from 'firebase/aut
 import { auth, googleAuthProvider } from './lib/firebase.ts';
 import {
   adminFetch,
+  safeParseJson,
   setInMemoryAdminToken,
   setOnAdminUnauthorized,
 } from './lib/adminAuthClient.ts';
@@ -860,7 +861,11 @@ export default function App() {
     if (!isAdminRoute || adminSession?.authenticated) return;
     let active = true;
     fetch('/api/v1/auth/admin-setup-status')
-      .then((r) => (r.ok ? r.json() : null))
+      .then(async (r) => {
+        if (!r.ok) return null;
+        const parsed = await safeParseJson(r);
+        return parsed.__nonJson ? null : parsed;
+      })
       .then((d) => {
         if (active && d && typeof d.needsSetup === 'boolean') {
           setAdminNeedsSetup(d.needsSetup);
@@ -894,8 +899,8 @@ export default function App() {
           password: setupPassword,
         }),
       });
-      const data = await res.json();
-      if (!res.ok) {
+      const data = await safeParseJson(res);
+      if (!res.ok || data.__nonJson) {
         setLoginError(data.error || 'Could not create Super Admin credentials.');
         if (res.status === 409) setAdminNeedsSetup(false);
         return;
@@ -943,8 +948,8 @@ export default function App() {
           password: loginPassword,
         }),
       });
-      const data = await res.json();
-      if (!res.ok) {
+      const data = await safeParseJson(res);
+      if (!res.ok || data.__nonJson) {
         if (data.needsSetup) {
           setAdminNeedsSetup(true);
         }
@@ -1005,8 +1010,8 @@ export default function App() {
           otp: adminOtpInput.trim(),
         }),
       });
-      const data = await res.json();
-      if (!res.ok || !data.authenticated) {
+      const data = await safeParseJson(res);
+      if (!res.ok || data.__nonJson || !data.authenticated) {
         setLoginError(data.error || 'Invalid verification code');
         return;
       }
@@ -1041,8 +1046,8 @@ export default function App() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ challengeId: adminOtpChallenge.challengeId }),
       });
-      const data = await res.json();
-      if (!res.ok) {
+      const data = await safeParseJson(res);
+      if (!res.ok || data.__nonJson) {
         if (data.retryAfterSeconds) {
           setAdminOtpCooldown(Number(data.retryAfterSeconds));
         }

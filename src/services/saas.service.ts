@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import { asc, desc, eq, sql } from 'drizzle-orm';
 import { db } from '../db/index.ts';
+import { ensureEasypanelSchemaCompat } from '../db/ensureSchema.ts';
 import {
   auditLogs,
   orders,
@@ -101,12 +102,23 @@ export async function ensureSaasSchemaAndSeed() {
           category TEXT NOT NULL DEFAULT 'SaaS Platform',
           monthly_price_paise INTEGER NOT NULL,
           yearly_price_paise INTEGER NOT NULL,
+          monthly_price_usd_cents INTEGER NOT NULL DEFAULT 3900,
+          yearly_price_usd_cents INTEGER NOT NULL DEFAULT 39000,
           currency TEXT NOT NULL DEFAULT 'INR',
           tax_rate_percent INTEGER NOT NULL DEFAULT 18,
           seat_limit INTEGER NOT NULL DEFAULT 5,
           usage_quota_label TEXT NOT NULL DEFAULT '100k API requests / mo',
           features_json TEXT NOT NULL DEFAULT '[]',
           services_included_json TEXT NOT NULL DEFAULT '[]',
+          allow_byo_keys BOOLEAN NOT NULL DEFAULT true,
+          allow_custom_domain BOOLEAN NOT NULL DEFAULT false,
+          allow_custom_checkout BOOLEAN NOT NULL DEFAULT true,
+          allow_products BOOLEAN NOT NULL DEFAULT true,
+          max_products INTEGER NOT NULL DEFAULT 25,
+          allow_orders BOOLEAN NOT NULL DEFAULT true,
+          allow_order_tracking BOOLEAN NOT NULL DEFAULT true,
+          allow_analytics BOOLEAN NOT NULL DEFAULT true,
+          max_payment_gateways INTEGER NOT NULL DEFAULT 2,
           is_featured BOOLEAN NOT NULL DEFAULT false,
           badge_label TEXT,
           active BOOLEAN NOT NULL DEFAULT true,
@@ -170,6 +182,7 @@ export async function ensureSaasSchemaAndSeed() {
       saasTablesReady = true;
     }
   }
+  await ensureEasypanelSchemaCompat();
 
   if (!saasSeeded) {
     const existing = await db.select({ id: saasPlans.id }).from(saasPlans).limit(1);
@@ -267,7 +280,7 @@ export async function ensureSaasSchemaAndSeed() {
           active: true,
           sortOrder: 3,
         },
-      ]);
+      ]).onConflictDoNothing();
     }
     saasSeeded = true;
   }

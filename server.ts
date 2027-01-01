@@ -5,6 +5,7 @@ import crypto from 'crypto';
 import * as dotenv from 'dotenv';
 import { eq, inArray, sql } from 'drizzle-orm';
 import { db } from './src/db/index.ts';
+import { ensureEasypanelSchemaCompat } from './src/db/ensureSchema.ts';
 import {
   apiKeys,
   auditLogs,
@@ -6902,7 +6903,30 @@ app.get('/api/v1/openapi.json', (_req, res) => {
   });
 });
 
+// Always return JSON (never HTML) for unmatched /api/* routes
+app.use('/api', (req, res) => {
+  res.status(404).json({
+    error: `API endpoint not found: ${req.method} ${req.originalUrl}`,
+  });
+});
+
+// Always return JSON (never HTML) for Express errors inside /api/* routes
+app.use((err: any, req: express.Request, res: express.Response, next: express.NextFunction) => {
+  if (req.originalUrl.startsWith('/api/')) {
+    const status = Number(err?.status || err?.statusCode || 500);
+    return res.status(status >= 400 && status < 600 ? status : 500).json({
+      error: err?.message || 'Unexpected server error',
+    });
+  }
+  return next(err);
+});
+
 async function startServer() {
+  try {
+    await ensureEasypanelSchemaCompat();
+  } catch (err: any) {
+    console.warn('[startup] schema compat warning:', err?.message || err);
+  }
   if (process.env.NODE_ENV !== 'production') {
     const vite = await createViteServer({
       server: { middlewareMode: true },
@@ -6926,6 +6950,8 @@ async function startServer() {
         '/pay/:token',
         '/p/:slug',
         '/merchant-pay/:token',
+        '/track',
+        '/track/:code',
         '/track-order',
         '/account',
         '/policies',
