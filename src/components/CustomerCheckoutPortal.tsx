@@ -1,4 +1,5 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
+import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import {
   ShieldCheck,
   Lock,
@@ -58,6 +59,54 @@ interface CheckoutItem {
   taxRatePercent: number;
 }
 
+const PORTAL_MODE_ORDER: Record<string, number> = {
+  PRICING: 0,
+  PRODUCTS: 1,
+  PRIVATE_LINK: 2,
+  CHECKOUT: 2,
+  TRACK_ORDER: 3,
+  ACCOUNT: 4,
+  POLICIES: 5,
+};
+
+const SLIDE_EASE = [0.22, 1, 0.36, 1] as const;
+
+const portalSlideVariants = {
+  enter: (direction: number) => ({
+    opacity: 0,
+    x: direction >= 0 ? 28 : -28,
+  }),
+  center: {
+    opacity: 1,
+    x: 0,
+  },
+  exit: (direction: number) => ({
+    opacity: 0,
+    x: direction >= 0 ? -20 : 20,
+  }),
+};
+
+const stepSlideVariants = {
+  enter: (direction: number) => ({
+    opacity: 0,
+    x: direction >= 0 ? 34 : -34,
+  }),
+  center: {
+    opacity: 1,
+    x: 0,
+  },
+  exit: (direction: number) => ({
+    opacity: 0,
+    x: direction >= 0 ? -26 : 26,
+  }),
+};
+
+const CHECKOUT_STEPS = [
+  { id: 1 as const, label: 'Contact & Email', short: 'Contact' },
+  { id: 2 as const, label: 'Payment Method', short: 'Payment' },
+  { id: 3 as const, label: 'Review & Pay', short: 'Review' },
+];
+
 export type CustomerPortalMode =
   | 'PRICING'
   | 'PRODUCTS'
@@ -99,10 +148,24 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
   onSwitchSession,
 }) => {
   const [portalMode, setPortalMode] = useState<CustomerPortalMode>(initialMode);
+  const [portalDirection, setPortalDirection] = useState<number>(1);
+  const prevPortalModeRef = useRef<CustomerPortalMode>(initialMode);
+  const [checkoutStep, setCheckoutStep] = useState<1 | 2 | 3>(1);
+  const [checkoutStepDir, setCheckoutStepDir] = useState<number>(1);
   const [activePolicySlug, setActivePolicySlug] = useState<string>(initialPolicySlug);
   const [activatingPlanId, setActivatingPlanId] = useState<number | null>(null);
   const [saasPlanError, setSaasPlanError] = useState<string | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
+
+  const changePortalMode = (nextMode: CustomerPortalMode) => {
+    const prevOrder = PORTAL_MODE_ORDER[prevPortalModeRef.current] ?? 0;
+    const nextOrder = PORTAL_MODE_ORDER[nextMode] ?? 0;
+    if (nextOrder !== prevOrder) {
+      setPortalDirection(nextOrder > prevOrder ? 1 : -1);
+    }
+    prevPortalModeRef.current = nextMode;
+    setPortalMode(nextMode);
+  };
 
   const navigateToPath = (path: string, modeOverride?: CustomerPortalMode, policySlug?: string) => {
     setMobileMenuOpen(false);
@@ -111,7 +174,7 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
     } else if (window.location.pathname !== path) {
       window.history.pushState({}, '', path);
     }
-    if (modeOverride) setPortalMode(modeOverride);
+    if (modeOverride) changePortalMode(modeOverride);
     if (policySlug !== undefined) setActivePolicySlug(policySlug);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -131,7 +194,7 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
   };
 
   useEffect(() => {
-    setPortalMode(initialMode);
+    changePortalMode(initialMode);
   }, [initialMode]);
 
   useEffect(() => {
@@ -516,9 +579,14 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
   useEffect(() => {
     if (initialPrivateLinkToken) {
       setPrivateLinkToken(initialPrivateLinkToken);
-      setPortalMode('PRIVATE_LINK');
+      changePortalMode('PRIVATE_LINK');
     }
   }, [initialPrivateLinkToken]);
+
+  useEffect(() => {
+    setCheckoutStep(1);
+    setCheckoutStepDir(1);
+  }, [session?.sessionToken]);
 
   const activeCurrencyMeta =
     geoInfo.currencies[selectedCurrency] || DEFAULT_CURRENCIES[selectedCurrency] || DEFAULT_CURRENCIES.INR;
@@ -1144,7 +1212,39 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
     }
   };
 
+  const goToCheckoutStep = (nextStep: 1 | 2 | 3) => {
+    if (nextStep === checkoutStep) return;
+    if (nextStep > 1 && checkoutStep === 1) {
+      if (!customerName.trim()) {
+        setErrorMessage('Please enter your full name before continuing.');
+        return;
+      }
+      if (!customerEmail.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customerEmail.trim())) {
+        setErrorMessage('Please enter a valid email address before continuing.');
+        return;
+      }
+      if (!customerMobile.trim()) {
+        setErrorMessage('Please enter your mobile number before continuing.');
+        return;
+      }
+      if (!isCurrentEmailVerified) {
+        setErrorMessage('Please verify your email address with the 6-digit code to continue.');
+        return;
+      }
+    }
+    if (nextStep === 3 && !isCurrentEmailVerified) {
+      setErrorMessage('Please verify your email address in Step 1 before reviewing and paying.');
+      setCheckoutStepDir(-1);
+      setCheckoutStep(1);
+      return;
+    }
+    setErrorMessage(null);
+    setCheckoutStepDir(nextStep > checkoutStep ? 1 : -1);
+    setCheckoutStep(nextStep);
+  };
+
   return (
+    <MotionConfig reducedMotion="user">
     <div
       className={`min-h-screen flex flex-col ${
         isLightTheme ? 'bg-slate-50 text-slate-900' : 'bg-[#F5F7F9] text-slate-900'
@@ -1315,6 +1415,18 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
         </div>
       )}
 
+      <div className="flex-1 flex flex-col overflow-x-clip">
+        <AnimatePresence mode="wait" initial={false} custom={portalDirection}>
+          <motion.div
+            key={portalMode}
+            custom={portalDirection}
+            variants={portalSlideVariants}
+            initial="enter"
+            animate="center"
+            exit="exit"
+            transition={{ duration: 0.26, ease: SLIDE_EASE }}
+            className="flex-1 flex flex-col"
+          >
       {/* ===================================================================== */}
       {/* MODE 1: DEDICATED SINGLE-PRODUCT PRIVATE PURCHASE LINK (/pay/:token)  */}
       {/* Strictly accessible ONLY when opened with a direct /pay/:token link   */}
@@ -1470,7 +1582,7 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
               <div className="flex items-center justify-center gap-3">
                 <button
                   type="button"
-                  onClick={() => setPortalMode('TRACK_ORDER')}
+                  onClick={() => changePortalMode('TRACK_ORDER')}
                   className="px-4 py-2 text-xs font-medium bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-lg border border-slate-300"
                 >
                   Track Existing Order
@@ -1767,9 +1879,19 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                   </section>
 
                   {/* Right Column: Private Product Billing, Policy Acceptance & Gateway Payment */}
-                  <section className="lg:col-span-7 bg-white border border-slate-200 rounded-xl p-6 space-y-6 text-slate-900">
+                  <section className="lg:col-span-7 bg-white border border-slate-200 rounded-xl p-6 space-y-6 text-slate-900 overflow-x-clip">
+                    <AnimatePresence mode="wait" initial={false} custom={1}>
                     {privatePaymentResult ? (
-                      <div className="space-y-6">
+                      <motion.div
+                        key="private-receipt"
+                        custom={1}
+                        variants={stepSlideVariants}
+                        initial="enter"
+                        animate="center"
+                        exit="exit"
+                        transition={{ duration: 0.28, ease: SLIDE_EASE }}
+                        className="space-y-6"
+                      >
                         <div className="flex items-start justify-between gap-4 border-b border-slate-200 pb-5">
                           <div className="flex items-center gap-3">
                             <CheckCircle2 className="w-8 h-8 text-blue-600 shrink-0" />
@@ -1882,9 +2004,19 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                             </span>
                           </div>
                         </div>
-                      </div>
+                      </motion.div>
                     ) : (
-                      <form onSubmit={handleExecutePrivateLinkPayment} className="space-y-5">
+                      <motion.form
+                        key="private-form"
+                        custom={-1}
+                        variants={stepSlideVariants}
+                        initial="enter"
+                        animate="center"
+                        exit="exit"
+                        transition={{ duration: 0.26, ease: SLIDE_EASE }}
+                        onSubmit={handleExecutePrivateLinkPayment}
+                        className="space-y-5"
+                      >
                         <div className="border-b border-slate-200 pb-4">
                           <h1 className="text-lg font-bold text-slate-900">
                             {isPrivateProduct
@@ -1957,10 +2089,18 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                               )}
                             </div>
 
+                            <AnimatePresence initial={false}>
                             {!isCurrentEmailVerified &&
                               otpSentToEmail &&
                               otpSentToEmail === normalizedCustomerEmail && (
-                                <div className="mt-2.5 bg-slate-50 border border-blue-200 rounded-lg p-3 space-y-2">
+                                <motion.div
+                                  key="private-otp-box"
+                                  initial={{ opacity: 0, x: 16 }}
+                                  animate={{ opacity: 1, x: 0 }}
+                                  exit={{ opacity: 0, x: -12 }}
+                                  transition={{ duration: 0.22, ease: SLIDE_EASE }}
+                                  className="mt-2.5 bg-slate-50 border border-blue-200 rounded-lg p-3 space-y-2"
+                                >
                                   <div className="text-[11px] text-slate-700">
                                     Enter the 6-digit verification code sent to{' '}
                                     <span className="font-mono text-blue-700">
@@ -1988,8 +2128,9 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                                       {verifyingOtp ? 'Verifying...' : 'Verify Email'}
                                     </button>
                                   </div>
-                                </div>
+                                </motion.div>
                               )}
+                            </AnimatePresence>
 
                             {otpStatusMessage && !otpErrorMessage && (
                               <div className="mt-1.5 text-[11px] text-blue-600">
@@ -2447,8 +2588,9 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                                 }`}
                           </span>
                         </button>
-                      </form>
+                      </motion.form>
                     )}
+                    </AnimatePresence>
                   </section>
                 </div>
               );
@@ -2548,7 +2690,7 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                         type="button"
                         onClick={() => {
                           onSwitchSession(trackedData.checkoutSession.sessionToken);
-                          setPortalMode('CHECKOUT');
+                          changePortalMode('CHECKOUT');
                         }}
                         className="px-3.5 py-2 text-xs font-semibold bg-blue-600 hover:bg-blue-700 text-white rounded-lg"
                       >
@@ -2687,7 +2829,7 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
       {/* FRONT PAGE (/ & /pricing): LIGHT FUTURISTIC PRICING ONLY              */}
       {/* ===================================================================== */}
       {portalMode === 'PRICING' && (
-        <main className="flex-1 max-w-6xl w-full mx-auto px-6 py-8 lg:py-12 space-y-6 animate-fade-up">
+        <main className="flex-1 max-w-6xl w-full mx-auto px-6 py-8 lg:py-12 space-y-6">
           {saasPlanError && (
             <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700 flex items-center justify-between gap-3">
               <span>{saasPlanError}</span>
@@ -2767,7 +2909,7 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
       {/* NO GLOBAL PRODUCT STORE — MULTI-TENANT SAAS NOTICE (/products)        */}
       {/* ===================================================================== */}
       {portalMode === 'PRODUCTS' && (
-        <main className="flex-1 max-w-4xl w-full mx-auto px-6 py-16 lg:py-24 animate-fade-up">
+        <main className="flex-1 max-w-4xl w-full mx-auto px-6 py-16 lg:py-24">
           <div className="surface-card rounded-2xl p-10 md:p-14 text-center space-y-5">
             <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-blue-50 text-blue-600">
               <Package className="w-6 h-6" />
@@ -2806,7 +2948,7 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
       {/* DEDICATED CHECKOUT PAGE (/checkout & /checkout/:token)                */}
       {/* ===================================================================== */}
       {portalMode === 'CHECKOUT' && (
-        <main className="flex-1 max-w-6xl w-full mx-auto px-6 py-8 lg:py-10 space-y-8 animate-fade-up">
+        <main className="flex-1 max-w-6xl w-full mx-auto px-6 py-8 lg:py-10 space-y-8">
           <div className="flex flex-wrap items-end justify-between gap-4 border-b border-slate-200 pb-5">
             <div className="space-y-1">
               <p className="text-xs font-semibold text-blue-700 tracking-wide">
@@ -3009,9 +3151,19 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
               </section>
 
               {/* Right Column: Guest Checkout + Mandatory Allientic Global Internet Services Policy Acceptance */}
-              <section className="lg:col-span-7 surface-card rounded-2xl p-6 lg:p-8 space-y-6">
+              <section className="lg:col-span-7 surface-card rounded-2xl p-6 lg:p-8 space-y-6 overflow-x-clip">
+                <AnimatePresence mode="wait" initial={false} custom={1}>
                 {paymentResult || isAlreadyPaid ? (
-                  <div className="space-y-6">
+                  <motion.div
+                    key="checkout-receipt"
+                    custom={1}
+                    variants={stepSlideVariants}
+                    initial="enter"
+                    animate="center"
+                    exit="exit"
+                    transition={{ duration: 0.28, ease: SLIDE_EASE }}
+                    className="space-y-6"
+                  >
                     {(() => {
                       const status = paymentResult?.payment?.status || order.paymentStatus;
                       const isSuccess =
@@ -3113,9 +3265,19 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                         </>
                       );
                     })()}
-                  </div>
+                  </motion.div>
                 ) : (
-                  <form onSubmit={handleExecutePayment} className="space-y-5">
+                  <motion.form
+                    key="checkout-form"
+                    custom={-1}
+                    variants={stepSlideVariants}
+                    initial="enter"
+                    animate="center"
+                    exit="exit"
+                    transition={{ duration: 0.24, ease: SLIDE_EASE }}
+                    onSubmit={handleExecutePayment}
+                    className="space-y-5"
+                  >
                     <div className="border-b border-slate-200 pb-4 flex flex-wrap items-center justify-between gap-4">
                       <div>
                         <h1 className="text-lg font-bold text-slate-900">
@@ -3128,6 +3290,51 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                       </div>
                       <div className="text-xs font-mono text-slate-500">
                         Order ID: <span className="text-slate-900">{order.orderNumber}</span>
+                      </div>
+                    </div>
+
+                    {/* Guided 3-Step Checkout Progress Bar */}
+                    <div className="space-y-2.5">
+                      <div className="grid grid-cols-3 gap-2">
+                        {CHECKOUT_STEPS.map((st) => {
+                          const isCurrent = checkoutStep === st.id;
+                          const isDone = checkoutStep > st.id;
+                          return (
+                            <button
+                              key={st.id}
+                              type="button"
+                              onClick={() => goToCheckoutStep(st.id)}
+                              className={`flex items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs transition-colors border ${
+                                isCurrent
+                                  ? 'border-blue-600 bg-blue-50/70 text-blue-700 font-semibold'
+                                  : isDone
+                                  ? 'border-slate-200 bg-slate-50 text-slate-800 hover:border-blue-300'
+                                  : 'border-slate-200/80 bg-white text-slate-500 hover:border-slate-300'
+                              }`}
+                            >
+                              <span
+                                className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-mono ${
+                                  isCurrent
+                                    ? 'bg-blue-600 text-white'
+                                    : isDone
+                                    ? 'bg-emerald-600 text-white'
+                                    : 'bg-slate-200 text-slate-600'
+                                }`}
+                              >
+                                {isDone ? <Check className="w-3 h-3" /> : st.id}
+                              </span>
+                              <span className="truncate">{st.short}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <div className="h-1 w-full rounded-full bg-slate-100 overflow-hidden">
+                        <motion.div
+                          className="h-full bg-blue-600 rounded-full"
+                          initial={false}
+                          animate={{ width: `${(checkoutStep / CHECKOUT_STEPS.length) * 100}%` }}
+                          transition={{ duration: 0.3, ease: SLIDE_EASE }}
+                        />
                       </div>
                     </div>
 
@@ -3144,8 +3351,19 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                       </div>
                     )}
 
-                    {/* Step 1: Guest Contact Details */}
-                    <div className="space-y-3">
+                    <div className="relative overflow-x-clip">
+                    <AnimatePresence mode="wait" initial={false} custom={checkoutStepDir}>
+                    {checkoutStep === 1 && (
+                    <motion.div
+                      key="checkout-step-1"
+                      custom={checkoutStepDir}
+                      variants={stepSlideVariants}
+                      initial="enter"
+                      animate="center"
+                      exit="exit"
+                      transition={{ duration: 0.28, ease: SLIDE_EASE }}
+                      className="space-y-3"
+                    >
                       <h2 className="text-xs font-semibold text-slate-700">
                         1. Customer Contact &amp; Billing Details
                       </h2>
@@ -3202,10 +3420,18 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                             )}
                           </div>
 
+                          <AnimatePresence initial={false}>
                           {!isCurrentEmailVerified &&
                             otpSentToEmail &&
                             otpSentToEmail === normalizedCustomerEmail && (
-                              <div className="mt-2.5 bg-slate-50 border border-blue-200 rounded-lg p-3 space-y-2 text-xs">
+                              <motion.div
+                                key="checkout-otp-box"
+                                initial={{ opacity: 0, x: 16 }}
+                                animate={{ opacity: 1, x: 0 }}
+                                exit={{ opacity: 0, x: -12 }}
+                                transition={{ duration: 0.22, ease: SLIDE_EASE }}
+                                className="mt-2.5 bg-slate-50 border border-blue-200 rounded-lg p-3 space-y-2 text-xs"
+                              >
                                 <div className="text-[11px] text-slate-700">
                                   Enter the 6-digit verification code sent to{' '}
                                   <span className="font-mono text-blue-700">
@@ -3233,8 +3459,9 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                                     {verifyingOtp ? 'Verifying...' : 'Verify Email'}
                                   </button>
                                 </div>
-                              </div>
+                              </motion.div>
                             )}
+                          </AnimatePresence>
 
                           {otpStatusMessage && !otpErrorMessage && (
                             <div className="mt-1.5 text-[11px] text-blue-600">
@@ -3316,7 +3543,7 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                           </div>
                           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-blue-200/70 pt-2 text-[11px] text-slate-700">
                             <span>
-                              Taxable Base: <strong className="font-mono">{formatINR(order.subtotalPaise)}</strong>
+                              Taxable Base: <strong className="font-mono">{formatINR(Math.max(0, (order.subtotalPaise || 0) - Math.min(order.subtotalPaise || 0, order.discountAmountPaise || 0)))}</strong>
                             </span>
                             <span>
                               GST / Tax: <strong className="font-mono">{formatINR(order.taxAmountPaise)}</strong>
@@ -3338,10 +3565,31 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                           />
                         </div>
                       </div>
-                    </div>
+                      <div className="pt-2 flex items-center justify-end">
+                        <button
+                          type="button"
+                          onClick={() => goToCheckoutStep(2)}
+                          className="inline-flex items-center gap-2 rounded-xl bg-blue-600 hover:bg-blue-700 px-5 py-2.5 text-sm font-semibold text-white transition-colors"
+                        >
+                          <span>Continue to Payment</span>
+                          <ArrowRight className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </motion.div>
+                    )}
 
                     {/* Step 2: Customer Choice — PayU India, Easebuzz India, Zoho Payments (Domestic India), PayPal, or PayGlocal */}
-                    <div className="space-y-3">
+                    {checkoutStep === 2 && (
+                    <motion.div
+                      key="checkout-step-2"
+                      custom={checkoutStepDir}
+                      variants={stepSlideVariants}
+                      initial="enter"
+                      animate="center"
+                      exit="exit"
+                      transition={{ duration: 0.28, ease: SLIDE_EASE }}
+                      className="space-y-4"
+                    >
                       <h2 className="text-xs font-semibold text-slate-700">
                         2. Select Payment Gateway (Domestic India INR: PayU, Easebuzz, Zoho · Global: PayGlocal, PayPal)
                       </h2>
@@ -3411,9 +3659,84 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                           PayPal processes international checkout in USD — your INR total will be automatically converted to USD on PayPal&apos;s secure page.
                         </p>
                       )}
-                    </div>
+                      <div className="pt-2 flex flex-wrap items-center justify-between gap-3">
+                        <button
+                          type="button"
+                          onClick={() => goToCheckoutStep(1)}
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 px-4 py-2.5 text-xs font-semibold text-slate-700 transition-colors"
+                        >
+                          <ArrowLeft className="w-3.5 h-3.5" />
+                          <span>Back to Contact</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => goToCheckoutStep(3)}
+                          className="inline-flex items-center gap-2 rounded-xl bg-blue-600 hover:bg-blue-700 px-5 py-2.5 text-sm font-semibold text-white transition-colors"
+                        >
+                          <span>Continue to Review</span>
+                          <ArrowRight className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </motion.div>
+                    )}
 
                     {/* Step 3: Mandatory Allientic Global Internet Services Terms & Policies Acceptance */}
+                    {checkoutStep === 3 && (
+                    <motion.div
+                      key="checkout-step-3"
+                      custom={checkoutStepDir}
+                      variants={stepSlideVariants}
+                      initial="enter"
+                      animate="center"
+                      exit="exit"
+                      transition={{ duration: 0.28, ease: SLIDE_EASE }}
+                      className="space-y-4"
+                    >
+                      <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-2.5 text-xs">
+                        <div className="flex items-start justify-between gap-3">
+                          <div>
+                            <div className="font-semibold text-slate-800">{customerName || 'Guest Buyer'}</div>
+                            <div className="text-slate-600">{customerEmail} · {customerMobile}</div>
+                            {customerGstin.trim() && (
+                              <div className="text-[11px] font-mono text-slate-500 mt-0.5">
+                                GSTIN: {customerGstin.trim().toUpperCase()}
+                                {companyName.trim() ? ` · ${companyName.trim()}` : ''}
+                              </div>
+                            )}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => goToCheckoutStep(1)}
+                            className="text-blue-600 hover:underline font-medium shrink-0"
+                          >
+                            Edit
+                          </button>
+                        </div>
+                        <div className="flex items-center justify-between gap-3 pt-2.5 border-t border-slate-200/80">
+                          <div>
+                            <span className="text-slate-500">Payment gateway: </span>
+                            <span className="font-semibold text-slate-800">
+                              {selectedGatewayCode === 'PAYU'
+                                ? 'PayU India'
+                                : selectedGatewayCode === 'PAYPAL'
+                                ? 'PayPal'
+                                : selectedGatewayCode === 'PAYGLOCAL'
+                                ? 'PayGlocal'
+                                : selectedGatewayCode === 'EASEBUZZ'
+                                ? 'Easebuzz India'
+                                : 'Zoho Payments'}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => goToCheckoutStep(2)}
+                            className="text-blue-600 hover:underline font-medium shrink-0"
+                          >
+                            Change
+                          </button>
+                        </div>
+                      </div>
+
                     <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-2 text-xs">
                       <label className="flex items-start gap-2.5 cursor-pointer">
                         <input
@@ -3518,35 +3841,53 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                       </div>
                     )}
 
-                    <button
-                      type="submit"
-                      disabled={processing || !acceptedTermsAndPrivacy || !isCurrentEmailVerified}
-                      className="w-full py-3 px-5 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-semibold text-sm flex items-center justify-center gap-2 transition-colors"
-                    >
-                      <Lock className="w-4 h-4" />
-                      <span>
-                        {processing
-                          ? 'Verifying Gateway Hash...'
-                          : `Pay ${formatINR(order.totalAmountPaise)} with ${
-                              selectedGatewayCode === 'PAYU'
-                                ? 'PayU India'
-                                : selectedGatewayCode === 'PAYPAL'
-                                ? 'PayPal'
-                                : selectedGatewayCode === 'PAYGLOCAL'
-                                ? 'PayGlocal'
-                                : selectedGatewayCode === 'EASEBUZZ'
-                                ? 'Easebuzz India'
-                                : 'Zoho Payments'
-                            }`}
-                      </span>
-                    </button>
-                  </form>
+                    <div className="flex flex-wrap items-center gap-3 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => goToCheckoutStep(2)}
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 px-4 py-3 text-xs font-semibold text-slate-700 transition-colors"
+                      >
+                        <ArrowLeft className="w-3.5 h-3.5" />
+                        <span>Back</span>
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={processing || !acceptedTermsAndPrivacy || !isCurrentEmailVerified}
+                        className="flex-1 min-w-[200px] py-3 px-5 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-semibold text-sm flex items-center justify-center gap-2 transition-colors"
+                      >
+                        <Lock className="w-4 h-4" />
+                        <span>
+                          {processing
+                            ? 'Verifying Gateway Hash...'
+                            : `Pay ${formatINR(order.totalAmountPaise)} with ${
+                                selectedGatewayCode === 'PAYU'
+                                  ? 'PayU India'
+                                  : selectedGatewayCode === 'PAYPAL'
+                                  ? 'PayPal'
+                                  : selectedGatewayCode === 'PAYGLOCAL'
+                                  ? 'PayGlocal'
+                                  : selectedGatewayCode === 'EASEBUZZ'
+                                  ? 'Easebuzz India'
+                                  : 'Zoho Payments'
+                              }`}
+                        </span>
+                      </button>
+                    </div>
+                    </motion.div>
+                    )}
+                    </AnimatePresence>
+                    </div>
+                  </motion.form>
                 )}
+                </AnimatePresence>
               </section>
             </div>
           )}
         </main>
       )}
+          </motion.div>
+        </AnimatePresence>
+      </div>
 
       {/* Official Allientic Global Internet Services Policy Footer */}
       <XperiservPolicyFooter
@@ -3582,5 +3923,6 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
         />
       )}
     </div>
+    </MotionConfig>
   );
 };
