@@ -82,8 +82,9 @@ export const CustomerAccountPortal: React.FC<CustomerAccountPortalProps> = ({
   onNavigate,
   onSwitchSession,
 }) => {
-  // Keep customer bearer token strictly in memory (never localStorage)
+  // Auth token kept strictly in memory; persisted across refresh via HttpOnly DB-backed cookie
   const [customerToken, setCustomerToken] = useState<string | null>(null);
+  const [restoringSession, setRestoringSession] = useState<boolean>(true);
   const [authMode, setAuthMode] = useState<'signup' | 'password' | 'otp'>('signup');
   const [emailInput, setEmailInput] = useState('');
   const [passwordInput, setPasswordInput] = useState('');
@@ -150,10 +151,22 @@ export const CustomerAccountPortal: React.FC<CustomerAccountPortalProps> = ({
 
   const [invoiceOrder, setInvoiceOrder] = useState<any>(null);
 
+  const buildAuthHeaders = useCallback((token?: string | null, extra?: Record<string, string>) => {
+    const headers: Record<string, string> = {
+      'X-Requested-With': 'fetch',
+      ...(extra || {}),
+    };
+    if (token && token !== 'cookie_session') {
+      headers.Authorization = `Bearer ${token}`;
+    }
+    return headers;
+  }, []);
+
   const loadEntitlements = useCallback(async (token: string) => {
     try {
       const res = await fetch('/api/v1/account/merchant/entitlements', {
-        headers: { Authorization: `Bearer ${token}` },
+        credentials: 'same-origin',
+        headers: buildAuthHeaders(token),
       });
       if (res.ok) {
         const data = await res.json();
@@ -162,14 +175,15 @@ export const CustomerAccountPortal: React.FC<CustomerAccountPortalProps> = ({
     } catch {
       // non-blocking
     }
-  }, []);
+  }, [buildAuthHeaders]);
 
   const loadOverview = useCallback(async (token: string) => {
     setLoading(true);
     try {
       const [res] = await Promise.all([
         fetch('/api/v1/account/overview', {
-          headers: { Authorization: `Bearer ${token}` },
+          credentials: 'same-origin',
+          headers: buildAuthHeaders(token),
         }),
         loadEntitlements(token),
       ]);
@@ -189,7 +203,32 @@ export const CustomerAccountPortal: React.FC<CustomerAccountPortalProps> = ({
     } finally {
       setLoading(false);
     }
-  }, [loadEntitlements]);
+  }, [buildAuthHeaders, loadEntitlements]);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/api/v1/account/auth/session', {
+      credentials: 'same-origin',
+      headers: { 'X-Requested-With': 'fetch' },
+    })
+      .then(async (res) => {
+        if (!res.ok) return null;
+        const data = await res.json();
+        return data?.authenticated ? data : null;
+      })
+      .then((data) => {
+        if (cancelled || !data) return;
+        setCustomerToken('cookie_session');
+        if (data.email) setEmailInput(String(data.email));
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setRestoringSession(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     if (customerToken) {
@@ -229,7 +268,8 @@ export const CustomerAccountPortal: React.FC<CustomerAccountPortalProps> = ({
     try {
       const res = await fetch('/api/v1/account/auth/verify-otp', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
         body: JSON.stringify({ email: emailInput.trim(), otp: otpInput.trim() }),
       });
       const data = await res.json();
@@ -255,7 +295,8 @@ export const CustomerAccountPortal: React.FC<CustomerAccountPortalProps> = ({
     try {
       const res = await fetch('/api/v1/account/auth/signup', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
         body: JSON.stringify({
           name: nameInput.trim(),
           companyName: companyInput.trim() || undefined,
@@ -293,7 +334,8 @@ export const CustomerAccountPortal: React.FC<CustomerAccountPortalProps> = ({
     try {
       const res = await fetch('/api/v1/account/auth/login', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
         body: JSON.stringify({
           email: emailInput.trim(),
           password: passwordInput,
@@ -315,11 +357,14 @@ export const CustomerAccountPortal: React.FC<CustomerAccountPortalProps> = ({
   };
 
   const handleSignOut = async () => {
-    if (customerToken) {
-      fetch('/api/v1/account/auth/logout', {
+    try {
+      await fetch('/api/v1/account/auth/logout', {
         method: 'POST',
-        headers: { Authorization: `Bearer ${customerToken}` },
-      }).catch(() => {});
+        credentials: 'same-origin',
+        headers: buildAuthHeaders(customerToken),
+      });
+    } catch {
+      // ignore network error
     }
     setCustomerToken(null);
     setOverview(null);
@@ -351,10 +396,8 @@ export const CustomerAccountPortal: React.FC<CustomerAccountPortalProps> = ({
     try {
       const res = await fetch(`/api/v1/account/subscriptions/${actionModal.sub.id}/action`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${customerToken}`,
-        },
+        credentials: 'same-origin',
+        headers: buildAuthHeaders(customerToken, { 'Content-Type': 'application/json' }),
         body: JSON.stringify({
           action: effectiveAction,
           targetPlanId: isPlanChange ? Number(targetPlanId) : undefined,
@@ -381,6 +424,15 @@ export const CustomerAccountPortal: React.FC<CustomerAccountPortalProps> = ({
       setActionBusy(false);
     }
   };
+
+  if (restoringSession && !customerToken) {
+    return (
+      <div className="max-w-lg mx-auto py-16 flex flex-col items-center gap-3 text-slate-600">
+        <div className="w-7 h-7 rounded-full border-2 border-slate-300 border-t-blue-600 animate-spin" />
+        <p className="text-xs font-medium">Restoring your merchant session…</p>
+      </div>
+    );
+  }
 
   // Unauthenticated: Clean Light Futuristic Email OTP Sign-In
   if (!customerToken) {

@@ -2,7 +2,7 @@ import { eq, sql } from 'drizzle-orm';
 import { db } from '../db/index.ts';
 import { auditLogs, merchantAuthAccounts } from '../db/schema.ts';
 import { hashPasswordScrypt, verifyPasswordHash } from './authPassword.service.ts';
-import { issueCustomerSession } from './customerPortal.service.ts';
+import { issueCustomerSessionAsync } from './customerPortal.service.ts';
 import { NotificationService } from './notification.service.ts';
 
 let merchantAuthTableEnsured = false;
@@ -137,7 +137,7 @@ export async function signupMerchantAccount(input: {
     // non-fatal audit log
   }
 
-  const session = issueCustomerSession(created.email);
+  const session = await issueCustomerSessionAsync(created.email);
 
   return {
     ok: true,
@@ -213,7 +213,7 @@ export async function loginMerchantAccount(input: {
     // non-fatal
   }
 
-  const session = issueCustomerSession(account.email);
+  const session = await issueCustomerSessionAsync(account.email);
 
   return {
     ok: true,

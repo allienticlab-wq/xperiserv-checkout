@@ -256,7 +256,7 @@ export default function App() {
     null
   );
 
-  // Production Admin Credential Session State (kept strictly in memory)
+  // Production Admin Credential Session State (restored from HttpOnly DB-backed cookie on refresh)
   const [adminSession, setAdminSession] = useState<{
     authenticated: boolean;
     userId: string;
@@ -264,6 +264,10 @@ export default function App() {
     role: string;
     token: string;
   } | null>(null);
+  const [adminSessionChecking, setAdminSessionChecking] = useState<boolean>(() => {
+    const p = typeof window !== 'undefined' ? window.location.pathname : '';
+    return p === '/admin' || p.startsWith('/admin/');
+  });
   const [loginUserId, setLoginUserId] = useState<string>('');
   const [loginPassword, setLoginPassword] = useState<string>('');
   const [loginLoading, setLoginLoading] = useState<boolean>(false);
@@ -726,15 +730,19 @@ export default function App() {
 
   const fetchPlatformData = useCallback(async () => {
     const activeToken = adminSession?.token || authToken || null;
-    if (!activeToken) {
+    if (!activeToken && !adminSession?.authenticated) {
       setLoading(false);
       return;
     }
     setLoadError(null);
     setLoading(true);
     try {
+      const headers: Record<string, string> = {};
+      if (activeToken && activeToken !== 'cookie_session') {
+        headers.Authorization = `Bearer ${activeToken}`;
+      }
       const res = await adminFetch('/api/v1/platform/snapshot', {
-        headers: { Authorization: `Bearer ${activeToken}` },
+        headers,
       });
       const data = await res.json();
       if (!res.ok) {
@@ -820,7 +828,7 @@ export default function App() {
     } finally {
       setLoading(false);
     }
-  }, [adminSession?.token, authToken]);
+  }, [adminSession?.authenticated, adminSession?.token, authToken]);
 
   useEffect(() => {
     if (!isAdminRoute) {
@@ -846,10 +854,46 @@ export default function App() {
   }, [isAdminRoute]);
 
   useEffect(() => {
-    if (isAdminRoute && (adminSession?.token || authToken)) {
+    if (!isAdminRoute) {
+      setAdminSessionChecking(false);
+      return;
+    }
+    if (adminSession?.authenticated || authToken) {
+      setAdminSessionChecking(false);
+      return;
+    }
+    let cancelled = false;
+    setAdminSessionChecking(true);
+    adminFetch('/api/v1/auth/admin-session')
+      .then(async (res) => {
+        if (!res.ok) return null;
+        const data = await res.json();
+        return data?.authenticated && data?.admin ? data.admin : null;
+      })
+      .then((admin) => {
+        if (cancelled || !admin) return;
+        setAdminSession({
+          authenticated: true,
+          userId: admin.userId || admin.email || '',
+          name: admin.name || 'Allientic Super Administrator',
+          role: admin.role || 'Super Administrator',
+          token: 'cookie_session',
+        });
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setAdminSessionChecking(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isAdminRoute, adminSession?.authenticated, authToken]);
+
+  useEffect(() => {
+    if (isAdminRoute && (adminSession?.authenticated || authToken)) {
       fetchPlatformData();
     }
-  }, [isAdminRoute, adminSession?.token, authToken, fetchPlatformData]);
+  }, [isAdminRoute, adminSession?.authenticated, adminSession?.token, authToken, fetchPlatformData]);
 
   const showToast = (msg: string) => {
     setActionFeedback(msg);
@@ -1087,16 +1131,21 @@ export default function App() {
   };
 
   const handleAdminSignOut = async () => {
-    const tokenToRevoke = adminSession?.token || null;
-    if (tokenToRevoke) {
-      try {
-        await adminFetch('/api/v1/auth/admin-logout', {
-          method: 'POST',
-          headers: { Authorization: `Bearer ${tokenToRevoke}` },
-        });
-      } catch {
-        // ignore logout network error
+    const tokenToRevoke =
+      adminSession?.token && adminSession.token !== 'cookie_session'
+        ? adminSession.token
+        : null;
+    try {
+      const headers: Record<string, string> = {};
+      if (tokenToRevoke) {
+        headers.Authorization = `Bearer ${tokenToRevoke}`;
       }
+      await adminFetch('/api/v1/auth/admin-logout', {
+        method: 'POST',
+        headers,
+      });
+    } catch {
+      // ignore logout network error
     }
     try {
       await signOut(auth);
@@ -1466,6 +1515,18 @@ export default function App() {
     );
   }
 
+  // ADMIN PORTAL (/admin): Check persisted HttpOnly session before showing login form
+  if (adminSessionChecking && !adminSession?.authenticated && !currentUser) {
+    return (
+      <div className="min-h-screen bg-[#F5F7F9] text-slate-900 flex items-center justify-center p-6">
+        <div className="flex flex-col items-center gap-3 text-slate-600">
+          <div className="w-8 h-8 rounded-full border-2 border-slate-300 border-t-emerald-600 animate-spin" />
+          <p className="text-xs font-medium">Restoring administrator session…</p>
+        </div>
+      </div>
+    );
+  }
+
   // ADMIN PORTAL (/admin): Bright Architectural Split-Panel Authentication
   if (!adminSession?.authenticated && !currentUser) {
     return (
@@ -1508,7 +1569,7 @@ export default function App() {
                   </span>
                   <span className="flex items-center gap-2 font-medium">
                     <Lock className="w-4 h-4 text-emerald-700 shrink-0" />
-                    Short-lived in-memory staff sessions
+                    HttpOnly database-backed staff sessions
                   </span>
                 </div>
               </div>

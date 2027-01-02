@@ -152,46 +152,169 @@ export async function verifyCustomerPortalOtp(rawEmail: string, rawOtp: string) 
 
   customerOtpStore.delete(email);
 
-  return issueCustomerSession(email);
+  return issueCustomerSessionAsync(email);
 }
 
-export function issueCustomerSession(rawEmail: string) {
+const CUSTOMER_SESSION_SETTING_PREFIX = 'cust_sess:';
+
+function hashCustomerSessionToken(rawToken: string): string {
+  return crypto.createHash('sha256').update(`allientic_cust_sess_v1:${rawToken}`).digest('hex');
+}
+
+function getCustomerSessionKey(tokenHash: string): string {
+  return `${CUSTOMER_SESSION_SETTING_PREFIX}${tokenHash}`;
+}
+
+async function persistCustomerSession(tokenHash: string, record: CustomerSessionRecord): Promise<void> {
+  const key = getCustomerSessionKey(tokenHash);
+  const payload = JSON.stringify({ ...record, tokenHash });
+  try {
+    const existing = await db
+      .select({ id: systemSettings.id })
+      .from(systemSettings)
+      .where(eq(systemSettings.settingKey, key))
+      .limit(1);
+    if (existing[0]) {
+      await db
+        .update(systemSettings)
+        .set({ settingValueJson: payload, updatedBy: record.email, updatedAt: new Date() })
+        .where(eq(systemSettings.settingKey, key));
+    } else {
+      await db.insert(systemSettings).values({
+        settingKey: key,
+        settingValueJson: payload,
+        updatedBy: record.email,
+      });
+    }
+  } catch (err) {
+    console.warn('[customer-session] Failed to persist session to DB:', (err as any)?.message || err);
+  }
+}
+
+async function loadPersistedCustomerSession(tokenHash: string): Promise<CustomerSessionRecord | null> {
+  const key = getCustomerSessionKey(tokenHash);
+  try {
+    const rows = await db
+      .select({ settingValueJson: systemSettings.settingValueJson })
+      .from(systemSettings)
+      .where(eq(systemSettings.settingKey, key))
+      .limit(1);
+    if (!rows[0]?.settingValueJson) return null;
+    const parsed = JSON.parse(rows[0].settingValueJson) as CustomerSessionRecord & { tokenHash?: string };
+    if (!parsed || parsed.tokenHash !== tokenHash || !parsed.email || !parsed.expiresAt) {
+      return null;
+    }
+    return { email: parsed.email, createdAt: parsed.createdAt, expiresAt: parsed.expiresAt };
+  } catch {
+    return null;
+  }
+}
+
+async function deletePersistedCustomerSession(tokenHash: string): Promise<void> {
+  try {
+    await db.delete(systemSettings).where(eq(systemSettings.settingKey, getCustomerSessionKey(tokenHash)));
+  } catch (err) {
+    console.warn('[customer-session] Failed to delete persisted session:', (err as any)?.message || err);
+  }
+}
+
+function createCustomerSessionRecord(rawEmail: string) {
   const email = normalizeEmail(rawEmail);
   const now = Date.now();
   for (const [tok, sess] of customerSessionStore.entries()) {
     if (now > sess.expiresAt) customerSessionStore.delete(tok);
   }
   const sessionToken = crypto.randomBytes(32).toString('hex');
-  customerSessionStore.set(sessionToken, {
+  const tokenHash = hashCustomerSessionToken(sessionToken);
+  const record: CustomerSessionRecord = {
     email,
     createdAt: now,
     expiresAt: now + SESSION_TTL_MS,
-  });
+  };
+  customerSessionStore.set(tokenHash, record);
+  return { sessionToken, tokenHash, record };
+}
+
+export function issueCustomerSession(rawEmail: string) {
+  const { sessionToken, tokenHash, record } = createCustomerSessionRecord(rawEmail);
+  void persistCustomerSession(tokenHash, record);
   return {
     ok: true,
     sessionToken,
-    email,
-    expiresAt: new Date(now + SESSION_TTL_MS).toISOString(),
+    email: record.email,
+    expiresAt: new Date(record.expiresAt).toISOString(),
   };
 }
 
-export function resolveCustomerSession(authHeader?: string): string | null {
+export async function issueCustomerSessionAsync(rawEmail: string) {
+  const { sessionToken, tokenHash, record } = createCustomerSessionRecord(rawEmail);
+  await persistCustomerSession(tokenHash, record);
+  return {
+    ok: true,
+    sessionToken,
+    email: record.email,
+    expiresAt: new Date(record.expiresAt).toISOString(),
+  };
+}
+
+function extractRawCustomerToken(authHeader?: string): string | null {
   if (!authHeader || !authHeader.startsWith('Bearer ')) return null;
   const token = authHeader.slice(7).trim();
+  if (!token || token === 'cookie_session') return null;
+  return token;
+}
+
+export function resolveCustomerSession(authHeader?: string): string | null {
+  const token = extractRawCustomerToken(authHeader);
   if (!token) return null;
-  const sess = customerSessionStore.get(token);
+  const tokenHash = hashCustomerSessionToken(token);
+  const sess = customerSessionStore.get(tokenHash);
   if (!sess) return null;
   if (Date.now() > sess.expiresAt) {
-    customerSessionStore.delete(token);
+    customerSessionStore.delete(tokenHash);
+    void deletePersistedCustomerSession(tokenHash);
     return null;
   }
   return sess.email;
 }
 
+export async function resolveCustomerSessionByTokenAsync(rawToken?: string | null): Promise<string | null> {
+  const token = String(rawToken || '').trim();
+  if (!token || token === 'cookie_session') return null;
+  const tokenHash = hashCustomerSessionToken(token);
+  let sess = customerSessionStore.get(tokenHash) || null;
+  if (!sess) {
+    sess = await loadPersistedCustomerSession(tokenHash);
+    if (!sess) return null;
+    customerSessionStore.set(tokenHash, sess);
+  }
+  if (Date.now() > sess.expiresAt) {
+    customerSessionStore.delete(tokenHash);
+    await deletePersistedCustomerSession(tokenHash);
+    return null;
+  }
+  return sess.email;
+}
+
+export async function resolveCustomerSessionAsync(authHeader?: string): Promise<string | null> {
+  const token = extractRawCustomerToken(authHeader);
+  return resolveCustomerSessionByTokenAsync(token);
+}
+
 export function revokeCustomerSession(authHeader?: string) {
-  if (!authHeader || !authHeader.startsWith('Bearer ')) return;
-  const token = authHeader.slice(7).trim();
-  if (token) customerSessionStore.delete(token);
+  const token = extractRawCustomerToken(authHeader);
+  if (!token) return;
+  const tokenHash = hashCustomerSessionToken(token);
+  customerSessionStore.delete(tokenHash);
+  void deletePersistedCustomerSession(tokenHash);
+}
+
+export async function revokeCustomerSessionByTokenAsync(rawToken?: string | null) {
+  const token = String(rawToken || '').trim();
+  if (!token || token === 'cookie_session') return;
+  const tokenHash = hashCustomerSessionToken(token);
+  customerSessionStore.delete(tokenHash);
+  await deletePersistedCustomerSession(tokenHash);
 }
 
 export async function getCustomerAccountOverview(rawEmail: string) {

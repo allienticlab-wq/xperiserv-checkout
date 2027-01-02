@@ -1130,9 +1130,9 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
         setLinkCouponError(data.error || 'Invalid or expired coupon code');
       } else {
         setLinkCouponPreview({
-          code: data.coupon.code,
+          code: data.code || data.coupon?.code || code,
           discountPaise: data.discountPaise || 0,
-          description: data.coupon.description || '',
+          description: data.description || data.coupon?.description || '',
         });
         setLinkCouponError(null);
       }
@@ -1734,15 +1734,21 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                         </div>
                       )}
                       {discountPaise > 0 && linkCouponPreview && (
-                        <div className="flex justify-between text-blue-600">
-                          <span>Coupon ({linkCouponPreview.code})</span>
-                          <span className="font-mono font-semibold">
-                            -{formatINR(discountPaise)}
-                          </span>
-                        </div>
+                        <>
+                          <div className="flex justify-between text-blue-600">
+                            <span>Coupon ({linkCouponPreview.code})</span>
+                            <span className="font-mono font-semibold">
+                              -{formatINR(discountPaise)}
+                            </span>
+                          </div>
+                          <div className="flex justify-between text-slate-600 font-medium">
+                            <span>Taxable Amount</span>
+                            <span className="font-mono text-slate-800">{formatINR(taxablePaise)}</span>
+                          </div>
+                        </>
                       )}
                       <div className="flex justify-between text-slate-500">
-                        <span>GST ({pProd.taxRatePercent || 18}%)</span>
+                        <span>GST ({pProd.taxRatePercent ?? 18}%)</span>
                         <span className="font-mono text-slate-800">{formatINR(gstPaise)}</span>
                       </div>
                       <div className="flex justify-between text-slate-500">
@@ -2950,8 +2956,37 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                       {formatINR(order.subtotalPaise)}
                     </span>
                   </div>
+                  {order.discountAmountPaise > 0 && (
+                    <>
+                      <div className="flex justify-between text-blue-600">
+                        <span>Discount ({order.couponCode || 'Promo'})</span>
+                        <span className="font-mono tabular-nums">
+                          -{formatINR(order.discountAmountPaise)}
+                        </span>
+                      </div>
+                      <div className="flex justify-between text-slate-600 font-medium">
+                        <span>Taxable Amount</span>
+                        <span className="font-mono tabular-nums text-slate-800">
+                          {formatINR(Math.max(0, order.subtotalPaise - order.discountAmountPaise))}
+                        </span>
+                      </div>
+                    </>
+                  )}
                   <div className="flex justify-between text-slate-500">
-                    <span>GST (18%)</span>
+                    <span>
+                      {(() => {
+                        const taxable = Math.max(
+                          0,
+                          (order.subtotalPaise || 0) -
+                            Math.min(order.subtotalPaise || 0, order.discountAmountPaise || 0)
+                        );
+                        const rate =
+                          taxable > 0 && (order.taxAmountPaise || 0) > 0
+                            ? Math.round((order.taxAmountPaise / taxable) * 100)
+                            : 0;
+                        return rate > 0 ? `GST (${rate}%)` : 'GST';
+                      })()}
+                    </span>
                     <span className="font-mono tabular-nums text-slate-800">
                       {formatINR(order.taxAmountPaise)}
                     </span>
@@ -2961,14 +2996,6 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                       <span>Shipping</span>
                       <span className="font-mono tabular-nums text-slate-800">
                         {formatINR(order.shippingChargesPaise)}
-                      </span>
-                    </div>
-                  )}
-                  {order.discountAmountPaise > 0 && (
-                    <div className="flex justify-between text-blue-600">
-                      <span>Discount ({order.couponCode || 'Promo'})</span>
-                      <span className="font-mono tabular-nums">
-                        -{formatINR(order.discountAmountPaise)}
                       </span>
                     </div>
                   )}

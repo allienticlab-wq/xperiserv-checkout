@@ -80,15 +80,23 @@ export async function adminFetch(
     init?.headers || (input instanceof Request ? input.headers : undefined)
   );
 
-  if (currentAdminToken && !headers.has('Authorization')) {
+  if (currentAdminToken && currentAdminToken !== 'cookie_session' && !headers.has('Authorization')) {
     headers.set('Authorization', `Bearer ${currentAdminToken}`);
   }
+  if (!headers.has('X-Requested-With')) {
+    headers.set('X-Requested-With', 'fetch');
+  }
 
-  const response = await globalThis.fetch(input, { ...init, headers });
+  const response = await globalThis.fetch(input, {
+    ...init,
+    credentials: init?.credentials || 'same-origin',
+    headers,
+  });
 
   if (
     response.status === 401 &&
-    currentAdminToken &&
+    (currentAdminToken || apiPath === '/api/v1/platform/snapshot') &&
+    apiPath !== '/api/v1/auth/admin-session' &&
     !isPublicAuthPath(apiPath) &&
     !(apiPath === '/api/v1/checkout-branding' && method === 'GET')
   ) {

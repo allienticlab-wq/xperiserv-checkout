@@ -148,8 +148,9 @@ import {
   getPublicPlatformStatus,
   handleCustomerSubscriptionAction,
   listEnterpriseQuoteRequests,
-  resolveCustomerSession,
-  revokeCustomerSession,
+  resolveCustomerSessionAsync,
+  resolveCustomerSessionByTokenAsync,
+  revokeCustomerSessionByTokenAsync,
   sendBulkSubscriptionReminders,
   sendCustomerPortalOtp,
   sendSubscriptionReminderEmail,
@@ -175,9 +176,18 @@ import { EasebuzzIndiaAdapter } from './src/services/gateways/easebuzz.adapter.t
 import { PayPalAdapter } from './src/services/gateways/paypal.adapter.ts';
 import { requireAdminAuth, AuthRequest } from './src/middleware/auth.ts';
 import {
-  createAdminSession,
-  revokeAdminSessionToken,
+  createAdminSessionAsync,
+  revokeAdminSessionTokenAsync,
 } from './src/services/adminSession.service.ts';
+import {
+  ADMIN_SESSION_COOKIE,
+  CUSTOMER_SESSION_COOKIE,
+  clearSessionCookie,
+  extractBearerToken,
+  getCookieValue,
+  passesCookieCsrfCheck,
+  setSessionCookie,
+} from './src/lib/sessionCookies.ts';
 import { WebhookService } from './src/services/webhook.service.ts';
 import {
   NotificationService,
@@ -416,12 +426,13 @@ app.post('/api/v1/auth/admin-setup', async (req, res) => {
       });
     }
 
-    const { token: sessionToken, expiresAt } = createAdminSession({
+    const { token: sessionToken, expiresAt } = await createAdminSessionAsync({
       userId: cleanUserId,
       email: cleanUserId,
       name: 'Allientic Super Administrator',
       role: 'Super Administrator',
     });
+    setSessionCookie(req, res, ADMIN_SESSION_COOKIE, sessionToken, expiresAt - Date.now());
 
     await db.insert(auditLogs).values({
       actorEmail: cleanUserId,
@@ -565,12 +576,13 @@ app.post('/api/v1/auth/admin-login', async (req, res) => {
       normalizeEnvValue(process.env.ADMIN_REQUIRE_EMAIL_OTP).toLowerCase() === 'true';
 
     if (!requireAdminEmailOtp) {
-      const { token: sessionToken, expiresAt } = createAdminSession({
+      const { token: sessionToken, expiresAt } = await createAdminSessionAsync({
         userId: storedUser,
         email: targetEmail,
         name: 'Allientic Super Administrator',
         role: 'Super Administrator',
       });
+      setSessionCookie(req, res, ADMIN_SESSION_COOKIE, sessionToken, expiresAt - Date.now());
 
       await db.insert(auditLogs).values({
         actorEmail: targetEmail,
@@ -680,12 +692,13 @@ app.post('/api/v1/auth/admin-login/verify-otp', async (req, res) => {
       return res.status(verification.status).json({ error: verification.error });
     }
 
-    const { token: sessionToken, expiresAt } = createAdminSession({
+    const { token: sessionToken, expiresAt } = await createAdminSessionAsync({
       userId: verification.userId,
       email: verification.email,
       name: 'Allientic Super Administrator',
       role: 'Super Administrator',
     });
+    setSessionCookie(req, res, ADMIN_SESSION_COOKIE, sessionToken, expiresAt - Date.now());
 
     await db.insert(auditLogs).values({
       actorEmail: verification.email,
@@ -728,11 +741,15 @@ app.get('/api/v1/auth/admin-session', requireAdminAuth, (req: AuthRequest, res) 
 
 // Revoke active server-issued Admin session on sign-out
 app.post('/api/v1/auth/admin-logout', async (req: AuthRequest, res) => {
-  const authHeader = req.headers.authorization;
-  if (authHeader && authHeader.startsWith('Bearer ')) {
-    const token = authHeader.slice('Bearer '.length).trim();
-    revokeAdminSessionToken(token);
+  const bearerToken = extractBearerToken(req);
+  const cookieToken = getCookieValue(req, ADMIN_SESSION_COOKIE);
+  if (bearerToken) {
+    await revokeAdminSessionTokenAsync(bearerToken);
   }
+  if (cookieToken && cookieToken !== bearerToken) {
+    await revokeAdminSessionTokenAsync(cookieToken);
+  }
+  clearSessionCookie(req, res, ADMIN_SESSION_COOKIE);
   res.json({ signedOut: true });
 });
 
@@ -1665,7 +1682,7 @@ app.patch('/api/v1/orders/:id', requireAdminAuth, async (req: AuthRequest, res) 
         );
       }
       if (taxAmountPaise === undefined) {
-        nextTax = items.reduce(
+        const preDiscountTax = items.reduce(
           (sum: number, it: any) =>
             sum +
             Math.round(
@@ -1676,13 +1693,27 @@ app.patch('/api/v1/orders/:id', requireAdminAuth, async (req: AuthRequest, res) 
             ),
           0
         );
+        const cappedDiscount = Math.min(nextSubtotal, nextDiscountPaise);
+        const taxableValue = Math.max(0, nextSubtotal - cappedDiscount);
+        nextTax =
+          nextSubtotal > 0 ? Math.round((preDiscountTax * taxableValue) / nextSubtotal) : 0;
+      }
+    } else if (taxAmountPaise === undefined && (discountAmountPaise !== undefined || subtotalPaise !== undefined)) {
+      const prevTaxable = Math.max(0, current.subtotalPaise - Math.min(current.subtotalPaise, current.discountAmountPaise || 0));
+      const newTaxable = Math.max(0, nextSubtotal - Math.min(nextSubtotal, nextDiscountPaise));
+      if (prevTaxable > 0 && current.taxAmountPaise > 0) {
+        nextTax = Math.round((current.taxAmountPaise * newTaxable) / prevTaxable);
+      } else if (newTaxable === 0) {
+        nextTax = 0;
       }
     }
 
+    const cappedNextDiscount = Math.min(nextSubtotal, nextDiscountPaise);
+    nextDiscountPaise = cappedNextDiscount;
     const nextTotal =
       totalAmountPaise !== undefined
         ? Math.max(100, Math.round(Number(totalAmountPaise)))
-        : Math.max(100, nextSubtotal + nextTax + nextShippingPaise - nextDiscountPaise);
+        : Math.max(100, Math.max(0, nextSubtotal - cappedNextDiscount) + nextTax + nextShippingPaise);
 
     const nextCustomerName =
       customerName !== undefined && String(customerName).trim()
@@ -3499,18 +3530,67 @@ app.post('/api/v1/checkout/sessions/:id/coupon', async (req, res) => {
       discountAmountPaise = coupon.discountValue;
     }
 
+    // Cap discount at subtotal and recalculate GST strictly on the post-discount taxable value
+    discountAmountPaise = Math.min(order.subtotalPaise, Math.max(0, discountAmountPaise));
+    const taxableAmountPaise = Math.max(0, order.subtotalPaise - discountAmountPaise);
+
+    // Derive pre-discount tax from line items first (idempotent across coupon changes)
+    let preDiscountTaxPaise = 0;
+    let derivedFromItems = false;
+    try {
+      const parsedItems = JSON.parse(order.itemsJson || '[]');
+      if (Array.isArray(parsedItems) && parsedItems.length > 0) {
+        let itemsSub = 0;
+        let itemsTax = 0;
+        for (const it of parsedItems) {
+          const lineSub =
+            Math.max(0, Math.round(Number(it?.unitPricePaise || 0))) *
+            Math.max(1, Number(it?.quantity || 1));
+          const lineTax = Math.round((lineSub * Number(it?.taxRatePercent ?? 18)) / 100);
+          itemsSub += lineSub;
+          itemsTax += lineTax;
+        }
+        if (itemsSub > 0) {
+          preDiscountTaxPaise =
+            itemsSub === order.subtotalPaise
+              ? itemsTax
+              : Math.round((itemsTax * order.subtotalPaise) / itemsSub);
+          derivedFromItems = true;
+        }
+      }
+    } catch {
+      // fall back to effective rate from existing order totals
+    }
+
+    if (!derivedFromItems) {
+      const prevTaxable = Math.max(
+        0,
+        order.subtotalPaise - Math.min(order.subtotalPaise, order.discountAmountPaise || 0)
+      );
+      if (prevTaxable > 0 && order.subtotalPaise > 0) {
+        preDiscountTaxPaise = Math.round(
+          ((order.taxAmountPaise || 0) * order.subtotalPaise) / prevTaxable
+        );
+      } else {
+        preDiscountTaxPaise = order.taxAmountPaise || 0;
+      }
+    }
+
+    const newTaxAmountPaise =
+      order.subtotalPaise > 0
+        ? Math.round((preDiscountTaxPaise * taxableAmountPaise) / order.subtotalPaise)
+        : 0;
+
     const newTotal = Math.max(
       100,
-      order.subtotalPaise +
-        order.taxAmountPaise +
-        (order.shippingChargesPaise || 0) -
-        discountAmountPaise
+      taxableAmountPaise + newTaxAmountPaise + (order.shippingChargesPaise || 0)
     );
 
     const updatedOrder = await db
       .update(orders)
       .set({
         discountAmountPaise,
+        taxAmountPaise: newTaxAmountPaise,
         couponCode: coupon.code,
         totalAmountPaise: newTotal,
         updatedAt: new Date(),
@@ -5222,6 +5302,11 @@ app.post('/api/v1/coupons/validate', async (req, res) => {
       discountPaise = c.maxDiscountPaise;
     }
     discountPaise = Math.min(subtotalPaise, Math.max(0, discountPaise));
+    const taxableSubtotalPaise = Math.max(0, subtotalPaise - discountPaise);
+    const hasTaxRate = req.body?.taxRatePercent !== undefined && Number.isFinite(Number(req.body?.taxRatePercent));
+    const taxRatePercent = hasTaxRate ? Math.max(0, Number(req.body.taxRatePercent)) : undefined;
+    const recalculatedTaxPaise =
+      taxRatePercent !== undefined ? Math.round((taxableSubtotalPaise * taxRatePercent) / 100) : undefined;
 
     res.json({
       valid: true,
@@ -5230,6 +5315,8 @@ app.post('/api/v1/coupons/validate', async (req, res) => {
       discountType: c.discountType,
       discountValue: c.discountValue,
       discountPaise,
+      taxableSubtotalPaise,
+      ...(recalculatedTaxPaise !== undefined ? { recalculatedTaxPaise } : {}),
     });
   } catch (error: any) {
     res.status(400).json({ valid: false, error: error.message || 'Coupon validation failed' });
@@ -5976,14 +6063,48 @@ app.delete('/api/v1/superadmin/users/:id', requireAdminAuth, async (req: AuthReq
 // ============================================================================
 // 11B. Customer Self-Serve Account Portal (/account) — Email OTP Protected
 // ============================================================================
-function requireCustomerAuth(req: express.Request, res: express.Response, next: express.NextFunction) {
-  const email = resolveCustomerSession(req.headers.authorization);
+async function requireCustomerAuth(
+  req: express.Request,
+  res: express.Response,
+  next: express.NextFunction
+) {
+  const bearerToken = extractBearerToken(req);
+  const cookieToken = !bearerToken ? getCookieValue(req, CUSTOMER_SESSION_COOKIE) : null;
+  const usingCookie = !bearerToken && Boolean(cookieToken);
+
+  if (!bearerToken && !cookieToken) {
+    return res.status(401).json({ error: 'Please verify your email to access your account.' });
+  }
+  if (usingCookie && !passesCookieCsrfCheck(req)) {
+    return res.status(403).json({ error: 'Forbidden: Cross-site request blocked.' });
+  }
+
+  const email = bearerToken
+    ? await resolveCustomerSessionAsync(req.headers.authorization)
+    : await resolveCustomerSessionByTokenAsync(cookieToken);
+
   if (!email) {
     return res.status(401).json({ error: 'Please verify your email to access your account.' });
   }
   (req as any).customerEmail = email;
   next();
 }
+
+app.get('/api/v1/account/auth/session', async (req, res) => {
+  try {
+    const bearerToken = extractBearerToken(req);
+    const cookieToken = !bearerToken ? getCookieValue(req, CUSTOMER_SESSION_COOKIE) : null;
+    const email = bearerToken
+      ? await resolveCustomerSessionAsync(req.headers.authorization)
+      : await resolveCustomerSessionByTokenAsync(cookieToken);
+    if (!email) {
+      return res.status(401).json({ ok: false, authenticated: false });
+    }
+    res.json({ ok: true, authenticated: true, email });
+  } catch {
+    res.status(401).json({ ok: false, authenticated: false });
+  }
+});
 
 app.post('/api/v1/account/auth/send-otp', async (req, res) => {
   try {
@@ -6000,6 +6121,10 @@ app.post('/api/v1/account/auth/send-otp', async (req, res) => {
 app.post('/api/v1/account/auth/verify-otp', async (req, res) => {
   try {
     const result = await verifyCustomerPortalOtp(req.body?.email, req.body?.otp);
+    if (result?.sessionToken) {
+      const ttlMs = Math.max(0, new Date(result.expiresAt).getTime() - Date.now()) || 24 * 60 * 60 * 1000;
+      setSessionCookie(req, res, CUSTOMER_SESSION_COOKIE, result.sessionToken, ttlMs);
+    }
     res.json(result);
   } catch (error: any) {
     res.status(401).json({ error: error.message || 'Invalid verification code' });
@@ -6017,6 +6142,10 @@ app.post('/api/v1/account/auth/signup', async (req, res) => {
       loginBaseUrl: getRequestBaseUrl(req),
       ipAddress: req.ip || '127.0.0.1',
     });
+    if (result?.sessionToken) {
+      const ttlMs = Math.max(0, new Date(result.expiresAt).getTime() - Date.now()) || 24 * 60 * 60 * 1000;
+      setSessionCookie(req, res, CUSTOMER_SESSION_COOKIE, result.sessionToken, ttlMs);
+    }
     res.status(201).json(result);
   } catch (error: any) {
     const msg = error?.message || 'Could not create account';
@@ -6033,14 +6162,26 @@ app.post('/api/v1/account/auth/login', async (req, res) => {
       password: req.body?.password,
       ipAddress: req.ip || '127.0.0.1',
     });
+    if (result?.sessionToken) {
+      const ttlMs = Math.max(0, new Date(result.expiresAt).getTime() - Date.now()) || 24 * 60 * 60 * 1000;
+      setSessionCookie(req, res, CUSTOMER_SESSION_COOKIE, result.sessionToken, ttlMs);
+    }
     res.json(result);
   } catch (error: any) {
     res.status(401).json({ error: error?.message || 'Invalid email or password' });
   }
 });
 
-app.post('/api/v1/account/auth/logout', (req, res) => {
-  revokeCustomerSession(req.headers.authorization);
+app.post('/api/v1/account/auth/logout', async (req, res) => {
+  const bearerToken = extractBearerToken(req);
+  const cookieToken = getCookieValue(req, CUSTOMER_SESSION_COOKIE);
+  if (bearerToken) {
+    await revokeCustomerSessionByTokenAsync(bearerToken);
+  }
+  if (cookieToken && cookieToken !== bearerToken) {
+    await revokeCustomerSessionByTokenAsync(cookieToken);
+  }
+  clearSessionCookie(req, res, CUSTOMER_SESSION_COOKIE);
   res.json({ ok: true });
 });
 

@@ -1183,40 +1183,60 @@ export const InvoicePreviewModal: React.FC<{
 
               <div className="sm:col-span-5 space-y-1.5">
                 <div className="flex justify-between text-slate-500 dark:text-slate-400">
-                  <span>Taxable Subtotal</span>
+                  <span>Subtotal</span>
                   <span className="font-mono text-slate-800 dark:text-slate-200">{formatINR(order.subtotalPaise)}</span>
                 </div>
-                {isIntraState ? (
+                {order.discountAmountPaise > 0 && (
                   <>
-                    <div className="flex justify-between text-slate-500 dark:text-slate-400">
-                      <span>CGST (9%)</span>
-                      <span className="font-mono text-slate-800 dark:text-slate-200">{formatINR(cgstPaise)}</span>
+                    <div className="flex justify-between text-emerald-600">
+                      <span>Discount ({order.couponCode || 'Promo'})</span>
+                      <span className="font-mono">-{formatINR(order.discountAmountPaise)}</span>
                     </div>
-                    <div className="flex justify-between text-slate-500 dark:text-slate-400">
-                      <span>SGST (9%)</span>
-                      <span className="font-mono text-slate-800 dark:text-slate-200">{formatINR(sgstPaise)}</span>
+                    <div className="flex justify-between text-slate-600 dark:text-slate-300 font-medium">
+                      <span>Taxable Value</span>
+                      <span className="font-mono">
+                        {formatINR(Math.max(0, order.subtotalPaise - order.discountAmountPaise))}
+                      </span>
                     </div>
                   </>
-                ) : (
-                  <div className="flex justify-between text-slate-500 dark:text-slate-400">
-                    <span>IGST (18%)</span>
-                    <span className="font-mono text-slate-800 dark:text-slate-200">
-                      {formatINR(order.taxAmountPaise)}
-                    </span>
-                  </div>
                 )}
+                {(() => {
+                  const taxable = Math.max(
+                    0,
+                    (order.subtotalPaise || 0) -
+                      Math.min(order.subtotalPaise || 0, order.discountAmountPaise || 0)
+                  );
+                  const totalRate =
+                    taxable > 0 && (order.taxAmountPaise || 0) > 0
+                      ? Math.round((order.taxAmountPaise / taxable) * 100)
+                      : 0;
+                  const halfRate = totalRate / 2;
+                  return isIntraState ? (
+                    <>
+                      <div className="flex justify-between text-slate-500 dark:text-slate-400">
+                        <span>{totalRate > 0 ? `CGST (${halfRate}%)` : 'CGST'}</span>
+                        <span className="font-mono text-slate-800 dark:text-slate-200">{formatINR(cgstPaise)}</span>
+                      </div>
+                      <div className="flex justify-between text-slate-500 dark:text-slate-400">
+                        <span>{totalRate > 0 ? `SGST (${halfRate}%)` : 'SGST'}</span>
+                        <span className="font-mono text-slate-800 dark:text-slate-200">{formatINR(sgstPaise)}</span>
+                      </div>
+                    </>
+                  ) : (
+                    <div className="flex justify-between text-slate-500 dark:text-slate-400">
+                      <span>{totalRate > 0 ? `IGST (${totalRate}%)` : 'IGST'}</span>
+                      <span className="font-mono text-slate-800 dark:text-slate-200">
+                        {formatINR(order.taxAmountPaise)}
+                      </span>
+                    </div>
+                  );
+                })()}
                 {order.shippingChargesPaise > 0 && (
                   <div className="flex justify-between text-slate-500 dark:text-slate-400">
                     <span>Shipping &amp; Handling</span>
                     <span className="font-mono text-slate-800 dark:text-slate-200">
                       {formatINR(order.shippingChargesPaise)}
                     </span>
-                  </div>
-                )}
-                {order.discountAmountPaise > 0 && (
-                  <div className="flex justify-between text-emerald-600">
-                    <span>Discount ({order.couponCode || 'Promo'})</span>
-                    <span className="font-mono">-{formatINR(order.discountAmountPaise)}</span>
                   </div>
                 )}
                 <div className="flex justify-between text-sm font-bold text-slate-900 dark:text-slate-100 border-t border-slate-200 dark:border-slate-700 pt-2">
@@ -1363,7 +1383,7 @@ export const EditOrderModal: React.FC<{
     (sum, it) => sum + Math.round(Number(it.unitPricePaise || 0)) * Math.max(1, Number(it.quantity || 1)),
     0
   );
-  const computedTaxPaise = items.reduce(
+  const preDiscountTaxPaise = items.reduce(
     (sum, it) =>
       sum +
       Math.round(
@@ -1375,10 +1395,16 @@ export const EditOrderModal: React.FC<{
     0
   );
   const shippingPaise = Math.max(0, Math.round(Number(shippingRupees || 0) * 100));
-  const discountPaise = Math.max(0, Math.round(Number(discountRupees || 0) * 100));
+  const rawDiscountPaise = Math.max(0, Math.round(Number(discountRupees || 0) * 100));
+  const discountPaise = Math.min(computedSubtotalPaise, rawDiscountPaise);
+  const taxableAfterDiscountPaise = Math.max(0, computedSubtotalPaise - discountPaise);
+  const computedTaxPaise =
+    computedSubtotalPaise > 0
+      ? Math.round((preDiscountTaxPaise * taxableAfterDiscountPaise) / computedSubtotalPaise)
+      : 0;
   const computedTotalPaise = Math.max(
     100,
-    computedSubtotalPaise + computedTaxPaise + shippingPaise - discountPaise
+    taxableAfterDiscountPaise + computedTaxPaise + shippingPaise
   );
 
   const handleAddLineItem = () => {

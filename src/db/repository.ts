@@ -1276,14 +1276,14 @@ export async function createOrderAndCheckoutSession(input: {
       // keep clean defaults
     }
 
-    // Calculate subtotal, tax, shipping, and discount
+    // Calculate pre-discount subtotal and line-item tax
     let subtotalPaise = 0;
-    let taxAmountPaise = 0;
+    let preDiscountTaxPaise = 0;
     for (const item of input.items) {
       const lineSub = item.unitPricePaise * item.quantity;
-      const lineTax = Math.round((lineSub * (item.taxRatePercent || 18)) / 100);
+      const lineTax = Math.round((lineSub * (item.taxRatePercent ?? 18)) / 100);
       subtotalPaise += lineSub;
-      taxAmountPaise += lineTax;
+      preDiscountTaxPaise += lineTax;
     }
 
     const shippingChargesPaise = Math.max(0, Number(input.shippingChargesPaise || 0));
@@ -1307,9 +1307,17 @@ export async function createOrderAndCheckoutSession(input: {
       }
     }
 
+    // Never allow coupon discount to exceed subtotal; GST is charged ONLY on the post-discount taxable value
+    discountAmountPaise = Math.min(subtotalPaise, Math.max(0, discountAmountPaise));
+    const taxableAmountPaise = Math.max(0, subtotalPaise - discountAmountPaise);
+    const taxAmountPaise =
+      subtotalPaise > 0
+        ? Math.round((preDiscountTaxPaise * taxableAmountPaise) / subtotalPaise)
+        : 0;
+
     const totalAmountPaise = Math.max(
       100,
-      subtotalPaise + taxAmountPaise + shippingChargesPaise - discountAmountPaise
+      taxableAmountPaise + taxAmountPaise + shippingChargesPaise
     );
 
     // Parse or enrich billingAddress JSON with GSTIN, Company Name, and Merchant Business Info

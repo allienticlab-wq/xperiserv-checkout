@@ -1549,7 +1549,9 @@ export async function getPublicOrderInvoice(codeRaw: string) {
   const cgstMinor = Math.round(taxTotalMinor / 2);
   const sgstMinor = taxTotalMinor - cgstMinor;
   const subtotalMinor = Number(pOrder.subtotalPaise || 0);
-  const taxRatePercent = subtotalMinor > 0 && taxTotalMinor > 0 ? Math.round((taxTotalMinor / subtotalMinor) * 100) : 0;
+  const discountMinor = Math.min(subtotalMinor, Math.max(0, Number(pOrder.discountAmountPaise || 0)));
+  const taxableMinor = Math.max(0, subtotalMinor - discountMinor);
+  const taxRatePercent = taxableMinor > 0 && taxTotalMinor > 0 ? Math.round((taxTotalMinor / taxableMinor) * 100) : 0;
 
   return {
     invoiceNumber: pOrder.invoiceNumber || `ALC-${pOrder.orderNumber}`,

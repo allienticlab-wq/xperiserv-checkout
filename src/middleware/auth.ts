@@ -4,8 +4,14 @@ import { DecodedIdToken } from 'firebase-admin/auth';
 import { getOrCreateUser } from '../db/users.ts';
 import {
   isAuthorizedAdminEmail,
-  verifyAdminSessionToken,
+  verifyAdminSessionTokenAsync,
 } from '../services/adminSession.service.ts';
+import {
+  ADMIN_SESSION_COOKIE,
+  extractBearerToken,
+  getCookieValue,
+  passesCookieCsrfCheck,
+} from '../lib/sessionCookies.ts';
 
 export interface AuthRequest extends Request {
   user?: DecodedIdToken;
@@ -59,23 +65,26 @@ export const requireAdminAuth = async (
   res: Response,
   next: NextFunction
 ) => {
-  const authHeader = req.headers.authorization;
-  if (!authHeader || !authHeader.startsWith('Bearer ')) {
-    return res.status(401).json({
-      error: 'Admin authentication required. Please sign in at /admin.',
-    });
-  }
+  const bearerToken = extractBearerToken(req);
+  const cookieToken = !bearerToken ? getCookieValue(req, ADMIN_SESSION_COOKIE) : null;
+  const usingCookie = !bearerToken && Boolean(cookieToken);
+  const token = bearerToken || cookieToken;
 
-  const token = authHeader.slice('Bearer '.length).trim();
   if (!token) {
     return res.status(401).json({
       error: 'Admin authentication required. Please sign in at /admin.',
     });
   }
 
-  // 1. Check server-issued OTP-verified admin session token
+  if (usingCookie && !passesCookieCsrfCheck(req)) {
+    return res.status(403).json({
+      error: 'Forbidden: Cross-site request blocked.',
+    });
+  }
+
+  // 1. Check server-issued persisted admin session token
   if (token.startsWith('adm_live_')) {
-    const session = verifyAdminSessionToken(token);
+    const session = await verifyAdminSessionTokenAsync(token);
     if (!session) {
       return res.status(401).json({
         error: 'Admin session expired or invalid. Please sign in again at /admin.',
@@ -137,11 +146,12 @@ export const optionalAuth = async (
   _res: Response,
   next: NextFunction
 ) => {
-  const authHeader = req.headers.authorization;
-  if (authHeader && authHeader.startsWith('Bearer ')) {
-    const token = authHeader.slice('Bearer '.length).trim();
+  const bearerToken = extractBearerToken(req);
+  const cookieToken = !bearerToken ? getCookieValue(req, ADMIN_SESSION_COOKIE) : null;
+  const token = bearerToken || cookieToken;
+  if (token) {
     if (token.startsWith('adm_live_')) {
-      const session = verifyAdminSessionToken(token);
+      const session = await verifyAdminSessionTokenAsync(token);
       if (session) {
         req.adminSession = {
           userId: session.userId,
