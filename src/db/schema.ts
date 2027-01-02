@@ -285,7 +285,7 @@ export const notificationLogs = pgTable('notification_logs', {
   recipientEmail: text('recipient_email').notNull(),
   subject: text('subject').notNull(),
   status: text('status').notNull().default('Sent'),
-  smtpHost: text('smtp_host').default('api.brevo.com'),
+  smtpHost: text('smtp_host').default('mail.allienticlab.in'),
   templateName: text('template_name').notNull(),
   previewHtml: text('preview_html'),
   createdAt: timestamp('created_at').defaultNow(),

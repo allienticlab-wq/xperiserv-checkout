@@ -433,7 +433,7 @@ export default function App() {
   });
 
   const [selectedEmailPreview, setSelectedEmailPreview] = useState<any | null>(null);
-  const [brevoConfig, setBrevoConfig] = useState({
+  const [mailConfig, setMailConfig] = useState({
     apiKey: '',
     hasApiKey: false,
     maskedApiKey: '',
@@ -442,11 +442,11 @@ export default function App() {
     replyToEmail: 'support@allienticlab.in',
     testRecipient: 'admin@allienticlab.in',
   });
-  const [showBrevoApiKey, setShowBrevoApiKey] = useState<boolean>(false);
-  const [savingBrevoConfig, setSavingBrevoConfig] = useState<boolean>(false);
-  const [verifyingBrevo, setVerifyingBrevo] = useState<boolean>(false);
-  const [sendingBrevoTest, setSendingBrevoTest] = useState<boolean>(false);
-  const [brevoDiagnostics, setBrevoDiagnostics] = useState<{
+  const [showMailApiKey, setShowMailApiKey] = useState<boolean>(false);
+  const [savingMailConfig, setSavingMailConfig] = useState<boolean>(false);
+  const [verifyingMail, setVerifyingMail] = useState<boolean>(false);
+  const [sendingMailTest, setSendingMailTest] = useState<boolean>(false);
+  const [mailDiagnostics, setMailDiagnostics] = useState<{
     overallWorking: boolean;
     apiWorking: boolean;
     testedAt: string;
@@ -753,16 +753,16 @@ export default function App() {
         throw new Error(data.error || 'Failed to load platform data');
       }
       setSnapshot(data);
-      if (data.brevoEmailConfig) {
-        setBrevoConfig((prev) => ({
+      if (data.mailConfig) {
+        setMailConfig((prev) => ({
           ...prev,
           apiKey: '',
-          hasApiKey: Boolean(data.brevoEmailConfig.hasApiKey),
-          maskedApiKey: data.brevoEmailConfig.maskedApiKey || '',
-          fromEmail: data.brevoEmailConfig.fromEmail || prev.fromEmail,
-          fromName: data.brevoEmailConfig.fromName || prev.fromName,
-          replyToEmail: data.brevoEmailConfig.replyToEmail || prev.replyToEmail,
-          testRecipient: data.brevoEmailConfig.testRecipient || prev.testRecipient,
+          hasApiKey: Boolean(data.mailConfig.hasApiKey),
+          maskedApiKey: data.mailConfig.maskedApiKey || '',
+          fromEmail: data.mailConfig.fromEmail || prev.fromEmail,
+          fromName: data.mailConfig.fromName || prev.fromName,
+          replyToEmail: data.mailConfig.replyToEmail || prev.replyToEmail,
+          testRecipient: data.mailConfig.testRecipient || prev.testRecipient,
         }));
       }
       if (Array.isArray(data.gateways)) {
@@ -974,7 +974,7 @@ export default function App() {
           token: issuedToken,
         });
         showToast(
-          'Super Admin login created! Configure Brevo email settings to enable OTP & welcome emails.'
+          'Super Admin login created! Configure email settings to enable OTP & welcome emails.'
         );
         return;
       }
@@ -2459,91 +2459,91 @@ export default function App() {
     }
   };
 
-  const handleSaveBrevoConfig = async (e?: React.FormEvent) => {
+  const handleSaveMailConfig = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
-    setSavingBrevoConfig(true);
+    setSavingMailConfig(true);
     try {
-      const res = await adminFetch('/api/v1/notifications/brevo-config', {
+      const res = await adminFetch('/api/v1/notifications/mail-config', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          apiKey: brevoConfig.apiKey,
-          fromEmail: brevoConfig.fromEmail,
-          fromName: brevoConfig.fromName,
-          replyToEmail: brevoConfig.replyToEmail,
-          testRecipient: brevoConfig.testRecipient,
+          apiKey: mailConfig.apiKey,
+          fromEmail: mailConfig.fromEmail,
+          fromName: mailConfig.fromName,
+          replyToEmail: mailConfig.replyToEmail,
+          testRecipient: mailConfig.testRecipient,
         }),
       });
       const data = await res.json();
       if (res.ok) {
         await fetchPlatformData();
         showToast(
-          `Saved Brevo email configuration (From: ${brevoConfig.fromEmail})`
+          `Saved email configuration (From: ${mailConfig.fromEmail})`
         );
       } else {
-        showToast(data.error || 'Failed to save Brevo email settings');
+        showToast(data.error || 'Failed to save email settings');
       }
     } finally {
-      setSavingBrevoConfig(false);
+      setSavingMailConfig(false);
     }
   };
 
-  const handleVerifyBrevoConnection = async () => {
-    setVerifyingBrevo(true);
+  const handleVerifyMailConnection = async () => {
+    setVerifyingMail(true);
     try {
-      const res = await adminFetch('/api/v1/notifications/brevo-verify', {
+      const res = await adminFetch('/api/v1/notifications/mail-verify', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          apiKey: brevoConfig.apiKey,
-          fromEmail: brevoConfig.fromEmail,
-          fromName: brevoConfig.fromName,
-          replyToEmail: brevoConfig.replyToEmail,
+          apiKey: mailConfig.apiKey,
+          fromEmail: mailConfig.fromEmail,
+          fromName: mailConfig.fromName,
+          replyToEmail: mailConfig.replyToEmail,
         }),
       });
       const data = await res.json();
       if (data.diagnostics) {
-        setBrevoDiagnostics(data.diagnostics);
+        setMailDiagnostics(data.diagnostics);
         showToast(data.diagnostics.summary);
       } else {
-        showToast(data.error || 'Failed to verify Brevo connection');
+        showToast(data.error || 'Failed to verify mail service connection');
       }
     } catch (err: any) {
-      showToast(err.message || 'Failed to run Brevo diagnostic check');
+      showToast(err.message || 'Failed to run mail service diagnostic check');
     } finally {
-      setVerifyingBrevo(false);
+      setVerifyingMail(false);
     }
   };
 
-  const handleSendBrevoTest = async () => {
-    setSendingBrevoTest(true);
+  const handleSendMailTest = async () => {
+    setSendingMailTest(true);
     try {
-      const res = await adminFetch('/api/v1/notifications/brevo-test', {
+      const res = await adminFetch('/api/v1/notifications/mail-test', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          recipientEmail: brevoConfig.testRecipient,
-          apiKey: brevoConfig.apiKey,
-          fromEmail: brevoConfig.fromEmail,
-          fromName: brevoConfig.fromName,
-          replyToEmail: brevoConfig.replyToEmail,
+          recipientEmail: mailConfig.testRecipient,
+          apiKey: mailConfig.apiKey,
+          fromEmail: mailConfig.fromEmail,
+          fromName: mailConfig.fromName,
+          replyToEmail: mailConfig.replyToEmail,
         }),
       });
       const data = await res.json();
       if (data.diagnostics) {
-        setBrevoDiagnostics(data.diagnostics);
+        setMailDiagnostics(data.diagnostics);
       }
       if (res.ok) {
         await fetchPlatformData();
         showToast(
           data.diagnostics?.summary ||
-            `Tested Brevo API dispatch to ${brevoConfig.testRecipient}`
+            `Sent test email to ${mailConfig.testRecipient}`
         );
       } else {
-        showToast(data.error || 'Failed to send Brevo test email');
+        showToast(data.error || 'Failed to send test email');
       }
     } finally {
-      setSendingBrevoTest(false);
+      setSendingMailTest(false);
     }
   };
 
@@ -6017,79 +6017,75 @@ export default function App() {
                 </div>
               )}
 
-              {/* 9. TRANSACTIONAL EMAIL SETTINGS (BREVO API v3) */}
+              {/* 9. TRANSACTIONAL EMAIL SETTINGS */}
               {activeSection === 'notifications' && (
                 <div className="space-y-6">
-                  {/* Brevo Transactional Email API v3 Configuration + Live Tester */}
+                  {/* Transactional Email Configuration + Live Tester */}
                   <form
-                    onSubmit={handleSaveBrevoConfig}
+                    onSubmit={handleSaveMailConfig}
                     className="bg-white border border-slate-200 rounded-xl p-5 space-y-4 text-xs"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-4">
                       <div>
                         <h2 className="text-base font-bold text-slate-900 flex items-center gap-2 flex-wrap">
-                          <span>Brevo Transactional Email API</span>
+                          <span>Transactional Email System</span>
                           <span
                             className={`px-2 py-0.5 text-[10px] font-mono rounded border ${
-                              brevoDiagnostics
-                                ? brevoDiagnostics.overallWorking
+                              mailDiagnostics
+                                ? mailDiagnostics.overallWorking
                                   ? 'bg-emerald-50 text-emerald-700 border-emerald-300'
                                   : 'bg-rose-50 text-rose-700 border-rose-300'
-                                : brevoConfig.hasApiKey || brevoConfig.apiKey
+                                : mailConfig.hasApiKey || mailConfig.apiKey
                                   ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
                                   : 'bg-amber-50 text-amber-800 border-amber-200'
                             }`}
                           >
-                            {brevoDiagnostics
-                              ? brevoDiagnostics.overallWorking
+                            {mailDiagnostics
+                              ? mailDiagnostics.overallWorking
                                 ? 'LIVE VERIFIED: WORKING'
                                 : 'LIVE TEST: CHECK KEY / SENDER'
-                              : brevoConfig.hasApiKey || brevoConfig.apiKey
-                                ? `Key Saved${brevoConfig.maskedApiKey ? ` (${brevoConfig.maskedApiKey})` : ''}`
-                                : 'Brevo API Key Required'}
+                              : mailConfig.hasApiKey || mailConfig.apiKey
+                                ? 'Mail Key Configured'
+                                : 'Configuration Required'}
                           </span>
                         </h2>
                         <p className="text-slate-500 mt-0.5">
-                          Direct HTTPS REST API v3 (
-                          <span className="font-mono text-emerald-600">
-                            https://api.brevo.com/v3/smtp/email
-                          </span>
-                          ) — fast delivery over port 443 for order receipts, OTPs, and alerts.
+                          Outbound transactional delivery for order receipts, OTP codes, welcome emails, and alerts.
                         </p>
                       </div>
                       <div className="flex flex-wrap items-center gap-2">
                         <input
                           type="email"
-                          value={brevoConfig.testRecipient}
+                          value={mailConfig.testRecipient}
                           onChange={(e) =>
-                            setBrevoConfig({ ...brevoConfig, testRecipient: e.target.value })
+                            setMailConfig({ ...mailConfig, testRecipient: e.target.value })
                           }
                           placeholder="Recipient email for test"
                           className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 font-mono text-slate-900 w-52"
                         />
                         <button
                           type="submit"
-                          disabled={savingBrevoConfig}
+                          disabled={savingMailConfig}
                           className="px-3.5 py-2 font-semibold bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300 rounded-lg whitespace-nowrap"
                         >
-                          {savingBrevoConfig ? 'Saving...' : 'Save Brevo Config'}
+                          {savingMailConfig ? 'Saving...' : 'Save Settings'}
                         </button>
                         <button
                           type="button"
-                          disabled={verifyingBrevo}
-                          onClick={handleVerifyBrevoConnection}
+                          disabled={verifyingMail}
+                          onClick={handleVerifyMailConnection}
                           className="px-3.5 py-2 font-semibold bg-amber-50 hover:bg-amber-500/25 text-amber-800 border border-amber-300 rounded-lg whitespace-nowrap flex items-center gap-1.5"
                         >
                           <Play className="w-3.5 h-3.5" />
-                          {verifyingBrevo ? 'Probing Brevo...' : 'Test Connection'}
+                          {verifyingMail ? 'Checking...' : 'Test Connection'}
                         </button>
                         <button
                           type="button"
-                          disabled={sendingBrevoTest}
-                          onClick={handleSendBrevoTest}
+                          disabled={sendingMailTest}
+                          onClick={handleSendMailTest}
                           className="px-4 py-2 font-semibold bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg whitespace-nowrap"
                         >
-                          {sendingBrevoTest ? 'Sending via Brevo...' : 'Send Live Test Email'}
+                          {sendingMailTest ? 'Sending...' : 'Send Live Test Email'}
                         </button>
                       </div>
                     </div>
@@ -6098,32 +6094,31 @@ export default function App() {
                       <div className="sm:col-span-3">
                         <div className="flex items-center justify-between mb-1">
                           <label className="text-slate-700 font-medium">
-                            Brevo API Key (v3 · api-key) *
+                            Mail Service Key *
                           </label>
                           <button
                             type="button"
-                            onClick={() => setShowBrevoApiKey((v) => !v)}
+                            onClick={() => setShowMailApiKey((v) => !v)}
                             className="text-[11px] font-mono text-emerald-600 hover:underline"
                           >
-                            {showBrevoApiKey ? 'Hide' : 'Show'}
+                            {showMailApiKey ? 'Hide' : 'Show'}
                           </button>
                         </div>
                         <input
-                          type={showBrevoApiKey ? 'text' : 'password'}
-                          value={brevoConfig.apiKey}
+                          type={showMailApiKey ? 'text' : 'password'}
+                          value={mailConfig.apiKey}
                           onChange={(e) =>
-                            setBrevoConfig({ ...brevoConfig, apiKey: e.target.value })
+                            setMailConfig({ ...mailConfig, apiKey: e.target.value })
                           }
                           placeholder={
-                            brevoConfig.hasApiKey
-                              ? `Saved (${brevoConfig.maskedApiKey}) — leave blank to keep current key, or paste a new xkeysib-... key`
-                              : 'xkeysib-... (Paste v3 API key from Brevo → SMTP & API → API Keys)'
+                            mailConfig.hasApiKey
+                              ? 'Saved — leave blank to keep current key, or paste a new key'
+                              : 'Paste your mail service key'
                           }
                           className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 font-mono text-slate-900 focus:border-emerald-500 focus:outline-none"
                         />
                         <p className="text-[11px] text-slate-400 mt-1">
-                          API keys are stored securely in PostgreSQL and never echoed back to the browser. You can also set{' '}
-                          <span className="font-mono text-slate-600">BREVO_API_KEY</span> as an environment variable.
+                          Keys are stored securely on the server and never echoed back to the browser.
                         </p>
                       </div>
 
@@ -6133,9 +6128,9 @@ export default function App() {
                         </label>
                         <input
                           type="email"
-                          value={brevoConfig.fromEmail}
+                          value={mailConfig.fromEmail}
                           onChange={(e) =>
-                            setBrevoConfig({ ...brevoConfig, fromEmail: e.target.value })
+                            setMailConfig({ ...mailConfig, fromEmail: e.target.value })
                           }
                           placeholder="support@allienticlab.in"
                           className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 font-mono text-slate-900"
@@ -6145,9 +6140,9 @@ export default function App() {
                         <label className="block text-slate-500 mb-1">Sender Display Name</label>
                         <input
                           type="text"
-                          value={brevoConfig.fromName}
+                          value={mailConfig.fromName}
                           onChange={(e) =>
-                            setBrevoConfig({ ...brevoConfig, fromName: e.target.value })
+                            setMailConfig({ ...mailConfig, fromName: e.target.value })
                           }
                           placeholder="Allientic Checkout"
                           className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-900"
@@ -6157,9 +6152,9 @@ export default function App() {
                         <label className="block text-slate-500 mb-1">Reply-To Address</label>
                         <input
                           type="email"
-                          value={brevoConfig.replyToEmail}
+                          value={mailConfig.replyToEmail}
                           onChange={(e) =>
-                            setBrevoConfig({ ...brevoConfig, replyToEmail: e.target.value })
+                            setMailConfig({ ...mailConfig, replyToEmail: e.target.value })
                           }
                           placeholder="support@allienticlab.in"
                           className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 font-mono text-slate-900"
@@ -6167,68 +6162,68 @@ export default function App() {
                       </div>
                     </div>
 
-                    {/* Live Step-by-Step Brevo API Diagnostic Report */}
-                    {brevoDiagnostics && (
+                    {/* Live Step-by-Step Mail Diagnostic Report */}
+                    {mailDiagnostics && (
                       <div
                         className={`mt-4 rounded-xl border p-4 space-y-3 ${
-                          brevoDiagnostics.overallWorking
+                          mailDiagnostics.overallWorking
                             ? 'bg-emerald-50/70 border-emerald-300'
                             : 'bg-rose-50 border-rose-300'
                         }`}
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/90 pb-3">
                           <div className="flex items-center gap-2">
-                            {brevoDiagnostics.overallWorking ? (
+                            {mailDiagnostics.overallWorking ? (
                               <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
                             ) : (
                               <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
                             )}
                             <span
                               className={`font-bold text-xs ${
-                                brevoDiagnostics.overallWorking
+                                mailDiagnostics.overallWorking
                                   ? 'text-emerald-700'
                                   : 'text-rose-700'
                               }`}
                             >
-                              {brevoDiagnostics.summary}
+                              {mailDiagnostics.summary}
                             </span>
                           </div>
                           <div className="flex items-center gap-3 text-[11px] font-mono text-slate-500">
                             <span>
-                              Brevo API v3:{' '}
+                              Status:{' '}
                               <strong
                                 className={
-                                  brevoDiagnostics.apiWorking
+                                  mailDiagnostics.apiWorking
                                     ? 'text-emerald-600'
                                     : 'text-rose-600'
                                 }
                               >
-                                {brevoDiagnostics.apiWorking ? 'WORKING' : 'NOT VERIFIED'}
+                                {mailDiagnostics.apiWorking ? 'WORKING' : 'NOT VERIFIED'}
                               </strong>
                             </span>
-                            {brevoDiagnostics.accountEmail && (
+                            {mailDiagnostics.accountEmail && (
                               <>
                                 <span>·</span>
-                                <span>Account: {brevoDiagnostics.accountEmail}</span>
+                                <span>Account: {mailDiagnostics.accountEmail}</span>
                               </>
                             )}
-                            {brevoDiagnostics.messageId && (
+                            {mailDiagnostics.messageId && (
                               <>
                                 <span>·</span>
-                                <span className="truncate max-w-[180px]" title={brevoDiagnostics.messageId}>
-                                  MsgID: {brevoDiagnostics.messageId}
+                                <span className="truncate max-w-[180px]" title={mailDiagnostics.messageId}>
+                                  Ref: {mailDiagnostics.messageId}
                                 </span>
                               </>
                             )}
                             <span>·</span>
                             <span>
-                              Tested: {new Date(brevoDiagnostics.testedAt).toLocaleTimeString()}
+                              Tested: {new Date(mailDiagnostics.testedAt).toLocaleTimeString()}
                             </span>
                           </div>
                         </div>
 
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-                          {brevoDiagnostics.steps.map((st, idx) => (
+                          {mailDiagnostics.steps.map((st, idx) => (
                             <div
                               key={idx}
                               className="bg-slate-50 border border-slate-200 rounded-lg p-3 space-y-1"
@@ -6253,11 +6248,6 @@ export default function App() {
                                 </div>
                               </div>
                               <p className="text-[11px] text-slate-700">{st.detail}</p>
-                              {st.serverResponse && (
-                                <div className="text-[10px] font-mono text-emerald-600 bg-white/95 px-2 py-1 rounded border border-slate-200 truncate">
-                                  Server: {st.serverResponse}
-                                </div>
-                              )}
                             </div>
                           ))}
                         </div>
@@ -6271,7 +6261,7 @@ export default function App() {
                         <thead>
                           <tr className="border-b border-slate-200 bg-slate-50/75 text-slate-500">
                             <th className="py-3 px-4">Event</th>
-                            <th className="py-3 px-4">Recipient &amp; Mail Host</th>
+                            <th className="py-3 px-4">Recipient &amp; Channel</th>
                             <th className="py-3 px-4">Delivery Status</th>
                             <th className="py-3 px-4">Subject</th>
                             <th className="py-3 px-4 text-right">Template</th>
@@ -6284,7 +6274,7 @@ export default function App() {
                               <td className="py-3 px-4">
                                 <div className="text-slate-800">{n.recipientEmail}</div>
                                 <div className="text-[11px] font-mono text-slate-500">
-                                  {n.smtpHost || 'api.brevo.com'}
+                                  mail.allienticlab.in
                                 </div>
                               </td>
                               <td className="py-3 px-4">
@@ -6319,7 +6309,7 @@ export default function App() {
 
                     <div className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-5 space-y-3 text-xs">
                       <h3 className="text-sm font-bold text-slate-900">
-                        Allientic Brevo HTML Email Preview
+                        Allientic HTML Email Preview
                       </h3>
                       {selectedEmailPreview || notificationsList[0] ? (
                         <div

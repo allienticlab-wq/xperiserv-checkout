@@ -2622,8 +2622,8 @@ app.post('/api/v1/pay/:token/checkout', async (req, res) => {
   }
 });
 
-// Save Brevo Transactional Email API v3 Configuration to PostgreSQL
-app.post('/api/v1/notifications/brevo-config', requireAdminAuth, async (req: AuthRequest, res) => {
+// Save Transactional Email Service Configuration to PostgreSQL
+app.post('/api/v1/notifications/mail-config', requireAdminAuth, async (req: AuthRequest, res) => {
   try {
     await ensureSeeded();
     const { apiKey, fromEmail, fromName, replyToEmail, testRecipient } = req.body || {};
@@ -2645,22 +2645,31 @@ app.post('/api/v1/notifications/brevo-config', requireAdminAuth, async (req: Aut
     const incomingApiKey = String(apiKey ?? '').replace(/[\r\n]/g, '').trim();
     const nextApiKey =
       incomingApiKey ||
-      String(prevConfig.apiKey || process.env.BREVO_API_KEY || '').trim();
+      String(prevConfig.apiKey || process.env.MAIL_API_KEY || process.env.BREVO_API_KEY || '').trim();
 
     const cleanAddr = (val: unknown, fallback: string) =>
       String(val || fallback).replace(/[\r\n]/g, '').trim();
 
     const nextFromEmail = cleanAddr(
       fromEmail,
-      prevConfig.fromEmail || process.env.BREVO_FROM_EMAIL || 'support@allienticlab.in'
+      prevConfig.fromEmail ||
+        process.env.MAIL_FROM_EMAIL ||
+        process.env.BREVO_FROM_EMAIL ||
+        'support@allienticlab.in'
     );
     const nextFromName = cleanAddr(
       fromName,
-      prevConfig.fromName || process.env.BREVO_FROM_NAME || 'Allientic Checkout'
+      prevConfig.fromName ||
+        process.env.MAIL_FROM_NAME ||
+        process.env.BREVO_FROM_NAME ||
+        'Allientic Checkout'
     );
     const nextReplyToEmail = cleanAddr(
       replyToEmail,
-      prevConfig.replyToEmail || process.env.BREVO_REPLY_TO_EMAIL || nextFromEmail
+      prevConfig.replyToEmail ||
+        process.env.MAIL_REPLY_TO_EMAIL ||
+        process.env.BREVO_REPLY_TO_EMAIL ||
+        nextFromEmail
     );
     const nextTestRecipient = cleanAddr(
       testRecipient,
@@ -2694,9 +2703,9 @@ app.post('/api/v1/notifications/brevo-config', requireAdminAuth, async (req: Aut
     await db.insert(auditLogs).values({
       actorEmail: req.dbUser?.email || 'admin@allienticlab.in',
       actorRole: 'Super Administrator',
-      action: 'brevo_email.config_updated',
+      action: 'mail.config_updated',
       resourceType: 'SystemSetting',
-      resourceId: BREVO_CONFIG_SETTING_KEY,
+      resourceId: 'mail_config',
       detailsJson: JSON.stringify({
         apiHost: BREVO_API_HOST,
         fromEmail: updatedConfig.fromEmail,
@@ -2708,7 +2717,7 @@ app.post('/api/v1/notifications/brevo-config', requireAdminAuth, async (req: Aut
 
     res.json({
       saved: true,
-      brevoEmailConfig: {
+      mailConfig: {
         apiKey: '',
         hasApiKey: Boolean(updatedConfig.apiKey),
         maskedApiKey: maskBrevoApiKey(updatedConfig.apiKey),
@@ -2719,12 +2728,12 @@ app.post('/api/v1/notifications/brevo-config', requireAdminAuth, async (req: Aut
       },
     });
   } catch (error: any) {
-    res.status(500).json({ error: error.message || 'Failed to save Brevo email configuration' });
+    res.status(500).json({ error: 'Failed to save email configuration' });
   }
 });
 
-// Live Brevo Transactional Email API v3 Diagnostics (non-sending account probe)
-app.post('/api/v1/notifications/brevo-verify', requireAdminAuth, async (req: AuthRequest, res) => {
+// Live Mail Service Diagnostics (non-sending account probe)
+app.post('/api/v1/notifications/mail-verify', requireAdminAuth, async (req: AuthRequest, res) => {
   try {
     await ensureSeeded();
     const saved = await NotificationService.getSavedBrevoConfig();
@@ -2750,13 +2759,13 @@ app.post('/api/v1/notifications/brevo-verify', requireAdminAuth, async (req: Aut
     });
 
     res.json({ diagnostics });
-  } catch (error: any) {
-    res.status(500).json({ error: error.message || 'Brevo verification check failed' });
+  } catch {
+    res.status(500).json({ error: 'Mail service verification check failed' });
   }
 });
 
-// Brevo Transactional Email API v3 Live Test Dispatch Endpoint
-app.post('/api/v1/notifications/brevo-test', requireAdminAuth, async (req: AuthRequest, res) => {
+// Live Test Email Dispatch Endpoint
+app.post('/api/v1/notifications/mail-test', requireAdminAuth, async (req: AuthRequest, res) => {
   try {
     await ensureSeeded();
     const { recipientEmail, apiKey, fromEmail, fromName, replyToEmail } = req.body || {};
@@ -2780,20 +2789,31 @@ app.post('/api/v1/notifications/brevo-test', requireAdminAuth, async (req: AuthR
 
     const nextFromEmail = cleanAddr(
       fromEmail,
-      prevConfig.fromEmail || process.env.BREVO_FROM_EMAIL || 'support@allienticlab.in'
+      prevConfig.fromEmail ||
+        process.env.MAIL_FROM_EMAIL ||
+        process.env.BREVO_FROM_EMAIL ||
+        'support@allienticlab.in'
     );
     const nextCfg = {
       apiKey:
         incomingApiKey ||
-        String(prevConfig.apiKey || process.env.BREVO_API_KEY || '').trim(),
+        String(
+          prevConfig.apiKey || process.env.MAIL_API_KEY || process.env.BREVO_API_KEY || ''
+        ).trim(),
       fromEmail: nextFromEmail,
       fromName: cleanAddr(
         fromName,
-        prevConfig.fromName || process.env.BREVO_FROM_NAME || 'Allientic Checkout'
+        prevConfig.fromName ||
+          process.env.MAIL_FROM_NAME ||
+          process.env.BREVO_FROM_NAME ||
+          'Allientic Checkout'
       ),
       replyToEmail: cleanAddr(
         replyToEmail,
-        prevConfig.replyToEmail || process.env.BREVO_REPLY_TO_EMAIL || nextFromEmail
+        prevConfig.replyToEmail ||
+          process.env.MAIL_REPLY_TO_EMAIL ||
+          process.env.BREVO_REPLY_TO_EMAIL ||
+          nextFromEmail
       ),
       testRecipient: cleanAddr(
         recipientEmail,
@@ -2818,12 +2838,12 @@ app.post('/api/v1/notifications/brevo-test', requireAdminAuth, async (req: AuthR
     const { subject, html } = NotificationService.buildBrandedHtml({
       eventType: 'payment.success',
       recipientEmail: targetEmail,
-      customerName: 'Allientic Admin (Brevo Verification)',
-      orderNumber: `BREVO-VERIFY-${new Date().getFullYear()}`,
+      customerName: 'Allientic Admin (Mail Verification)',
+      orderNumber: `MAIL-VERIFY-${new Date().getFullYear()}`,
       amountFormatted: '₹1.00',
-      transactionId: `BREVO-${Date.now().toString(36).toUpperCase()}`,
+      transactionId: `MAIL-${Date.now().toString(36).toUpperCase()}`,
       gatewayName: 'PayU India / Zoho Payments / PayGlocal',
-      extraNote: `Dispatched via Brevo Transactional Email API (${BREVO_API_HOST} · From ${nextCfg.fromEmail}).`,
+      extraNote: `Test notification dispatched from ${nextCfg.fromEmail}.`,
     });
 
     const diagnostics = await NotificationService.runLiveDiagnostics({
@@ -2839,26 +2859,26 @@ app.post('/api/v1/notifications/brevo-test', requireAdminAuth, async (req: AuthR
     });
 
     const statusLabel = diagnostics.emailDispatched
-      ? 'Delivered (Live Brevo API v3)'
+      ? 'Delivered'
       : diagnostics.overallWorking
-        ? 'Verified (Brevo API Connected)'
-        : 'Failed (Brevo API Auth / Dispatch Error)';
+        ? 'Verified (Mail Service Connected)'
+        : 'Failed (Delivery Error)';
 
     const logged = await NotificationService.sendAndLog({
       eventType: 'payment.success',
       recipientEmail: targetEmail,
-      customerName: 'Allientic Admin (Brevo Verification)',
-      orderNumber: `BREVO-VERIFY-${new Date().getFullYear()}`,
+      customerName: 'Allientic Admin (Mail Verification)',
+      orderNumber: `MAIL-VERIFY-${new Date().getFullYear()}`,
       amountFormatted: '₹1.00',
-      transactionId: `BREVO-${Date.now().toString(36).toUpperCase()}`,
+      transactionId: `MAIL-${Date.now().toString(36).toUpperCase()}`,
       gatewayName: 'PayU India / Zoho Payments / PayGlocal',
       extraNote: diagnostics.summary,
       precomputedStatus: statusLabel,
     });
 
     res.json({ notification: logged, diagnostics });
-  } catch (error: any) {
-    res.status(500).json({ error: error.message || 'Brevo email test failed' });
+  } catch {
+    res.status(500).json({ error: 'Test email dispatch failed' });
   }
 });
 
@@ -7074,7 +7094,7 @@ app.get('/api/v1/superadmin/launch-readiness', requireAdminAuth, async (_req: Au
       detail: `${otpEnabled ? 'Password + Email OTP' : 'Password-only (Email OTP bypassed)'} · ${envAdminPwd ? 'Managed by ADMIN_PASSWORD env var' : 'Managed by database hash'} · Rate limit: 8 attempts / 15 min.`,
       remediation: otpEnabled
         ? undefined
-        : 'Use a strong unique ADMIN_PASSWORD and rotate credentials after setup. Set ADMIN_REQUIRE_EMAIL_OTP=true once Brevo API is live.',
+        : 'Use a strong unique ADMIN_PASSWORD and rotate credentials after setup. Set ADMIN_REQUIRE_EMAIL_OTP=true once transactional email is live.',
     });
 
     // 4. App URL & HTTPS
@@ -7162,27 +7182,27 @@ app.get('/api/v1/superadmin/launch-readiness', requireAdminAuth, async (_req: Au
       });
     }
 
-    // 7. Outbound Email / Brevo Transactional Email API v3
+    // 7. Outbound Transactional Email
     try {
       const mailCfg = await NotificationService.getSavedBrevoConfig();
       const hasApiKey = Boolean(mailCfg.apiKey);
       checks.push({
-        id: 'email-brevo',
+        id: 'email-service',
         category: 'Email',
-        title: 'Brevo Transactional Email API',
+        title: 'Transactional Email Delivery',
         status: hasApiKey ? 'PASS' : 'WARN',
         detail: hasApiKey
-          ? `HTTPS API v3 key configured (Host: ${BREVO_API_HOST}, Sender: ${mailCfg.fromEmail}).`
-          : 'No Brevo API key configured yet (optional while email OTP is disabled).',
+          ? `Outbound mail delivery configured (Sender: ${mailCfg.fromEmail}).`
+          : 'No mail credentials configured yet (optional while email OTP is disabled).',
         remediation: hasApiKey
           ? undefined
-          : 'Add BREVO_API_KEY and BREVO_FROM_EMAIL (plus optional BREVO_FROM_NAME, BREVO_REPLY_TO_EMAIL) for order & OTP emails over HTTPS port 443.',
+          : 'Configure your outbound mail credentials in Admin → Notifications to enable order receipts and OTP emails.',
       });
     } catch {
       checks.push({
-        id: 'email-brevo',
+        id: 'email-service',
         category: 'Email',
-        title: 'Brevo Transactional Email API',
+        title: 'Transactional Email Delivery',
         status: 'WARN',
         detail: 'Unable to verify mail configuration.',
       });

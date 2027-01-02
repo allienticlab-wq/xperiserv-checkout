@@ -314,9 +314,9 @@ export const CustomerAccountPortal: React.FC<CustomerAccountPortalProps> = ({
           type: data.welcomeEmail?.sent ? 'ok' : 'err',
           text:
             data.welcomeEmail?.sent
-              ? `Account created! A welcome email was sent to ${data.email} via ${data.welcomeEmail.via === 'BREVO_API' ? 'Brevo API' : data.welcomeEmail.via || 'Brevo API'}.`
+              ? `Account created! A welcome email was sent to ${data.email}.`
               : data.welcomeEmail?.message ||
-                'Account created! Configure Brevo email settings in /admin to deliver welcome emails.',
+                'Account created! Configure email settings in /admin to deliver welcome emails.',
         });
       }
     } catch {

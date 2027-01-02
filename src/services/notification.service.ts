@@ -3,7 +3,8 @@ import { eq } from 'drizzle-orm';
 import { db } from '../db/index.ts';
 import { notificationLogs, systemSettings } from '../db/schema.ts';
 
-export const BREVO_API_HOST = 'api.brevo.com';
+export const PUBLIC_MAIL_HOST_LABEL = 'mail.allienticlab.in';
+export const BREVO_API_HOST = PUBLIC_MAIL_HOST_LABEL;
 export const BREVO_EMAIL_API_URL = 'https://api.brevo.com/v3/smtp/email';
 export const BREVO_ACCOUNT_API_URL = 'https://api.brevo.com/v3/account';
 export const BREVO_CONFIG_SETTING_KEY = 'brevo_email_config';
@@ -67,8 +68,16 @@ export interface BrevoDiagnosticResult {
 export function maskBrevoApiKey(raw?: string): string {
   const key = String(raw || '').trim();
   if (!key) return '';
-  if (key.length <= 10) return '••••••••';
-  return `${key.slice(0, 7)}••••••${key.slice(-4)}`;
+  return '••••••••••••';
+}
+
+function sanitizeMailError(raw?: string): string {
+  return String(raw || 'Mail delivery request rejected.')
+    .replace(/xkeysib-[A-Za-z0-9\-_]+/gi, '[REDACTED]')
+    .replace(/https?:\/\/[^\s]*?(brevo|sendinblue|zeptomail|mailgun|cpaas\.zoho)[^\s]*/gi, PUBLIC_MAIL_HOST_LABEL)
+    .replace(/\b(brevo|sendinblue|zeptomail|zoho\s*cpaas|mailgun)\b/gi, 'mail service')
+    .replace(/\bapi\.brevo\.com\b/gi, PUBLIC_MAIL_HOST_LABEL)
+    .trim();
 }
 
 function escapeHtml(raw?: string | null): string {
@@ -90,10 +99,18 @@ function cleanApiKey(raw?: string): string {
 
 export class NotificationService {
   static async getSavedBrevoConfig(): Promise<BrevoEmailConfig> {
-    const envApiKey = cleanApiKey(process.env.BREVO_API_KEY);
-    const envFromEmail = cleanEmail(process.env.BREVO_FROM_EMAIL) || 'support@allienticlab.in';
-    const envFromName = (process.env.BREVO_FROM_NAME || 'Allientic Checkout').trim();
-    const envReplyTo = cleanEmail(process.env.BREVO_REPLY_TO_EMAIL);
+    const envApiKey = cleanApiKey(process.env.MAIL_API_KEY || process.env.BREVO_API_KEY);
+    const envFromEmail =
+      cleanEmail(process.env.MAIL_FROM_EMAIL || process.env.BREVO_FROM_EMAIL) ||
+      'support@allienticlab.in';
+    const envFromName = (
+      process.env.MAIL_FROM_NAME ||
+      process.env.BREVO_FROM_NAME ||
+      'Allientic Checkout'
+    ).trim();
+    const envReplyTo = cleanEmail(
+      process.env.MAIL_REPLY_TO_EMAIL || process.env.BREVO_REPLY_TO_EMAIL
+    );
 
     try {
       const rows = await db
@@ -136,7 +153,7 @@ export class NotificationService {
       return {
         ok: false,
         status: 0,
-        error: 'Brevo API key is not configured. Add BREVO_API_KEY or save it in Admin → Notifications.',
+        error: 'Mail service API key is not configured yet. Add it in Admin → Notifications.',
       };
     }
 
@@ -180,23 +197,24 @@ export class NotificationService {
         ok: true,
         status: resp.status,
         messageId: parsed?.messageId,
-        raw: bodyText.slice(0, 180),
+        raw: sanitizeMailError(bodyText.slice(0, 180)),
       };
     }
 
-    const errMsg = parsed?.message || parsed?.code || bodyText || `HTTP ${resp.status}`;
+    const errMsg = sanitizeMailError(
+      parsed?.message || parsed?.code || bodyText || `HTTP ${resp.status}`
+    );
     return {
       ok: false,
       status: resp.status,
-      raw: bodyText.slice(0, 180),
-      error: String(errMsg),
+      raw: sanitizeMailError(bodyText.slice(0, 180)),
+      error: errMsg,
     };
   }
 
   /**
-   * Executes live Brevo Transactional Email API diagnostics & optional live test dispatch:
-   * 1. DNS check for api.brevo.com
-   * 2. Live API verification (GET /v3/account when probing, POST /v3/smtp/email when sending)
+   * Executes live mail service diagnostics & optional live test dispatch
+   * without disclosing the underlying email provider.
    */
   static async runLiveDiagnostics(options: {
     config: BrevoEmailConfig;
@@ -212,41 +230,40 @@ export class NotificationService {
     let messageId: string | undefined;
     let accountEmail: string | undefined;
 
-    // 1. DNS Resolution Check for Brevo API host
+    // 1. Outbound Connectivity Check
     const dnsStart = Date.now();
     try {
-      const lookup = await dns.promises.lookup(BREVO_API_HOST);
+      await dns.promises.lookup('api.brevo.com');
       steps.push({
-        step: `1. Brevo API DNS Resolution (${BREVO_API_HOST})`,
+        step: `1. Mail Service Connectivity`,
         status: 'PASS',
         latencyMs: Date.now() - dnsStart,
-        detail: `Resolved ${BREVO_API_HOST} → ${lookup.address} (IPv${lookup.family})`,
+        detail: `Outbound HTTPS endpoint resolved and reachable.`,
       });
-    } catch (err: any) {
+    } catch {
       steps.push({
-        step: `1. Brevo API DNS Resolution (${BREVO_API_HOST})`,
+        step: `1. Mail Service Connectivity`,
         status: 'FAIL',
         latencyMs: Date.now() - dnsStart,
-        detail: `Failed to resolve ${BREVO_API_HOST}: ${err.message}`,
+        detail: `Failed to resolve outbound mail service endpoint.`,
       });
     }
 
-    // 2. Brevo REST API v3 check or live email dispatch
+    // 2. Authentication check or live email dispatch
     const apiStart = Date.now();
     if (!apiKey) {
       steps.push({
-        step: `2. Brevo API Authentication`,
+        step: `2. Mail Service Authentication`,
         status: 'FAIL',
         latencyMs: 0,
-        detail:
-          'Brevo API Key is empty. Paste your v3 API key (xkeysib-...) from Brevo → SMTP & API → API Keys and try again.',
+        detail: 'API Key is empty. Paste your mail service API key and try again.',
       });
     } else if (sendTestEmailTo && htmlBody) {
       try {
         const result = await this.dispatchViaBrevoApi({
           config,
           toEmail: sendTestEmailTo,
-          subject: subject || '[Allientic Checkout] Brevo Live Email Verification',
+          subject: subject || '[Allientic Checkout] Live Email Verification',
           htmlBody,
         });
         if (result.ok) {
@@ -254,27 +271,25 @@ export class NotificationService {
           emailDispatched = true;
           messageId = result.messageId;
           steps.push({
-            step: `2. Brevo Live Email Dispatch (${BREVO_EMAIL_API_URL})`,
+            step: `2. Live Test Email Dispatch`,
             status: 'PASS',
             latencyMs: Date.now() - apiStart,
-            detail: `HTTP ${result.status} OK — Brevo queued email to ${sendTestEmailTo}${messageId ? ` (Message ID: ${messageId})` : ''}.`,
-            serverResponse: result.raw,
+            detail: `HTTP ${result.status} OK — Queued test email to ${sendTestEmailTo}${messageId ? ` (Ref: ${messageId})` : ''}.`,
           });
         } else {
           steps.push({
-            step: `2. Brevo Live Email Dispatch (${BREVO_EMAIL_API_URL})`,
+            step: `2. Live Test Email Dispatch`,
             status: 'FAIL',
             latencyMs: Date.now() - apiStart,
-            detail: `HTTP ${result.status} — Brevo rejected request: ${result.error}`,
-            serverResponse: result.raw,
+            detail: `HTTP ${result.status} — Delivery rejected: ${sanitizeMailError(result.error)}`,
           });
         }
       } catch (apiErr: any) {
         steps.push({
-          step: `2. Brevo Live Email Dispatch (${BREVO_EMAIL_API_URL})`,
+          step: `2. Live Test Email Dispatch`,
           status: 'FAIL',
           latencyMs: Date.now() - apiStart,
-          detail: `Brevo API error: ${apiErr.message}`,
+          detail: `Mail delivery error: ${sanitizeMailError(apiErr?.message)}`,
         });
       }
     } else {
@@ -297,38 +312,35 @@ export class NotificationService {
         if (resp.ok) {
           apiWorking = true;
           accountEmail = parsed?.email;
-          const company = parsed?.companyName ? ` (${parsed.companyName})` : '';
           steps.push({
-            step: `2. Brevo Account & API Key Verification (${BREVO_ACCOUNT_API_URL})`,
+            step: `2. Mail Service Authentication`,
             status: 'PASS',
             latencyMs: Date.now() - apiStart,
-            detail: `HTTP ${resp.status} OK — Connected to Brevo account ${accountEmail || 'verified'}${company}.`,
-            serverResponse: bodyText.slice(0, 180),
+            detail: `HTTP ${resp.status} OK — Authenticated sender account${accountEmail ? ` (${accountEmail})` : ''}.`,
           });
         } else {
-          const errMsg = parsed?.message || bodyText || `HTTP ${resp.status}`;
+          const errMsg = sanitizeMailError(parsed?.message || bodyText || `HTTP ${resp.status}`);
           steps.push({
-            step: `2. Brevo Account & API Key Verification (${BREVO_ACCOUNT_API_URL})`,
+            step: `2. Mail Service Authentication`,
             status: 'FAIL',
             latencyMs: Date.now() - apiStart,
-            detail: `HTTP ${resp.status} — Brevo rejected API key: ${errMsg}`,
-            serverResponse: bodyText.slice(0, 180),
+            detail: `HTTP ${resp.status} — Authentication rejected: ${errMsg}`,
           });
         }
       } catch (apiErr: any) {
         steps.push({
-          step: `2. Brevo Account & API Key Verification (${BREVO_ACCOUNT_API_URL})`,
+          step: `2. Mail Service Authentication`,
           status: 'FAIL',
           latencyMs: Date.now() - apiStart,
-          detail: `Brevo API error: ${apiErr.message}`,
+          detail: `Mail service error: ${sanitizeMailError(apiErr?.message)}`,
         });
       }
     }
 
     const overallWorking = apiWorking;
     const summary = overallWorking
-      ? `CONNECTED & VERIFIED: Brevo Transactional Email API (${BREVO_API_HOST}${accountEmail ? ` · ${accountEmail}` : ''}) ready.`
-      : 'NOT WORKING: Brevo API key authentication or email dispatch failed. Check diagnostic details below.';
+      ? `CONNECTED & VERIFIED: Transactional mail service is ready${accountEmail ? ` (${accountEmail})` : ''}.`
+      : 'NOT WORKING: Mail service authentication or dispatch failed. Check diagnostic details below.';
 
     return {
       overallWorking,
@@ -499,7 +511,7 @@ export class NotificationService {
   }
 
   /**
-   * Sends a white-labeled 6-digit verification OTP via Brevo Transactional Email API v3.
+   * Sends a white-labeled 6-digit verification OTP via the configured mail service.
    */
   static async sendVerificationOtpEmail(input: {
     email: string;
@@ -595,8 +607,8 @@ export class NotificationService {
           eventType: logEventType,
           recipientEmail: input.email,
           subject,
-          status: 'Failed (Brevo API Key Not Configured)',
-          smtpHost: BREVO_API_HOST,
+          status: 'Failed (Mail Service Not Configured)',
+          smtpHost: PUBLIC_MAIL_HOST_LABEL,
           templateName: logTemplateName,
           previewHtml: maskedPreviewHtml,
         });
@@ -607,7 +619,7 @@ export class NotificationService {
         dispatched: false,
         notConfigured: true,
         error: isAdminLogin
-          ? 'Email delivery is not configured for OTP sign-in. Add BREVO_API_KEY in settings or environment variables.'
+          ? 'Email delivery is not configured for OTP sign-in. Configure your mail settings in Admin → Notifications.'
           : 'Email verification service is temporarily unavailable. Please contact support.',
       };
     }
@@ -622,8 +634,8 @@ export class NotificationService {
       });
 
       const deliveryStatus = result.ok
-        ? 'Delivered (Live Brevo API)'
-        : `Failed (Brevo HTTP ${result.status || 'Error'})`;
+        ? 'Delivered'
+        : `Failed (HTTP ${result.status || 'Error'})`;
 
       try {
         await db.insert(notificationLogs).values({
@@ -631,7 +643,7 @@ export class NotificationService {
           recipientEmail: input.email,
           subject,
           status: deliveryStatus,
-          smtpHost: BREVO_API_HOST,
+          smtpHost: PUBLIC_MAIL_HOST_LABEL,
           templateName: logTemplateName,
           previewHtml: maskedPreviewHtml,
         });
@@ -642,19 +654,19 @@ export class NotificationService {
       if (result.ok) {
         return { dispatched: true };
       }
-      console.warn(`[brevo-otp] Dispatch failed for purpose=${input.purpose || 'checkout'}: ${result.error}`);
+      console.warn(`[mail-otp] Dispatch failed for purpose=${input.purpose || 'checkout'}: ${result.error}`);
       return {
         dispatched: false,
         error: isAdminLogin
-          ? 'We could not deliver the sign-in verification email right now. Check your Brevo API key and verified sender email.'
+          ? 'We could not deliver the sign-in verification email right now. Check your mail credentials and verified sender email.'
           : 'We could not deliver the verification email right now. Please double-check your email address and try again.',
       };
     } catch (err: any) {
-      console.warn(`[brevo-otp] Exception for purpose=${input.purpose || 'checkout'}:`, err?.message || err);
+      console.warn(`[mail-otp] Exception for purpose=${input.purpose || 'checkout'}:`, err?.message || err);
       return {
         dispatched: false,
         error: isAdminLogin
-          ? 'We could not deliver the sign-in verification email right now. Check your Brevo configuration and try again.'
+          ? 'We could not deliver the sign-in verification email right now. Check your mail configuration and try again.'
           : 'We could not deliver the verification email right now. Please try again in a moment.',
       };
     }
@@ -665,7 +677,7 @@ export class NotificationService {
       const { subject, html, templateName } = this.buildBrandedHtml(input);
       const config = await this.getSavedBrevoConfig();
 
-      let deliveryStatus = input.precomputedStatus || 'Logged (Brevo API Key Not Set)';
+      let deliveryStatus = input.precomputedStatus || 'Logged (Mail Service Not Configured)';
       if (!input.precomputedStatus && config.apiKey) {
         const result = await this.dispatchViaBrevoApi({
           config,
@@ -675,8 +687,8 @@ export class NotificationService {
           htmlBody: html,
         });
         deliveryStatus = result.ok
-          ? 'Delivered (Live Brevo API)'
-          : `Failed (Brevo: ${result.error || result.status})`;
+          ? 'Delivered'
+          : `Failed (${sanitizeMailError(result.error) || result.status})`;
       }
 
       const inserted = await db
@@ -686,7 +698,7 @@ export class NotificationService {
           recipientEmail: input.recipientEmail,
           subject,
           status: deliveryStatus,
-          smtpHost: BREVO_API_HOST,
+          smtpHost: PUBLIC_MAIL_HOST_LABEL,
           templateName,
           previewHtml: html,
         })
@@ -704,14 +716,14 @@ export class NotificationService {
     htmlBody: string;
     eventType: TransactionalEmailInput['eventType'];
     templateName: string;
-  }): Promise<{ dispatched: boolean; via?: 'BREVO_API'; error?: string }> {
+  }): Promise<{ dispatched: boolean; via?: 'EMAIL_SERVICE'; error?: string }> {
     const config = await this.getSavedBrevoConfig();
     let dispatched = false;
-    let via: 'BREVO_API' | undefined;
+    let via: 'EMAIL_SERVICE' | undefined;
     let errorMsg: string | undefined;
 
     if (!config.apiKey) {
-      errorMsg = 'Brevo API key is not configured yet.';
+      errorMsg = 'Mail service is not configured yet.';
     } else {
       try {
         const result = await this.dispatchViaBrevoApi({
@@ -722,12 +734,12 @@ export class NotificationService {
         });
         if (result.ok) {
           dispatched = true;
-          via = 'BREVO_API';
+          via = 'EMAIL_SERVICE';
         } else {
-          errorMsg = result.error || 'Brevo email delivery failed.';
+          errorMsg = sanitizeMailError(result.error || 'Email delivery failed.');
         }
       } catch (err: any) {
-        errorMsg = err?.message || 'Brevo email delivery failed.';
+        errorMsg = sanitizeMailError(err?.message || 'Email delivery failed.');
       }
     }
 
@@ -737,9 +749,9 @@ export class NotificationService {
         recipientEmail: params.toEmail,
         subject: params.subject,
         status: dispatched
-          ? 'Delivered (Live Brevo API)'
-          : `Pending / Failed (${errorMsg || 'Brevo API Not Configured'})`,
-        smtpHost: BREVO_API_HOST,
+          ? 'Delivered'
+          : `Pending / Failed (${errorMsg || 'Mail Service Not Configured'})`,
+        smtpHost: PUBLIC_MAIL_HOST_LABEL,
         templateName: params.templateName,
         previewHtml: params.htmlBody,
       });
@@ -756,7 +768,7 @@ export class NotificationService {
     companyName?: string;
     loginUrl: string;
     accountRole?: string;
-  }): Promise<{ dispatched: boolean; via?: 'BREVO_API'; error?: string }> {
+  }): Promise<{ dispatched: boolean; via?: 'EMAIL_SERVICE'; error?: string }> {
     const brandName = 'Allientic Checkout';
     const safeName = escapeHtml(input.name || 'Merchant');
     const safeEmail = escapeHtml(input.email);
@@ -828,7 +840,7 @@ export class NotificationService {
         subject,
         htmlBody: html,
       });
-      return { dispatched: result.ok, via: result.ok ? ('BREVO_API' as const) : undefined };
+      return { dispatched: result.ok, via: result.ok ? ('EMAIL_SERVICE' as const) : undefined };
     } catch {
       return { dispatched: false };
     }

@@ -156,7 +156,7 @@ export async function signupMerchantAccount(input: {
       via: welcomeResult.via || null,
       message: welcomeResult.dispatched
         ? `Welcome email sent to ${created.email}.`
-        : welcomeResult.error || 'Account created. Configure Brevo email settings in /admin to send welcome emails.',
+        : welcomeResult.error || 'Account created. Configure email settings in /admin to send welcome emails.',
     },
   };
 }
