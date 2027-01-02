@@ -369,7 +369,7 @@ export async function ensureEasypanelSchemaCompat(): Promise<void> {
           recipient_email TEXT NOT NULL,
           subject TEXT NOT NULL,
           status TEXT NOT NULL DEFAULT 'Sent',
-          smtp_host TEXT DEFAULT 'smtp.zeptomail.in',
+          smtp_host TEXT DEFAULT 'api.brevo.com',
           template_name TEXT NOT NULL,
           preview_html TEXT,
           created_at TIMESTAMP DEFAULT NOW()

@@ -42,9 +42,10 @@ import {
 } from '../services/gateways/paypal.adapter.ts';
 import { WebhookService } from '../services/webhook.service.ts';
 import {
+  BREVO_API_HOST,
+  BREVO_CONFIG_SETTING_KEY,
   NotificationService,
-  getZohoCpaasEndpoints,
-  normalizeZohoCpaasRegion,
+  maskBrevoApiKey,
 } from '../services/notification.service.ts';
 import { XPERISERV_POLICY_VERSION } from '../data/xperiservPolicies.ts';
 import {
@@ -451,7 +452,7 @@ export async function ensureSchemaBootstrap() {
       sql`CREATE TABLE IF NOT EXISTS webhook_endpoints (id SERIAL PRIMARY KEY, url TEXT NOT NULL, description TEXT, secret TEXT NOT NULL, events TEXT NOT NULL, active BOOLEAN NOT NULL DEFAULT true, failure_count INTEGER NOT NULL DEFAULT 0, last_triggered_at TIMESTAMP, created_at TIMESTAMP DEFAULT NOW())`,
       sql`CREATE TABLE IF NOT EXISTS webhook_deliveries (id SERIAL PRIMARY KEY, delivery_id TEXT NOT NULL UNIQUE, endpoint_id INTEGER REFERENCES webhook_endpoints(id), event_type TEXT NOT NULL, payload_json TEXT NOT NULL, signature_header TEXT NOT NULL, http_status INTEGER, response_body TEXT, attempt_count INTEGER NOT NULL DEFAULT 1, max_attempts INTEGER NOT NULL DEFAULT 5, status TEXT NOT NULL DEFAULT 'Delivered', latency_ms INTEGER, next_retry_at TIMESTAMP, created_at TIMESTAMP DEFAULT NOW())`,
       sql`CREATE TABLE IF NOT EXISTS settlement_records (id SERIAL PRIMARY KEY, batch_reference TEXT NOT NULL, gateway_code TEXT NOT NULL, transaction_id TEXT NOT NULL, gateway_transaction_id TEXT, gross_amount_paise INTEGER NOT NULL, mdr_fee_paise INTEGER NOT NULL DEFAULT 0, gst_on_fee_paise INTEGER NOT NULL DEFAULT 0, net_settlement_paise INTEGER NOT NULL, reconciliation_status TEXT NOT NULL DEFAULT 'Matched', discrepancy_paise INTEGER NOT NULL DEFAULT 0, settled_date TEXT NOT NULL, notes TEXT, created_at TIMESTAMP DEFAULT NOW())`,
-      sql`CREATE TABLE IF NOT EXISTS notification_logs (id SERIAL PRIMARY KEY, event_type TEXT NOT NULL, recipient_email TEXT NOT NULL, subject TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'Sent', smtp_host TEXT DEFAULT 'smtp.zeptomail.in', template_name TEXT NOT NULL, preview_html TEXT, created_at TIMESTAMP DEFAULT NOW())`,
+      sql`CREATE TABLE IF NOT EXISTS notification_logs (id SERIAL PRIMARY KEY, event_type TEXT NOT NULL, recipient_email TEXT NOT NULL, subject TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'Sent', smtp_host TEXT DEFAULT 'api.brevo.com', template_name TEXT NOT NULL, preview_html TEXT, created_at TIMESTAMP DEFAULT NOW())`,
       sql`CREATE TABLE IF NOT EXISTS audit_logs (id SERIAL PRIMARY KEY, actor_email TEXT NOT NULL, actor_role TEXT NOT NULL, action TEXT NOT NULL, resource_type TEXT NOT NULL, resource_id TEXT, ip_address TEXT DEFAULT '10.24.0.1', severity TEXT NOT NULL DEFAULT 'INFO', details_json TEXT, created_at TIMESTAMP DEFAULT NOW())`,
       sql`CREATE TABLE IF NOT EXISTS system_settings (id SERIAL PRIMARY KEY, setting_key TEXT NOT NULL UNIQUE, setting_value_json TEXT NOT NULL, updated_by TEXT, updated_at TIMESTAMP DEFAULT NOW())`,
       sql`CREATE TABLE IF NOT EXISTS saas_plans (id SERIAL PRIMARY KEY, slug TEXT NOT NULL UNIQUE, name TEXT NOT NULL, tagline TEXT NOT NULL, description TEXT NOT NULL, category TEXT NOT NULL DEFAULT 'SaaS Platform', monthly_price_paise INTEGER NOT NULL, yearly_price_paise INTEGER NOT NULL, currency TEXT NOT NULL DEFAULT 'INR', tax_rate_percent INTEGER NOT NULL DEFAULT 18, seat_limit INTEGER NOT NULL DEFAULT 5, usage_quota_label TEXT NOT NULL DEFAULT '100k API requests / mo', features_json TEXT NOT NULL DEFAULT '[]', services_included_json TEXT NOT NULL DEFAULT '[]', is_featured BOOLEAN NOT NULL DEFAULT false, badge_label TEXT, active BOOLEAN NOT NULL DEFAULT true, sort_order INTEGER NOT NULL DEFAULT 0, created_at TIMESTAMP DEFAULT NOW(), updated_at TIMESTAMP DEFAULT NOW())`,
@@ -755,22 +756,31 @@ export async function ensureSeeded() {
       await db
         .delete(systemSettings)
         .where(eq(systemSettings.settingKey, 'mailgun_smtp_config'));
+      await db
+        .delete(systemSettings)
+        .where(eq(systemSettings.settingKey, 'zoho_cpaas_mail_config'));
       const platRows = await db
         .select()
         .from(systemSettings)
         .where(eq(systemSettings.settingKey, 'platform_config'));
       if (platRows[0]) {
         const parsedPlat = JSON.parse(platRows[0].settingValueJson || '{}');
+        const hostLower = String(parsedPlat.smtpHost || '').toLowerCase();
+        const provLower = String(parsedPlat.smtpProvider || '').toLowerCase();
         if (
           parsedPlat.smtpProvider === 'Mailgun SMTP' ||
           parsedPlat.mailgunDomain ||
-          String(parsedPlat.smtpHost || '').includes('mailgun')
+          hostLower.includes('mailgun') ||
+          hostLower.includes('zeptomail') ||
+          hostLower.includes('cpaas.zoho') ||
+          provLower.includes('zoho cpaas') ||
+          provLower.includes('zeptomail')
         ) {
           delete parsedPlat.mailgunDomain;
-          parsedPlat.smtpProvider = 'Zoho CPaaS Transactional Email';
-          parsedPlat.smtpHost = 'cpaas.zoho.in';
+          parsedPlat.smtpProvider = 'Brevo Transactional Email API';
+          parsedPlat.smtpHost = BREVO_API_HOST;
           parsedPlat.smtpPort = 443;
-          parsedPlat.smtpUser = 'Zoho-enczapikey';
+          parsedPlat.smtpUser = 'api-key';
           parsedPlat.smtpFrom = 'Allientic Checkout <support@allienticlab.in>';
           await db
             .update(systemSettings)
@@ -801,12 +811,12 @@ export async function ensureSeeded() {
             enforceHmacSignatures: true,
             enforceAdminMfa: true,
             passwordHashAlgorithm: 'Argon2id / SHA-256 Salted',
-            smtpProvider: 'Zoho CPaaS Transactional Email',
-            smtpHost: process.env.ZOHO_CPAAS_SMTP_HOST || 'smtp.zeptomail.in',
-            smtpPort: Number(process.env.ZOHO_CPAAS_SMTP_PORT || 587),
-            smtpUser: process.env.ZOHO_CPAAS_SMTP_USER || 'emailapikey',
+            smtpProvider: 'Brevo Transactional Email API',
+            smtpHost: BREVO_API_HOST,
+            smtpPort: 443,
+            smtpUser: 'api-key',
             smtpFrom:
-              process.env.ZOHO_CPAAS_FROM_EMAIL || 'Allientic Checkout <support@allienticlab.in>',
+              process.env.BREVO_FROM_EMAIL || 'Allientic Checkout <support@allienticlab.in>',
             automatedDailyBackups: true,
           }),
           updatedBy: adminEmail,
@@ -969,35 +979,32 @@ export async function getPlatformSnapshot() {
       ...(savedMerchantTaxConfig || {}),
     };
 
-    const zohoCpaasRow = allSettings.find((s) => s.settingKey === 'zoho_cpaas_mail_config');
-    const defaultRegion = normalizeZohoCpaasRegion(process.env.ZOHO_CPAAS_REGION || 'IN');
-    const defaultEndpoints = getZohoCpaasEndpoints(defaultRegion);
-    let savedZohoCpaasConfig: any = null;
-    if (zohoCpaasRow) {
+    const brevoRow = allSettings.find((s) => s.settingKey === BREVO_CONFIG_SETTING_KEY);
+    const envBrevoApiKey = String(process.env.BREVO_API_KEY || '').trim();
+    let savedBrevoEmailConfig: {
+      apiKey: string;
+      hasApiKey: boolean;
+      maskedApiKey: string;
+      fromEmail: string;
+      fromName: string;
+      replyToEmail: string;
+      testRecipient: string;
+    } | null = null;
+    if (brevoRow) {
       try {
-        const parsed = JSON.parse(zohoCpaasRow.settingValueJson);
-        const reg = normalizeZohoCpaasRegion(parsed.zohoRegion || defaultRegion);
-        const ep = getZohoCpaasEndpoints(reg);
-        savedZohoCpaasConfig = {
-          zohoRegion: reg,
-          sendMailToken: parsed.sendMailToken ?? process.env.ZOHO_CPAAS_SEND_MAIL_TOKEN ?? '',
-          fromEmail: parsed.fromEmail || process.env.ZOHO_CPAAS_FROM_EMAIL || 'support@allienticlab.in',
-          fromName: parsed.fromName || process.env.ZOHO_CPAAS_FROM_NAME || 'Allientic Checkout',
-          replyToEmail: parsed.replyToEmail || process.env.ZOHO_CPAAS_REPLY_TO || '',
-          smtpHost: parsed.smtpHost || process.env.ZOHO_CPAAS_SMTP_HOST || ep.smtpHost,
-          smtpPort: String(parsed.smtpPort || process.env.ZOHO_CPAAS_SMTP_PORT || '587'),
-          smtpUser: parsed.smtpUser || process.env.ZOHO_CPAAS_SMTP_USER || 'emailapikey',
-          smtpPassword: parsed.smtpPassword || process.env.ZOHO_CPAAS_SMTP_PASSWORD || '',
+        const parsed = JSON.parse(brevoRow.settingValueJson);
+        const resolvedApiKey = String(parsed.apiKey || envBrevoApiKey || '').trim();
+        savedBrevoEmailConfig = {
+          apiKey: '',
+          hasApiKey: Boolean(resolvedApiKey),
+          maskedApiKey: maskBrevoApiKey(resolvedApiKey),
+          fromEmail: parsed.fromEmail || process.env.BREVO_FROM_EMAIL || 'support@allienticlab.in',
+          fromName: parsed.fromName || process.env.BREVO_FROM_NAME || 'Allientic Checkout',
+          replyToEmail: parsed.replyToEmail || process.env.BREVO_REPLY_TO_EMAIL || '',
           testRecipient: parsed.testRecipient || 'admin@allienticlab.in',
-          hasTokenConfigured: Boolean(
-            parsed.sendMailToken ||
-              process.env.ZOHO_CPAAS_SEND_MAIL_TOKEN ||
-              parsed.smtpPassword ||
-              process.env.ZOHO_CPAAS_SMTP_PASSWORD
-          ),
         };
       } catch {
-        savedZohoCpaasConfig = null;
+        savedBrevoEmailConfig = null;
       }
     }
 
@@ -1066,20 +1073,14 @@ export async function getPlatformSnapshot() {
       auditLogs: allAuditLogs,
       settings: platformSettingRow ? JSON.parse(platformSettingRow.settingValueJson) : {},
       merchantTaxConfig: mergedMerchantTaxConfig,
-      zohoCpaasConfig: savedZohoCpaasConfig || {
-        zohoRegion: defaultRegion,
-        sendMailToken: process.env.ZOHO_CPAAS_SEND_MAIL_TOKEN || '',
-        fromEmail: process.env.ZOHO_CPAAS_FROM_EMAIL || 'support@allienticlab.in',
-        fromName: process.env.ZOHO_CPAAS_FROM_NAME || 'Allientic Checkout',
-        replyToEmail: process.env.ZOHO_CPAAS_REPLY_TO || '',
-        smtpHost: process.env.ZOHO_CPAAS_SMTP_HOST || defaultEndpoints.smtpHost,
-        smtpPort: process.env.ZOHO_CPAAS_SMTP_PORT || '587',
-        smtpUser: process.env.ZOHO_CPAAS_SMTP_USER || 'emailapikey',
-        smtpPassword: process.env.ZOHO_CPAAS_SMTP_PASSWORD || '',
+      brevoEmailConfig: savedBrevoEmailConfig || {
+        apiKey: '',
+        hasApiKey: Boolean(envBrevoApiKey),
+        maskedApiKey: maskBrevoApiKey(envBrevoApiKey),
+        fromEmail: process.env.BREVO_FROM_EMAIL || 'support@allienticlab.in',
+        fromName: process.env.BREVO_FROM_NAME || 'Allientic Checkout',
+        replyToEmail: process.env.BREVO_REPLY_TO_EMAIL || '',
         testRecipient: 'admin@allienticlab.in',
-        hasTokenConfigured: Boolean(
-          process.env.ZOHO_CPAAS_SEND_MAIL_TOKEN || process.env.ZOHO_CPAAS_SMTP_PASSWORD
-        ),
       },
     };
   } catch (error) {

@@ -190,9 +190,10 @@ import {
 } from './src/lib/sessionCookies.ts';
 import { WebhookService } from './src/services/webhook.service.ts';
 import {
+  BREVO_API_HOST,
+  BREVO_CONFIG_SETTING_KEY,
   NotificationService,
-  getZohoCpaasEndpoints,
-  normalizeZohoCpaasRegion,
+  maskBrevoApiKey,
 } from './src/services/notification.service.ts';
 import {
   createAdminLoginOtpChallenge,
@@ -2621,27 +2622,16 @@ app.post('/api/v1/pay/:token/checkout', async (req, res) => {
   }
 });
 
-// Save Zoho CPaaS Transactional Email & Optional Zoho SMTP Relay Configuration to PostgreSQL
-app.post('/api/v1/notifications/zoho-cpaas-config', requireAdminAuth, async (req: AuthRequest, res) => {
+// Save Brevo Transactional Email API v3 Configuration to PostgreSQL
+app.post('/api/v1/notifications/brevo-config', requireAdminAuth, async (req: AuthRequest, res) => {
   try {
     await ensureSeeded();
-    const {
-      zohoRegion,
-      sendMailToken,
-      fromEmail,
-      fromName,
-      replyToEmail,
-      smtpHost,
-      smtpPort,
-      smtpUser,
-      smtpPassword,
-      testRecipient,
-    } = req.body;
+    const { apiKey, fromEmail, fromName, replyToEmail, testRecipient } = req.body || {};
 
     const existingRows = await db
       .select()
       .from(systemSettings)
-      .where(eq(systemSettings.settingKey, 'zoho_cpaas_mail_config'));
+      .where(eq(systemSettings.settingKey, BREVO_CONFIG_SETTING_KEY));
 
     let prevConfig: any = {};
     if (existingRows[0]) {
@@ -2652,34 +2642,37 @@ app.post('/api/v1/notifications/zoho-cpaas-config', requireAdminAuth, async (req
       }
     }
 
-    const region = normalizeZohoCpaasRegion(zohoRegion || prevConfig.zohoRegion || 'IN');
-    const ep = getZohoCpaasEndpoints(region);
+    const incomingApiKey = String(apiKey ?? '').replace(/[\r\n]/g, '').trim();
+    const nextApiKey =
+      incomingApiKey ||
+      String(prevConfig.apiKey || process.env.BREVO_API_KEY || '').trim();
 
-    const nextSendMailToken =
-      sendMailToken !== undefined
-        ? String(sendMailToken).replace(/^Zoho-enczapikey\s+/i, '').trim()
-        : prevConfig.sendMailToken || process.env.ZOHO_CPAAS_SEND_MAIL_TOKEN || '';
+    const cleanAddr = (val: unknown, fallback: string) =>
+      String(val || fallback).replace(/[\r\n]/g, '').trim();
+
+    const nextFromEmail = cleanAddr(
+      fromEmail,
+      prevConfig.fromEmail || process.env.BREVO_FROM_EMAIL || 'support@allienticlab.in'
+    );
+    const nextFromName = cleanAddr(
+      fromName,
+      prevConfig.fromName || process.env.BREVO_FROM_NAME || 'Allientic Checkout'
+    );
+    const nextReplyToEmail = cleanAddr(
+      replyToEmail,
+      prevConfig.replyToEmail || process.env.BREVO_REPLY_TO_EMAIL || nextFromEmail
+    );
+    const nextTestRecipient = cleanAddr(
+      testRecipient,
+      prevConfig.testRecipient || 'admin@allienticlab.in'
+    );
 
     const updatedConfig = {
-      zohoRegion: region,
-      sendMailToken: nextSendMailToken,
-      fromEmail: (fromEmail || prevConfig.fromEmail || 'support@allienticlab.in').trim(),
-      fromName: (fromName || prevConfig.fromName || 'Allientic Checkout').trim(),
-      replyToEmail: (
-        replyToEmail ||
-        prevConfig.replyToEmail ||
-        fromEmail ||
-        prevConfig.fromEmail ||
-        'support@allienticlab.in'
-      ).trim(),
-      smtpHost: (smtpHost || ep.smtpHost).trim(),
-      smtpPort: (smtpPort || prevConfig.smtpPort || '587').toString().trim(),
-      smtpUser: (smtpUser || prevConfig.smtpUser || 'emailapikey').trim(),
-      smtpPassword:
-        smtpPassword !== undefined
-          ? String(smtpPassword)
-          : prevConfig.smtpPassword || process.env.ZOHO_CPAAS_SMTP_PASSWORD || '',
-      testRecipient: (testRecipient || prevConfig.testRecipient || 'admin@allienticlab.in').trim(),
+      apiKey: nextApiKey,
+      fromEmail: nextFromEmail,
+      fromName: nextFromName,
+      replyToEmail: nextReplyToEmail,
+      testRecipient: nextTestRecipient,
       updatedAt: new Date().toISOString(),
     };
 
@@ -2693,7 +2686,7 @@ app.post('/api/v1/notifications/zoho-cpaas-config', requireAdminAuth, async (req
         .where(eq(systemSettings.id, existingRows[0].id));
     } else {
       await db.insert(systemSettings).values({
-        settingKey: 'zoho_cpaas_mail_config',
+        settingKey: BREVO_CONFIG_SETTING_KEY,
         settingValueJson: JSON.stringify(updatedConfig),
       });
     }
@@ -2701,55 +2694,55 @@ app.post('/api/v1/notifications/zoho-cpaas-config', requireAdminAuth, async (req
     await db.insert(auditLogs).values({
       actorEmail: req.dbUser?.email || 'admin@allienticlab.in',
       actorRole: 'Super Administrator',
-      action: 'zoho_cpaas.config_updated',
+      action: 'brevo_email.config_updated',
       resourceType: 'SystemSetting',
-      resourceId: 'zoho_cpaas_mail_config',
+      resourceId: BREVO_CONFIG_SETTING_KEY,
       detailsJson: JSON.stringify({
-        zohoRegion: updatedConfig.zohoRegion,
-        restHost: ep.restHost,
+        apiHost: BREVO_API_HOST,
         fromEmail: updatedConfig.fromEmail,
-        smtpHost: updatedConfig.smtpHost,
-        smtpPort: updatedConfig.smtpPort,
-        hasSendMailToken: Boolean(updatedConfig.sendMailToken),
-        hasSmtpPassword: Boolean(updatedConfig.smtpPassword),
+        fromName: updatedConfig.fromName,
+        hasApiKey: Boolean(updatedConfig.apiKey),
       }),
       ipAddress: req.ip || '127.0.0.1',
     });
 
     res.json({
       saved: true,
-      zohoCpaasConfig: {
-        ...updatedConfig,
-        hasTokenConfigured: Boolean(updatedConfig.sendMailToken || updatedConfig.smtpPassword),
+      brevoEmailConfig: {
+        apiKey: '',
+        hasApiKey: Boolean(updatedConfig.apiKey),
+        maskedApiKey: maskBrevoApiKey(updatedConfig.apiKey),
+        fromEmail: updatedConfig.fromEmail,
+        fromName: updatedConfig.fromName,
+        replyToEmail: updatedConfig.replyToEmail,
+        testRecipient: updatedConfig.testRecipient,
       },
     });
   } catch (error: any) {
-    res.status(500).json({ error: error.message || 'Failed to save Zoho CPaaS mail configuration' });
+    res.status(500).json({ error: error.message || 'Failed to save Brevo email configuration' });
   }
 });
 
-// Live Zoho CPaaS Email API & SMTP Diagnostics
-app.post('/api/v1/notifications/zoho-cpaas-verify', requireAdminAuth, async (req: AuthRequest, res) => {
+// Live Brevo Transactional Email API v3 Diagnostics (non-sending account probe)
+app.post('/api/v1/notifications/brevo-verify', requireAdminAuth, async (req: AuthRequest, res) => {
   try {
     await ensureSeeded();
-    const saved = await NotificationService.getSavedZohoCpaasConfig();
-    const region = normalizeZohoCpaasRegion(req.body.zohoRegion || saved.zohoRegion || 'IN');
-    const ep = getZohoCpaasEndpoints(region);
+    const saved = await NotificationService.getSavedBrevoConfig();
+    const incomingApiKey = String(req.body?.apiKey ?? '').replace(/[\r\n]/g, '').trim();
 
     const testConfig = {
-      zohoRegion: region,
-      sendMailToken:
-        req.body.sendMailToken !== undefined
-          ? String(req.body.sendMailToken).replace(/^Zoho-enczapikey\s+/i, '').trim()
-          : saved.sendMailToken,
-      fromEmail: (req.body.fromEmail || saved.fromEmail || 'support@allienticlab.in').trim(),
-      fromName: (req.body.fromName || saved.fromName || 'Allientic Checkout').trim(),
-      replyToEmail: (req.body.replyToEmail || saved.replyToEmail || 'support@allienticlab.in').trim(),
-      smtpHost: (req.body.smtpHost || ep.smtpHost).trim(),
-      smtpPort: Number(req.body.smtpPort || saved.smtpPort || 587),
-      smtpUser: (req.body.smtpUser || saved.smtpUser || 'emailapikey').trim(),
-      smtpPassword:
-        req.body.smtpPassword !== undefined ? String(req.body.smtpPassword) : saved.smtpPassword,
+      apiKey: incomingApiKey || saved.apiKey,
+      fromEmail: String(req.body?.fromEmail || saved.fromEmail || 'support@allienticlab.in')
+        .replace(/[\r\n]/g, '')
+        .trim(),
+      fromName: String(req.body?.fromName || saved.fromName || 'Allientic Checkout')
+        .replace(/[\r\n]/g, '')
+        .trim(),
+      replyToEmail: String(
+        req.body?.replyToEmail || saved.replyToEmail || 'support@allienticlab.in'
+      )
+        .replace(/[\r\n]/g, '')
+        .trim(),
     };
 
     const diagnostics = await NotificationService.runLiveDiagnostics({
@@ -2758,31 +2751,20 @@ app.post('/api/v1/notifications/zoho-cpaas-verify', requireAdminAuth, async (req
 
     res.json({ diagnostics });
   } catch (error: any) {
-    res.status(500).json({ error: error.message || 'Zoho CPaaS verification check failed' });
+    res.status(500).json({ error: error.message || 'Brevo verification check failed' });
   }
 });
 
-// Zoho CPaaS Live Test Email Dispatch Endpoint
-app.post('/api/v1/notifications/zoho-cpaas-test', requireAdminAuth, async (req: AuthRequest, res) => {
+// Brevo Transactional Email API v3 Live Test Dispatch Endpoint
+app.post('/api/v1/notifications/brevo-test', requireAdminAuth, async (req: AuthRequest, res) => {
   try {
     await ensureSeeded();
-    const {
-      recipientEmail,
-      zohoRegion,
-      sendMailToken,
-      fromEmail,
-      fromName,
-      replyToEmail,
-      smtpHost,
-      smtpPort,
-      smtpUser,
-      smtpPassword,
-    } = req.body;
+    const { recipientEmail, apiKey, fromEmail, fromName, replyToEmail } = req.body || {};
 
     const existingRows = await db
       .select()
       .from(systemSettings)
-      .where(eq(systemSettings.settingKey, 'zoho_cpaas_mail_config'));
+      .where(eq(systemSettings.settingKey, BREVO_CONFIG_SETTING_KEY));
     let prevConfig: any = {};
     if (existingRows[0]) {
       try {
@@ -2792,26 +2774,31 @@ app.post('/api/v1/notifications/zoho-cpaas-test', requireAdminAuth, async (req: 
       }
     }
 
-    const region = normalizeZohoCpaasRegion(zohoRegion || prevConfig.zohoRegion || 'IN');
-    const ep = getZohoCpaasEndpoints(region);
+    const incomingApiKey = String(apiKey ?? '').replace(/[\r\n]/g, '').trim();
+    const cleanAddr = (val: unknown, fallback: string) =>
+      String(val || fallback).replace(/[\r\n]/g, '').trim();
 
+    const nextFromEmail = cleanAddr(
+      fromEmail,
+      prevConfig.fromEmail || process.env.BREVO_FROM_EMAIL || 'support@allienticlab.in'
+    );
     const nextCfg = {
-      zohoRegion: region,
-      sendMailToken:
-        sendMailToken !== undefined && String(sendMailToken).trim() !== ''
-          ? String(sendMailToken).replace(/^Zoho-enczapikey\s+/i, '').trim()
-          : prevConfig.sendMailToken || process.env.ZOHO_CPAAS_SEND_MAIL_TOKEN || '',
-      fromEmail: (fromEmail || prevConfig.fromEmail || 'support@allienticlab.in').trim(),
-      fromName: (fromName || prevConfig.fromName || 'Allientic Checkout').trim(),
-      replyToEmail: (replyToEmail || prevConfig.replyToEmail || 'support@allienticlab.in').trim(),
-      smtpHost: (smtpHost || ep.smtpHost).trim(),
-      smtpPort: (smtpPort || prevConfig.smtpPort || '587').toString().trim(),
-      smtpUser: (smtpUser || prevConfig.smtpUser || 'emailapikey').trim(),
-      smtpPassword:
-        smtpPassword !== undefined && smtpPassword !== ''
-          ? String(smtpPassword)
-          : prevConfig.smtpPassword || process.env.ZOHO_CPAAS_SMTP_PASSWORD || '',
-      testRecipient: (recipientEmail || prevConfig.testRecipient || 'admin@allienticlab.in').trim(),
+      apiKey:
+        incomingApiKey ||
+        String(prevConfig.apiKey || process.env.BREVO_API_KEY || '').trim(),
+      fromEmail: nextFromEmail,
+      fromName: cleanAddr(
+        fromName,
+        prevConfig.fromName || process.env.BREVO_FROM_NAME || 'Allientic Checkout'
+      ),
+      replyToEmail: cleanAddr(
+        replyToEmail,
+        prevConfig.replyToEmail || process.env.BREVO_REPLY_TO_EMAIL || nextFromEmail
+      ),
+      testRecipient: cleanAddr(
+        recipientEmail,
+        prevConfig.testRecipient || 'admin@allienticlab.in'
+      ),
       updatedAt: new Date().toISOString(),
     };
 
@@ -2822,7 +2809,7 @@ app.post('/api/v1/notifications/zoho-cpaas-test', requireAdminAuth, async (req: 
         .where(eq(systemSettings.id, existingRows[0].id));
     } else {
       await db.insert(systemSettings).values({
-        settingKey: 'zoho_cpaas_mail_config',
+        settingKey: BREVO_CONFIG_SETTING_KEY,
         settingValueJson: JSON.stringify(nextCfg),
       });
     }
@@ -2831,25 +2818,20 @@ app.post('/api/v1/notifications/zoho-cpaas-test', requireAdminAuth, async (req: 
     const { subject, html } = NotificationService.buildBrandedHtml({
       eventType: 'payment.success',
       recipientEmail: targetEmail,
-      customerName: 'Allientic Admin (Zoho CPaaS Verification)',
-      orderNumber: `ZCPAAS-VERIFY-${new Date().getFullYear()}`,
+      customerName: 'Allientic Admin (Brevo Verification)',
+      orderNumber: `BREVO-VERIFY-${new Date().getFullYear()}`,
       amountFormatted: '₹1.00',
-      transactionId: `ZCPAAS-${Date.now().toString(36).toUpperCase()}`,
+      transactionId: `BREVO-${Date.now().toString(36).toUpperCase()}`,
       gatewayName: 'PayU India / Zoho Payments / PayGlocal',
-      extraNote: `Dispatched via Zoho CPaaS (${ep.restHost} · Region ${region} · From ${nextCfg.fromEmail}).`,
+      extraNote: `Dispatched via Brevo Transactional Email API (${BREVO_API_HOST} · From ${nextCfg.fromEmail}).`,
     });
 
     const diagnostics = await NotificationService.runLiveDiagnostics({
       config: {
-        zohoRegion: nextCfg.zohoRegion,
-        sendMailToken: nextCfg.sendMailToken,
+        apiKey: nextCfg.apiKey,
         fromEmail: nextCfg.fromEmail,
         fromName: nextCfg.fromName,
         replyToEmail: nextCfg.replyToEmail,
-        smtpHost: nextCfg.smtpHost,
-        smtpPort: Number(nextCfg.smtpPort || 587),
-        smtpUser: nextCfg.smtpUser,
-        smtpPassword: nextCfg.smtpPassword,
       },
       sendTestEmailTo: targetEmail,
       subject,
@@ -2857,20 +2839,18 @@ app.post('/api/v1/notifications/zoho-cpaas-test', requireAdminAuth, async (req: 
     });
 
     const statusLabel = diagnostics.emailDispatched
-      ? diagnostics.apiWorking
-        ? 'Delivered (Live Zoho CPaaS REST API)'
-        : 'Delivered (Live Zoho CPaaS SMTP 250 OK)'
+      ? 'Delivered (Live Brevo API v3)'
       : diagnostics.overallWorking
-        ? 'Verified (Zoho CPaaS Connected)'
-        : 'Failed (Zoho CPaaS Auth / Connection Error)';
+        ? 'Verified (Brevo API Connected)'
+        : 'Failed (Brevo API Auth / Dispatch Error)';
 
     const logged = await NotificationService.sendAndLog({
       eventType: 'payment.success',
       recipientEmail: targetEmail,
-      customerName: 'Allientic Admin (Zoho CPaaS Verification)',
-      orderNumber: `ZCPAAS-VERIFY-${new Date().getFullYear()}`,
+      customerName: 'Allientic Admin (Brevo Verification)',
+      orderNumber: `BREVO-VERIFY-${new Date().getFullYear()}`,
       amountFormatted: '₹1.00',
-      transactionId: `ZCPAAS-${Date.now().toString(36).toUpperCase()}`,
+      transactionId: `BREVO-${Date.now().toString(36).toUpperCase()}`,
       gatewayName: 'PayU India / Zoho Payments / PayGlocal',
       extraNote: diagnostics.summary,
       precomputedStatus: statusLabel,
@@ -2878,7 +2858,7 @@ app.post('/api/v1/notifications/zoho-cpaas-test', requireAdminAuth, async (req: 
 
     res.json({ notification: logged, diagnostics });
   } catch (error: any) {
-    res.status(500).json({ error: error.message || 'Zoho CPaaS email test failed' });
+    res.status(500).json({ error: error.message || 'Brevo email test failed' });
   }
 });
 
@@ -7091,10 +7071,10 @@ app.get('/api/v1/superadmin/launch-readiness', requireAdminAuth, async (_req: Au
       category: 'Security',
       title: 'Admin Login & Brute-Force Protection',
       status: 'PASS',
-      detail: `${otpEnabled ? 'Password + Email OTP' : 'Password-only (CPaaS OTP bypassed)'} · ${envAdminPwd ? 'Managed by ADMIN_PASSWORD env var' : 'Managed by database hash'} · Rate limit: 8 attempts / 15 min.`,
+      detail: `${otpEnabled ? 'Password + Email OTP' : 'Password-only (Email OTP bypassed)'} · ${envAdminPwd ? 'Managed by ADMIN_PASSWORD env var' : 'Managed by database hash'} · Rate limit: 8 attempts / 15 min.`,
       remediation: otpEnabled
         ? undefined
-        : 'Use a strong unique ADMIN_PASSWORD and rotate credentials after setup. Set ADMIN_REQUIRE_EMAIL_OTP=true once Zoho CPaaS is live.',
+        : 'Use a strong unique ADMIN_PASSWORD and rotate credentials after setup. Set ADMIN_REQUIRE_EMAIL_OTP=true once Brevo API is live.',
     });
 
     // 4. App URL & HTTPS
@@ -7182,30 +7162,27 @@ app.get('/api/v1/superadmin/launch-readiness', requireAdminAuth, async (_req: Au
       });
     }
 
-    // 7. Outbound Email / Zoho CPaaS
+    // 7. Outbound Email / Brevo Transactional Email API v3
     try {
-      const mailCfg = await NotificationService.getSavedZohoCpaasConfig();
-      const hasToken = Boolean(mailCfg.sendMailToken);
-      const hasSmtp = Boolean(mailCfg.smtpPassword);
+      const mailCfg = await NotificationService.getSavedBrevoConfig();
+      const hasApiKey = Boolean(mailCfg.apiKey);
       checks.push({
-        id: 'email-cpaas',
+        id: 'email-brevo',
         category: 'Email',
-        title: 'Zoho CPaaS / Transactional Email',
-        status: hasToken ? 'PASS' : hasSmtp ? 'WARN' : 'WARN',
-        detail: hasToken
-          ? `HTTPS REST API token configured (Region: ${mailCfg.zohoRegion}, Sender: ${mailCfg.fromEmail}).`
-          : hasSmtp
-            ? `SMTP password only (port 587 may be blocked on VPS). Prefer HTTPS REST token.`
-            : 'No Zoho CPaaS token or SMTP password configured yet (optional while email OTP is disabled).',
-        remediation: hasToken
+        title: 'Brevo Transactional Email API',
+        status: hasApiKey ? 'PASS' : 'WARN',
+        detail: hasApiKey
+          ? `HTTPS API v3 key configured (Host: ${BREVO_API_HOST}, Sender: ${mailCfg.fromEmail}).`
+          : 'No Brevo API key configured yet (optional while email OTP is disabled).',
+        remediation: hasApiKey
           ? undefined
-          : 'Add ZOHO_CPAAS_REGION, ZOHO_CPAAS_SEND_MAIL_TOKEN, and ZOHO_CPAAS_FROM_EMAIL for order & OTP emails over HTTPS port 443.',
+          : 'Add BREVO_API_KEY and BREVO_FROM_EMAIL (plus optional BREVO_FROM_NAME, BREVO_REPLY_TO_EMAIL) for order & OTP emails over HTTPS port 443.',
       });
     } catch {
       checks.push({
-        id: 'email-cpaas',
+        id: 'email-brevo',
         category: 'Email',
-        title: 'Zoho CPaaS / Transactional Email',
+        title: 'Brevo Transactional Email API',
         status: 'WARN',
         detail: 'Unable to verify mail configuration.',
       });

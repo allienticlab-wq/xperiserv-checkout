@@ -433,30 +433,27 @@ export default function App() {
   });
 
   const [selectedEmailPreview, setSelectedEmailPreview] = useState<any | null>(null);
-  const [zohoCpaasConfig, setZohoCpaasConfig] = useState({
-    zohoRegion: 'IN' as 'IN' | 'COM' | 'EU' | 'AU' | 'CA' | 'JP' | 'AE' | 'SG' | 'UK' | 'SA',
-    sendMailToken: '',
+  const [brevoConfig, setBrevoConfig] = useState({
+    apiKey: '',
+    hasApiKey: false,
+    maskedApiKey: '',
     fromEmail: 'support@allienticlab.in',
     fromName: 'Allientic Checkout',
     replyToEmail: 'support@allienticlab.in',
-    smtpHost: 'smtp.zeptomail.in',
-    smtpPort: '587',
-    smtpUser: 'emailapikey',
-    smtpPassword: '',
     testRecipient: 'admin@allienticlab.in',
   });
-  const [showZohoCpaasToken, setShowZohoCpaasToken] = useState<boolean>(false);
-  const [savingZohoCpaasConfig, setSavingZohoCpaasConfig] = useState<boolean>(false);
-  const [verifyingZohoCpaas, setVerifyingZohoCpaas] = useState<boolean>(false);
-  const [sendingZohoCpaasTest, setSendingZohoCpaasTest] = useState<boolean>(false);
-  const [zohoCpaasDiagnostics, setZohoCpaasDiagnostics] = useState<{
+  const [showBrevoApiKey, setShowBrevoApiKey] = useState<boolean>(false);
+  const [savingBrevoConfig, setSavingBrevoConfig] = useState<boolean>(false);
+  const [verifyingBrevo, setVerifyingBrevo] = useState<boolean>(false);
+  const [sendingBrevoTest, setSendingBrevoTest] = useState<boolean>(false);
+  const [brevoDiagnostics, setBrevoDiagnostics] = useState<{
     overallWorking: boolean;
     apiWorking: boolean;
-    smtpWorking: boolean;
     testedAt: string;
     summary: string;
     emailDispatched?: boolean;
-    requestId?: string;
+    messageId?: string;
+    accountEmail?: string;
     steps: Array<{
       step: string;
       status: 'PASS' | 'FAIL' | 'SKIP';
@@ -756,19 +753,16 @@ export default function App() {
         throw new Error(data.error || 'Failed to load platform data');
       }
       setSnapshot(data);
-      if (data.zohoCpaasConfig) {
-        setZohoCpaasConfig((prev) => ({
+      if (data.brevoEmailConfig) {
+        setBrevoConfig((prev) => ({
           ...prev,
-          zohoRegion: (data.zohoCpaasConfig.zohoRegion || prev.zohoRegion) as any,
-          sendMailToken: data.zohoCpaasConfig.sendMailToken ?? prev.sendMailToken,
-          fromEmail: data.zohoCpaasConfig.fromEmail || prev.fromEmail,
-          fromName: data.zohoCpaasConfig.fromName || prev.fromName,
-          replyToEmail: data.zohoCpaasConfig.replyToEmail || prev.replyToEmail,
-          smtpHost: data.zohoCpaasConfig.smtpHost || prev.smtpHost,
-          smtpPort: String(data.zohoCpaasConfig.smtpPort || prev.smtpPort || '587'),
-          smtpUser: data.zohoCpaasConfig.smtpUser || prev.smtpUser,
-          smtpPassword: data.zohoCpaasConfig.smtpPassword ?? prev.smtpPassword,
-          testRecipient: data.zohoCpaasConfig.testRecipient || prev.testRecipient,
+          apiKey: '',
+          hasApiKey: Boolean(data.brevoEmailConfig.hasApiKey),
+          maskedApiKey: data.brevoEmailConfig.maskedApiKey || '',
+          fromEmail: data.brevoEmailConfig.fromEmail || prev.fromEmail,
+          fromName: data.brevoEmailConfig.fromName || prev.fromName,
+          replyToEmail: data.brevoEmailConfig.replyToEmail || prev.replyToEmail,
+          testRecipient: data.brevoEmailConfig.testRecipient || prev.testRecipient,
         }));
       }
       if (Array.isArray(data.gateways)) {
@@ -980,7 +974,7 @@ export default function App() {
           token: issuedToken,
         });
         showToast(
-          'Super Admin login created! Configure SMTP in Settings to enable OTP & welcome emails.'
+          'Super Admin login created! Configure Brevo email settings to enable OTP & welcome emails.'
         );
         return;
       }
@@ -2465,85 +2459,91 @@ export default function App() {
     }
   };
 
-  const handleSaveZohoCpaasConfig = async (e?: React.FormEvent) => {
+  const handleSaveBrevoConfig = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
-    setSavingZohoCpaasConfig(true);
+    setSavingBrevoConfig(true);
     try {
-      const res = await adminFetch('/api/v1/notifications/zoho-cpaas-config', {
+      const res = await adminFetch('/api/v1/notifications/brevo-config', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(zohoCpaasConfig),
+        body: JSON.stringify({
+          apiKey: brevoConfig.apiKey,
+          fromEmail: brevoConfig.fromEmail,
+          fromName: brevoConfig.fromName,
+          replyToEmail: brevoConfig.replyToEmail,
+          testRecipient: brevoConfig.testRecipient,
+        }),
       });
       const data = await res.json();
       if (res.ok) {
         await fetchPlatformData();
         showToast(
-          `Saved Zoho CPaaS email configuration (Region: ${zohoCpaasConfig.zohoRegion} · From: ${zohoCpaasConfig.fromEmail})`
+          `Saved Brevo email configuration (From: ${brevoConfig.fromEmail})`
         );
       } else {
-        showToast(data.error || 'Failed to save Zoho CPaaS email settings');
+        showToast(data.error || 'Failed to save Brevo email settings');
       }
     } finally {
-      setSavingZohoCpaasConfig(false);
+      setSavingBrevoConfig(false);
     }
   };
 
-  const handleVerifyZohoCpaasConnection = async () => {
-    setVerifyingZohoCpaas(true);
+  const handleVerifyBrevoConnection = async () => {
+    setVerifyingBrevo(true);
     try {
-      const res = await adminFetch('/api/v1/notifications/zoho-cpaas-verify', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(zohoCpaasConfig),
-      });
-      const data = await res.json();
-      if (data.diagnostics) {
-        setZohoCpaasDiagnostics(data.diagnostics);
-        showToast(data.diagnostics.summary);
-      } else {
-        showToast(data.error || 'Failed to verify Zoho CPaaS connection');
-      }
-    } catch (err: any) {
-      showToast(err.message || 'Failed to run Zoho CPaaS diagnostic check');
-    } finally {
-      setVerifyingZohoCpaas(false);
-    }
-  };
-
-  const handleSendZohoCpaasTest = async () => {
-    setSendingZohoCpaasTest(true);
-    try {
-      const res = await adminFetch('/api/v1/notifications/zoho-cpaas-test', {
+      const res = await adminFetch('/api/v1/notifications/brevo-verify', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          recipientEmail: zohoCpaasConfig.testRecipient,
-          zohoRegion: zohoCpaasConfig.zohoRegion,
-          sendMailToken: zohoCpaasConfig.sendMailToken,
-          fromEmail: zohoCpaasConfig.fromEmail,
-          fromName: zohoCpaasConfig.fromName,
-          replyToEmail: zohoCpaasConfig.replyToEmail,
-          smtpHost: zohoCpaasConfig.smtpHost,
-          smtpPort: zohoCpaasConfig.smtpPort,
-          smtpUser: zohoCpaasConfig.smtpUser,
-          smtpPassword: zohoCpaasConfig.smtpPassword,
+          apiKey: brevoConfig.apiKey,
+          fromEmail: brevoConfig.fromEmail,
+          fromName: brevoConfig.fromName,
+          replyToEmail: brevoConfig.replyToEmail,
         }),
       });
       const data = await res.json();
       if (data.diagnostics) {
-        setZohoCpaasDiagnostics(data.diagnostics);
+        setBrevoDiagnostics(data.diagnostics);
+        showToast(data.diagnostics.summary);
+      } else {
+        showToast(data.error || 'Failed to verify Brevo connection');
+      }
+    } catch (err: any) {
+      showToast(err.message || 'Failed to run Brevo diagnostic check');
+    } finally {
+      setVerifyingBrevo(false);
+    }
+  };
+
+  const handleSendBrevoTest = async () => {
+    setSendingBrevoTest(true);
+    try {
+      const res = await adminFetch('/api/v1/notifications/brevo-test', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          recipientEmail: brevoConfig.testRecipient,
+          apiKey: brevoConfig.apiKey,
+          fromEmail: brevoConfig.fromEmail,
+          fromName: brevoConfig.fromName,
+          replyToEmail: brevoConfig.replyToEmail,
+        }),
+      });
+      const data = await res.json();
+      if (data.diagnostics) {
+        setBrevoDiagnostics(data.diagnostics);
       }
       if (res.ok) {
         await fetchPlatformData();
         showToast(
           data.diagnostics?.summary ||
-            `Tested Zoho CPaaS (${zohoCpaasConfig.zohoRegion}) dispatch to ${zohoCpaasConfig.testRecipient}`
+            `Tested Brevo API dispatch to ${brevoConfig.testRecipient}`
         );
       } else {
-        showToast(data.error || 'Failed to send Zoho CPaaS test email');
+        showToast(data.error || 'Failed to send Brevo test email');
       }
     } finally {
-      setSendingZohoCpaasTest(false);
+      setSendingBrevoTest(false);
     }
   };
 
@@ -6017,159 +6017,114 @@ export default function App() {
                 </div>
               )}
 
-              {/* 9. TRANSACTIONAL EMAIL SETTINGS (ZOHO CPAAS) */}
+              {/* 9. TRANSACTIONAL EMAIL SETTINGS (BREVO API v3) */}
               {activeSection === 'notifications' && (
                 <div className="space-y-6">
-                  {/* Zoho CPaaS Transactional Email API & SMTP Relay Configuration + Live Tester */}
+                  {/* Brevo Transactional Email API v3 Configuration + Live Tester */}
                   <form
-                    onSubmit={handleSaveZohoCpaasConfig}
+                    onSubmit={handleSaveBrevoConfig}
                     className="bg-white border border-slate-200 rounded-xl p-5 space-y-4 text-xs"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-4">
                       <div>
                         <h2 className="text-base font-bold text-slate-900 flex items-center gap-2 flex-wrap">
-                          <span>Zoho CPaaS Transactional Email System</span>
+                          <span>Brevo Transactional Email API</span>
                           <span
                             className={`px-2 py-0.5 text-[10px] font-mono rounded border ${
-                              zohoCpaasDiagnostics
-                                ? zohoCpaasDiagnostics.overallWorking
+                              brevoDiagnostics
+                                ? brevoDiagnostics.overallWorking
                                   ? 'bg-emerald-50 text-emerald-700 border-emerald-300'
                                   : 'bg-rose-50 text-rose-700 border-rose-300'
-                                : zohoCpaasConfig.sendMailToken || zohoCpaasConfig.smtpPassword
+                                : brevoConfig.hasApiKey || brevoConfig.apiKey
                                   ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
                                   : 'bg-amber-50 text-amber-800 border-amber-200'
                             }`}
                           >
-                            {zohoCpaasDiagnostics
-                              ? zohoCpaasDiagnostics.overallWorking
+                            {brevoDiagnostics
+                              ? brevoDiagnostics.overallWorking
                                 ? 'LIVE VERIFIED: WORKING'
-                                : 'LIVE TEST: CHECK TOKEN / SENDER'
-                              : zohoCpaasConfig.sendMailToken || zohoCpaasConfig.smtpPassword
-                                ? 'Token Set (Click Test Connection)'
-                                : 'Zoho CPaaS Send Mail Token Required'}
+                                : 'LIVE TEST: CHECK KEY / SENDER'
+                              : brevoConfig.hasApiKey || brevoConfig.apiKey
+                                ? `Key Saved${brevoConfig.maskedApiKey ? ` (${brevoConfig.maskedApiKey})` : ''}`
+                                : 'Brevo API Key Required'}
                           </span>
                         </h2>
                         <p className="text-slate-500 mt-0.5">
-                          Live Zoho CPaaS REST API (
+                          Direct HTTPS REST API v3 (
                           <span className="font-mono text-emerald-600">
-                            cpaas.zoho.
-                            {zohoCpaasConfig.zohoRegion === 'COM'
-                              ? 'com'
-                              : zohoCpaasConfig.zohoRegion === 'AU'
-                                ? 'com.au'
-                                : zohoCpaasConfig.zohoRegion === 'CA'
-                                  ? 'zohocloud.ca'
-                                  : zohoCpaasConfig.zohoRegion.toLowerCase()}
-                            /v1.1/email
+                            https://api.brevo.com/v3/smtp/email
                           </span>
-                          ) &amp; ZeptoMail/CPaaS SMTP Relay (
-                          <span className="font-mono text-slate-800">
-                            {zohoCpaasConfig.smtpHost}:{zohoCpaasConfig.smtpPort}
-                          </span>
-                          )
+                          ) — fast delivery over port 443 for order receipts, OTPs, and alerts.
                         </p>
                       </div>
                       <div className="flex flex-wrap items-center gap-2">
                         <input
                           type="email"
-                          value={zohoCpaasConfig.testRecipient}
+                          value={brevoConfig.testRecipient}
                           onChange={(e) =>
-                            setZohoCpaasConfig({ ...zohoCpaasConfig, testRecipient: e.target.value })
+                            setBrevoConfig({ ...brevoConfig, testRecipient: e.target.value })
                           }
-                          placeholder="Recipient email for Zoho CPaaS test"
+                          placeholder="Recipient email for test"
                           className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 font-mono text-slate-900 w-52"
                         />
                         <button
                           type="submit"
-                          disabled={savingZohoCpaasConfig}
+                          disabled={savingBrevoConfig}
                           className="px-3.5 py-2 font-semibold bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300 rounded-lg whitespace-nowrap"
                         >
-                          {savingZohoCpaasConfig ? 'Saving...' : 'Save Zoho CPaaS Config'}
+                          {savingBrevoConfig ? 'Saving...' : 'Save Brevo Config'}
                         </button>
                         <button
                           type="button"
-                          disabled={verifyingZohoCpaas}
-                          onClick={handleVerifyZohoCpaasConnection}
+                          disabled={verifyingBrevo}
+                          onClick={handleVerifyBrevoConnection}
                           className="px-3.5 py-2 font-semibold bg-amber-50 hover:bg-amber-500/25 text-amber-800 border border-amber-300 rounded-lg whitespace-nowrap flex items-center gap-1.5"
                         >
                           <Play className="w-3.5 h-3.5" />
-                          {verifyingZohoCpaas
-                            ? 'Probing Zoho CPaaS...'
-                            : 'Test Zoho CPaaS Connection'}
+                          {verifyingBrevo ? 'Probing Brevo...' : 'Test Connection'}
                         </button>
                         <button
                           type="button"
-                          disabled={sendingZohoCpaasTest}
-                          onClick={handleSendZohoCpaasTest}
+                          disabled={sendingBrevoTest}
+                          onClick={handleSendBrevoTest}
                           className="px-4 py-2 font-semibold bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg whitespace-nowrap"
                         >
-                          {sendingZohoCpaasTest ? 'Sending via Zoho CPaaS...' : 'Send Live Test Email'}
+                          {sendingBrevoTest ? 'Sending via Brevo...' : 'Send Live Test Email'}
                         </button>
                       </div>
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                      <div>
-                        <label className="block text-slate-500 mb-1">Zoho CPaaS Data Center</label>
-                        <select
-                          value={zohoCpaasConfig.zohoRegion}
-                          onChange={(e) => {
-                            const nextRegion = e.target.value as any;
-                            const smtpMap: Record<string, string> = {
-                              IN: 'smtp.zeptomail.in',
-                              COM: 'smtp.zeptomail.com',
-                              EU: 'smtp.zeptomail.eu',
-                              AU: 'smtp.zeptomail.com.au',
-                              CA: 'smtp.zeptomail.ca',
-                              JP: 'smtp.zeptomail.jp',
-                              AE: 'smtp.zeptomail.ae',
-                              SG: 'smtp.zeptomail.sg',
-                              UK: 'smtp.zeptomail.uk',
-                              SA: 'smtp.zeptomail.sa',
-                            };
-                            setZohoCpaasConfig({
-                              ...zohoCpaasConfig,
-                              zohoRegion: nextRegion,
-                              smtpHost: smtpMap[nextRegion] || 'smtp.zeptomail.in',
-                            });
-                          }}
-                          className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 font-mono text-slate-900"
-                        >
-                          <option value="IN">IN — India (cpaas.zoho.in)</option>
-                          <option value="COM">COM — US/Global (cpaas.zoho.com)</option>
-                          <option value="EU">EU — Europe (cpaas.zoho.eu)</option>
-                          <option value="AU">AU — Australia (cpaas.zoho.com.au)</option>
-                          <option value="CA">CA — Canada (cpaas.zohocloud.ca)</option>
-                          <option value="JP">JP — Japan (cpaas.zoho.jp)</option>
-                          <option value="AE">AE — UAE (cpaas.zoho.ae)</option>
-                          <option value="SG">SG — Singapore (cpaas.zoho.sg)</option>
-                          <option value="UK">UK — United Kingdom (cpaas.zoho.uk)</option>
-                          <option value="SA">SA — Saudi Arabia (cpaas.zoho.sa)</option>
-                        </select>
-                      </div>
-
-                      <div className="sm:col-span-2">
+                      <div className="sm:col-span-3">
                         <div className="flex items-center justify-between mb-1">
                           <label className="text-slate-700 font-medium">
-                            Zoho CPaaS Send Mail Token (Zoho-enczapikey) *
+                            Brevo API Key (v3 · api-key) *
                           </label>
                           <button
                             type="button"
-                            onClick={() => setShowZohoCpaasToken((v) => !v)}
+                            onClick={() => setShowBrevoApiKey((v) => !v)}
                             className="text-[11px] font-mono text-emerald-600 hover:underline"
                           >
-                            {showZohoCpaasToken ? 'Hide' : 'Show'}
+                            {showBrevoApiKey ? 'Hide' : 'Show'}
                           </button>
                         </div>
                         <input
-                          type={showZohoCpaasToken ? 'text' : 'password'}
-                          value={zohoCpaasConfig.sendMailToken}
+                          type={showBrevoApiKey ? 'text' : 'password'}
+                          value={brevoConfig.apiKey}
                           onChange={(e) =>
-                            setZohoCpaasConfig({ ...zohoCpaasConfig, sendMailToken: e.target.value })
+                            setBrevoConfig({ ...brevoConfig, apiKey: e.target.value })
                           }
-                          placeholder="PHtE6r0I... (Paste Send Mail Token from Zoho CPaaS → Mail Agents → Setup Info)"
+                          placeholder={
+                            brevoConfig.hasApiKey
+                              ? `Saved (${brevoConfig.maskedApiKey}) — leave blank to keep current key, or paste a new xkeysib-... key`
+                              : 'xkeysib-... (Paste v3 API key from Brevo → SMTP & API → API Keys)'
+                          }
                           className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 font-mono text-slate-900 focus:border-emerald-500 focus:outline-none"
                         />
+                        <p className="text-[11px] text-slate-400 mt-1">
+                          API keys are stored securely in PostgreSQL and never echoed back to the browser. You can also set{' '}
+                          <span className="font-mono text-slate-600">BREVO_API_KEY</span> as an environment variable.
+                        </p>
                       </div>
 
                       <div>
@@ -6178,9 +6133,9 @@ export default function App() {
                         </label>
                         <input
                           type="email"
-                          value={zohoCpaasConfig.fromEmail}
+                          value={brevoConfig.fromEmail}
                           onChange={(e) =>
-                            setZohoCpaasConfig({ ...zohoCpaasConfig, fromEmail: e.target.value })
+                            setBrevoConfig({ ...brevoConfig, fromEmail: e.target.value })
                           }
                           placeholder="support@allienticlab.in"
                           className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 font-mono text-slate-900"
@@ -6190,9 +6145,9 @@ export default function App() {
                         <label className="block text-slate-500 mb-1">Sender Display Name</label>
                         <input
                           type="text"
-                          value={zohoCpaasConfig.fromName}
+                          value={brevoConfig.fromName}
                           onChange={(e) =>
-                            setZohoCpaasConfig({ ...zohoCpaasConfig, fromName: e.target.value })
+                            setBrevoConfig({ ...brevoConfig, fromName: e.target.value })
                           }
                           placeholder="Allientic Checkout"
                           className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-900"
@@ -6202,131 +6157,78 @@ export default function App() {
                         <label className="block text-slate-500 mb-1">Reply-To Address</label>
                         <input
                           type="email"
-                          value={zohoCpaasConfig.replyToEmail}
+                          value={brevoConfig.replyToEmail}
                           onChange={(e) =>
-                            setZohoCpaasConfig({ ...zohoCpaasConfig, replyToEmail: e.target.value })
+                            setBrevoConfig({ ...brevoConfig, replyToEmail: e.target.value })
                           }
                           placeholder="support@allienticlab.in"
                           className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 font-mono text-slate-900"
                         />
                       </div>
-
-                      <div>
-                        <label className="block text-slate-500 mb-1">
-                          Zoho SMTP Relay Host (Optional Fallback)
-                        </label>
-                        <input
-                          type="text"
-                          value={zohoCpaasConfig.smtpHost}
-                          onChange={(e) =>
-                            setZohoCpaasConfig({ ...zohoCpaasConfig, smtpHost: e.target.value })
-                          }
-                          placeholder="smtp.zeptomail.in"
-                          className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 font-mono text-slate-900"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-slate-500 mb-1">
-                          SMTP Port &amp; Username
-                        </label>
-                        <div className="grid grid-cols-2 gap-2">
-                          <input
-                            type="text"
-                            value={zohoCpaasConfig.smtpPort}
-                            onChange={(e) =>
-                              setZohoCpaasConfig({ ...zohoCpaasConfig, smtpPort: e.target.value })
-                            }
-                            placeholder="587"
-                            className="w-full bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-2 font-mono text-slate-900"
-                          />
-                          <input
-                            type="text"
-                            value={zohoCpaasConfig.smtpUser}
-                            onChange={(e) =>
-                              setZohoCpaasConfig({ ...zohoCpaasConfig, smtpUser: e.target.value })
-                            }
-                            placeholder="emailapikey"
-                            className="w-full bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-2 font-mono text-slate-900"
-                          />
-                        </div>
-                      </div>
-                      <div>
-                        <label className="block text-slate-500 mb-1">
-                          Zoho SMTP Password (Optional)
-                        </label>
-                        <input
-                          type={showZohoCpaasToken ? 'text' : 'password'}
-                          value={zohoCpaasConfig.smtpPassword}
-                          onChange={(e) =>
-                            setZohoCpaasConfig({ ...zohoCpaasConfig, smtpPassword: e.target.value })
-                          }
-                          placeholder="Optional ZeptoMail SMTP password..."
-                          className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 font-mono text-slate-900"
-                        />
-                      </div>
                     </div>
 
-                    {/* Live Step-by-Step Zoho CPaaS Diagnostic Report */}
-                    {zohoCpaasDiagnostics && (
+                    {/* Live Step-by-Step Brevo API Diagnostic Report */}
+                    {brevoDiagnostics && (
                       <div
                         className={`mt-4 rounded-xl border p-4 space-y-3 ${
-                          zohoCpaasDiagnostics.overallWorking
+                          brevoDiagnostics.overallWorking
                             ? 'bg-emerald-50/70 border-emerald-300'
                             : 'bg-rose-50 border-rose-300'
                         }`}
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/90 pb-3">
                           <div className="flex items-center gap-2">
-                            {zohoCpaasDiagnostics.overallWorking ? (
+                            {brevoDiagnostics.overallWorking ? (
                               <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
                             ) : (
                               <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
                             )}
                             <span
                               className={`font-bold text-xs ${
-                                zohoCpaasDiagnostics.overallWorking
+                                brevoDiagnostics.overallWorking
                                   ? 'text-emerald-700'
                                   : 'text-rose-700'
                               }`}
                             >
-                              {zohoCpaasDiagnostics.summary}
+                              {brevoDiagnostics.summary}
                             </span>
                           </div>
                           <div className="flex items-center gap-3 text-[11px] font-mono text-slate-500">
                             <span>
-                              Zoho CPaaS API:{' '}
+                              Brevo API v3:{' '}
                               <strong
                                 className={
-                                  zohoCpaasDiagnostics.apiWorking
+                                  brevoDiagnostics.apiWorking
                                     ? 'text-emerald-600'
                                     : 'text-rose-600'
                                 }
                               >
-                                {zohoCpaasDiagnostics.apiWorking ? 'WORKING' : 'NOT VERIFIED'}
+                                {brevoDiagnostics.apiWorking ? 'WORKING' : 'NOT VERIFIED'}
                               </strong>
                             </span>
+                            {brevoDiagnostics.accountEmail && (
+                              <>
+                                <span>·</span>
+                                <span>Account: {brevoDiagnostics.accountEmail}</span>
+                              </>
+                            )}
+                            {brevoDiagnostics.messageId && (
+                              <>
+                                <span>·</span>
+                                <span className="truncate max-w-[180px]" title={brevoDiagnostics.messageId}>
+                                  MsgID: {brevoDiagnostics.messageId}
+                                </span>
+                              </>
+                            )}
                             <span>·</span>
                             <span>
-                              SMTP Relay:{' '}
-                              <strong
-                                className={
-                                  zohoCpaasDiagnostics.smtpWorking
-                                    ? 'text-emerald-600'
-                                    : 'text-slate-500'
-                                }
-                              >
-                                {zohoCpaasDiagnostics.smtpWorking ? 'WORKING (235 OK)' : 'OPTIONAL'}
-                              </strong>
-                            </span>
-                            <span>·</span>
-                            <span>
-                              Tested: {new Date(zohoCpaasDiagnostics.testedAt).toLocaleTimeString()}
+                              Tested: {new Date(brevoDiagnostics.testedAt).toLocaleTimeString()}
                             </span>
                           </div>
                         </div>
 
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-                          {zohoCpaasDiagnostics.steps.map((st, idx) => (
+                          {brevoDiagnostics.steps.map((st, idx) => (
                             <div
                               key={idx}
                               className="bg-slate-50 border border-slate-200 rounded-lg p-3 space-y-1"
@@ -6352,7 +6254,7 @@ export default function App() {
                               </div>
                               <p className="text-[11px] text-slate-700">{st.detail}</p>
                               {st.serverResponse && (
-                                <div className="text-[10px] font-mono text-emerald-400/90 bg-white/95 px-2 py-1 rounded border border-slate-200 truncate">
+                                <div className="text-[10px] font-mono text-emerald-600 bg-white/95 px-2 py-1 rounded border border-slate-200 truncate">
                                   Server: {st.serverResponse}
                                 </div>
                               )}
@@ -6369,7 +6271,7 @@ export default function App() {
                         <thead>
                           <tr className="border-b border-slate-200 bg-slate-50/75 text-slate-500">
                             <th className="py-3 px-4">Event</th>
-                            <th className="py-3 px-4">Recipient &amp; Zoho CPaaS Host</th>
+                            <th className="py-3 px-4">Recipient &amp; Mail Host</th>
                             <th className="py-3 px-4">Delivery Status</th>
                             <th className="py-3 px-4">Subject</th>
                             <th className="py-3 px-4 text-right">Template</th>
@@ -6377,12 +6279,12 @@ export default function App() {
                         </thead>
                         <tbody className="divide-y divide-slate-200">
                           {notificationsList.map((n: any) => (
-                            <tr key={n.id} className="hover:bg-slate-800/30">
+                            <tr key={n.id} className="hover:bg-slate-50">
                               <td className="py-3 px-4 font-mono text-emerald-600">{n.eventType}</td>
                               <td className="py-3 px-4">
                                 <div className="text-slate-800">{n.recipientEmail}</div>
                                 <div className="text-[11px] font-mono text-slate-500">
-                                  {n.smtpHost || 'cpaas.zoho.in'}
+                                  {n.smtpHost || 'api.brevo.com'}
                                 </div>
                               </td>
                               <td className="py-3 px-4">
@@ -6417,7 +6319,7 @@ export default function App() {
 
                     <div className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-5 space-y-3 text-xs">
                       <h3 className="text-sm font-bold text-slate-900">
-                        Allientic Zoho CPaaS HTML Email Preview
+                        Allientic Brevo HTML Email Preview
                       </h3>
                       {selectedEmailPreview || notificationsList[0] ? (
                         <div

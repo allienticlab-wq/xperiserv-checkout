@@ -314,9 +314,9 @@ export const CustomerAccountPortal: React.FC<CustomerAccountPortalProps> = ({
           type: data.welcomeEmail?.sent ? 'ok' : 'err',
           text:
             data.welcomeEmail?.sent
-              ? `Account created! A welcome email was sent to ${data.email} via ${data.welcomeEmail.via || 'SMTP'}.`
+              ? `Account created! A welcome email was sent to ${data.email} via ${data.welcomeEmail.via === 'BREVO_API' ? 'Brevo API' : data.welcomeEmail.via || 'Brevo API'}.`
               : data.welcomeEmail?.message ||
-                'Account created! Configure SMTP in /admin to deliver welcome emails.',
+                'Account created! Configure Brevo email settings in /admin to deliver welcome emails.',
         });
       }
     } catch {
@@ -451,7 +451,7 @@ export const CustomerAccountPortal: React.FC<CustomerAccountPortalProps> = ({
             </h1>
             <p className="text-[13px] text-slate-500 leading-relaxed">
               {authMode === 'signup'
-                ? 'Sign up to get instant merchant login access and receive a welcome email via SMTP.'
+                ? 'Sign up to get instant merchant login access and receive a welcome email.'
                 : authMode === 'password'
                 ? 'Sign in with your email and password to manage payment pages, API keys, and billing.'
                 : 'Sign in with a one-time email code to manage active SaaS plans, track service delivery, and download GST invoices.'}

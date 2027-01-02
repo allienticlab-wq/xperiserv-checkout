@@ -1120,8 +1120,8 @@ export async function resendMerchantAbandonedCheckoutReminder(
   let emailNote = 'Copy the payment link or use WhatsApp follow-up to remind your customer.';
 
   try {
-    const mailCfg = await NotificationService.getSavedZohoCpaasConfig();
-    if (mailCfg.sendMailToken || mailCfg.smtpPassword) {
+    const mailCfg = await NotificationService.getSavedBrevoConfig();
+    if (mailCfg.apiKey) {
       const brandLabel = ws.brandName || ws.businessName || 'Allientic Checkout';
       const logged = await NotificationService.sendAndLog({
         eventType: 'order.created',
