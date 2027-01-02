@@ -14,6 +14,7 @@ import {
   saasPlans,
   saasSubscriptions,
 } from '../db/schema.ts';
+import { NotificationService } from './notification.service.ts';
 
 const PLACEHOLDER_VAULT_KEYS = new Set([
   '',
@@ -1025,4 +1026,140 @@ export async function adminUpdateMerchantWorkspace(
 
   const eligibility = await isWhiteLabelEligible(updated.ownerEmail, Boolean(updated.whiteLabelOverride));
   return formatWorkspaceSafe(updated, eligibility);
+}
+
+export async function listMerchantAbandonedCheckouts(emailRaw: string, baseUrl: string) {
+  const ws = await getOrCreateMerchantWorkspace(emailRaw);
+  const rows = await db
+    .select()
+    .from(merchantCheckoutSessions)
+    .where(
+      and(
+        eq(merchantCheckoutSessions.workspaceId, ws.id),
+        eq(merchantCheckoutSessions.status, 'Open')
+      )
+    )
+    .orderBy(desc(merchantCheckoutSessions.createdAt));
+
+  const cleanBase = String(baseUrl || 'https://checkout.allienticlab.in').replace(/\/+$/, '');
+  const now = Date.now();
+  return rows.map((row) => {
+    const createdAtMs = row.createdAt ? new Date(row.createdAt).getTime() : now;
+    const ageMinutes = Math.max(0, Math.floor((now - createdAtMs) / 60000));
+    const recoveryUrl = `${cleanBase}/merchant-pay/${row.sessionToken}`;
+    const amountFormatted = new Intl.NumberFormat(row.currency === 'USD' ? 'en-US' : 'en-IN', {
+      style: 'currency',
+      currency: row.currency || 'INR',
+      maximumFractionDigits: 2,
+    }).format((row.amountMinor || 0) / 100);
+    const digits = String(row.customerMobile || '').replace(/[^\d]/g, '');
+    const waText = encodeURIComponent(
+      `Hi ${row.customerName || 'there'}, your checkout for ${row.description || row.orderReference} (${amountFormatted}) is still open. Complete your payment securely here: ${recoveryUrl}`
+    );
+    const whatsappUrl = digits ? `https://wa.me/${digits}?text=${waText}` : null;
+    return {
+      id: row.id,
+      sessionToken: row.sessionToken,
+      orderReference: row.orderReference,
+      description: row.description,
+      amountMinor: row.amountMinor,
+      currency: row.currency,
+      amountFormatted,
+      customerName: row.customerName,
+      customerEmail: row.customerEmail,
+      customerMobile: row.customerMobile,
+      gatewayCode: row.gatewayCode,
+      status: row.status,
+      createdAt: row.createdAt,
+      ageMinutes,
+      recoveryUrl,
+      whatsappUrl,
+    };
+  });
+}
+
+export async function resendMerchantAbandonedCheckoutReminder(
+  emailRaw: string,
+  sessionId: number,
+  baseUrl: string
+) {
+  const ws = await getOrCreateMerchantWorkspace(emailRaw);
+  const rows = await db
+    .select()
+    .from(merchantCheckoutSessions)
+    .where(
+      and(
+        eq(merchantCheckoutSessions.id, sessionId),
+        eq(merchantCheckoutSessions.workspaceId, ws.id)
+      )
+    )
+    .limit(1);
+
+  const session = rows[0];
+  if (!session) {
+    throw new Error('Checkout session not found for your workspace.');
+  }
+  if (session.status !== 'Open') {
+    throw new Error('This checkout session is no longer open.');
+  }
+
+  const cleanBase = String(baseUrl || 'https://checkout.allienticlab.in').replace(/\/+$/, '');
+  const recoveryUrl = `${cleanBase}/merchant-pay/${session.sessionToken}`;
+  const amountFormatted = new Intl.NumberFormat(session.currency === 'USD' ? 'en-US' : 'en-IN', {
+    style: 'currency',
+    currency: session.currency || 'INR',
+    maximumFractionDigits: 2,
+  }).format((session.amountMinor || 0) / 100);
+  const digits = String(session.customerMobile || '').replace(/[^\d]/g, '');
+  const waText = encodeURIComponent(
+    `Hi ${session.customerName || 'there'}, your checkout for ${session.description || session.orderReference} (${amountFormatted}) is still open. Complete your payment securely here: ${recoveryUrl}`
+  );
+  const whatsappUrl = digits ? `https://wa.me/${digits}?text=${waText}` : null;
+
+  let emailSent = false;
+  let emailNote = 'Copy the payment link or use WhatsApp follow-up to remind your customer.';
+
+  try {
+    const mailCfg = await NotificationService.getSavedZohoCpaasConfig();
+    if (mailCfg.sendMailToken || mailCfg.smtpPassword) {
+      const brandLabel = ws.brandName || ws.businessName || 'Allientic Checkout';
+      const logged = await NotificationService.sendAndLog({
+        eventType: 'order.created',
+        recipientEmail: session.customerEmail,
+        customerName: session.customerName || 'Customer',
+        orderNumber: session.orderReference,
+        amountFormatted,
+        gatewayName: session.gatewayCode || 'Hosted Checkout',
+        extraNote: `Your checkout for ${session.description || session.orderReference} with ${brandLabel} is still open. Complete your payment securely here: ${recoveryUrl}`,
+      });
+      emailSent = String(logged?.status || '').startsWith('Delivered');
+      emailNote = emailSent
+        ? `Reminder email sent to ${session.customerEmail}.`
+        : 'Email could not be delivered right now. Use Copy Link or WhatsApp follow-up instead.';
+    }
+  } catch {
+    emailNote = 'Email could not be delivered right now. Use Copy Link or WhatsApp follow-up instead.';
+  }
+
+  await db.insert(auditLogs).values({
+    actorEmail: emailRaw,
+    actorRole: 'Merchant Admin',
+    action: 'MERCHANT_ABANDONED_CHECKOUT_REMINDER',
+    resourceType: 'merchant_checkout_session',
+    resourceId: String(session.id),
+    severity: 'INFO',
+    detailsJson: JSON.stringify({
+      orderReference: session.orderReference,
+      customerEmail: session.customerEmail,
+      emailSent,
+    }),
+  });
+
+  return {
+    ok: true,
+    emailSent,
+    recoveryUrl,
+    whatsappUrl,
+    message: emailNote,
+  };
 }

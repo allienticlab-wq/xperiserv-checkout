@@ -63,8 +63,16 @@
   }
 
   :focus-visible {
-    outline: 2px solid rgba(37, 99, 235, 0.55);
+    outline: 2px solid var(--accent-cobalt);
     outline-offset: 2px;
+  }
+
+  @media (max-width: 639px) {
+    input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),
+    select,
+    textarea {
+      font-size: 16px;
+    }
   }
 
   /* Refined light architectural scrollbars */

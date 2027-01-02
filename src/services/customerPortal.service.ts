@@ -248,7 +248,7 @@ export async function getCustomerAccountOverview(rawEmail: string) {
 export async function handleCustomerSubscriptionAction(input: {
   email: string;
   subscriptionId: number;
-  action: 'UPGRADE' | 'PAUSE' | 'RESUME' | 'CANCEL';
+  action: 'UPGRADE' | 'DOWNGRADE' | 'PAUSE' | 'RESUME' | 'CANCEL';
   targetPlanId?: number;
   billingCycle?: 'MONTHLY' | 'YEARLY';
   reason?: string;
@@ -302,6 +302,79 @@ export async function handleCustomerSubscriptionAction(input: {
       message: `Checkout prepared for your upgraded plan (${checkout.order.orderNumber}).`,
       checkoutSession: checkout.checkoutSession,
       order: checkout.order,
+    };
+  }
+
+  if (input.action === 'DOWNGRADE') {
+    if (!input.targetPlanId) {
+      throw new Error('Please choose a target plan to switch to.');
+    }
+    const targetPlanRows = await db
+      .select()
+      .from(saasPlans)
+      .where(eq(saasPlans.id, Number(input.targetPlanId)))
+      .limit(1);
+    const targetPlan = targetPlanRows[0];
+    if (!targetPlan || !targetPlan.active) {
+      throw new Error('Selected target plan is not currently available.');
+    }
+    const cycle = input.billingCycle === 'YEARLY' ? 'YEARLY' : 'MONTHLY';
+    const basePaise =
+      cycle === 'YEARLY' ? targetPlan.yearlyPricePaise : targetPlan.monthlyPricePaise;
+    const taxRate = Number(targetPlan.taxRatePercent ?? 18);
+    const taxPaise = Math.round((basePaise * taxRate) / 100);
+    const totalPaise = basePaise + taxPaise;
+
+    if (targetPlan.id === sub.planId && cycle === sub.billingCycle) {
+      throw new Error('You are already on this plan and billing cycle.');
+    }
+    if (basePaise > sub.amountPaise) {
+      throw new Error('Selected plan costs more than your current plan — use Upgrade to complete checkout.');
+    }
+
+    const noteLine = `[${new Date().toISOString().slice(0, 10)}] Customer downgraded from ${sub.planName} (${sub.billingCycle}) to ${targetPlan.name} (${cycle})${
+      cleanReason ? `: ${cleanReason}` : ''
+    }`;
+    const updatedNotes = [sub.notes, noteLine].filter(Boolean).join('\n');
+
+    const [updatedSub] = await db
+      .update(saasSubscriptions)
+      .set({
+        planId: targetPlan.id,
+        planSlug: targetPlan.slug,
+        planName: targetPlan.name,
+        billingCycle: cycle,
+        amountPaise: basePaise,
+        taxAmountPaise: taxPaise,
+        totalAmountPaise: totalPaise,
+        seatLimit: targetPlan.seatLimit,
+        notes: updatedNotes,
+        updatedAt: new Date(),
+      })
+      .where(eq(saasSubscriptions.id, sub.id))
+      .returning();
+
+    await db.insert(auditLogs).values({
+      actorEmail: email,
+      actorRole: 'Customer',
+      action: 'CUSTOMER_SUBSCRIPTION_DOWNGRADED',
+      resourceType: 'saas_subscription',
+      resourceId: String(sub.id),
+      severity: 'INFO',
+      detailsJson: JSON.stringify({
+        fromPlan: sub.planName,
+        toPlan: targetPlan.name,
+        billingCycle: cycle,
+        newTotal: safeFormatINR(totalPaise),
+        reason: cleanReason,
+      }),
+    });
+
+    return {
+      ok: true,
+      action: 'DOWNGRADE',
+      subscription: updatedSub,
+      message: `Switched your subscription to ${targetPlan.name} (${cycle.toLowerCase()}). Updated limits apply immediately.`,
     };
   }
 

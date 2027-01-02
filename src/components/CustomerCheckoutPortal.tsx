@@ -146,7 +146,7 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
   );
   const [externalRedirectUrl, setExternalRedirectUrl] = useState<string | null>(null);
 
-  // Mandatory Xperiserv.in Policy Acceptance Checkbox
+  // Mandatory Allientic Global Internet Services Policy Acceptance Checkbox
   const [acceptedTermsAndPrivacy, setAcceptedTermsAndPrivacy] = useState<boolean>(true);
 
   const enabledGateways = gateways.filter((g) => g.enabled);
@@ -2306,7 +2306,7 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                           )}
                         </div>
 
-                        {/* Mandatory Xperiserv.in Terms & Privacy Policy Acceptance Checkbox */}
+                        {/* Mandatory Allientic Global Internet Services Terms & Privacy Policy Acceptance Checkbox */}
                         <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-2.5 text-xs">
                           <label className="flex items-start gap-2.5 cursor-pointer">
                             <input
@@ -2981,7 +2981,7 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                 </div>
               </section>
 
-              {/* Right Column: Guest Checkout + Mandatory Xperiserv.in Policy Acceptance */}
+              {/* Right Column: Guest Checkout + Mandatory Allientic Global Internet Services Policy Acceptance */}
               <section className="lg:col-span-7 surface-card rounded-2xl p-6 lg:p-8 space-y-6">
                 {paymentResult || isAlreadyPaid ? (
                   <div className="space-y-6">
@@ -3386,7 +3386,7 @@ export const CustomerCheckoutPortal: React.FC<CustomerCheckoutPortalProps> = ({
                       )}
                     </div>
 
-                    {/* Step 3: Mandatory Xperiserv.in Terms & Policies Acceptance */}
+                    {/* Step 3: Mandatory Allientic Global Internet Services Terms & Policies Acceptance */}
                     <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-2 text-xs">
                       <label className="flex items-start gap-2.5 cursor-pointer">
                         <input

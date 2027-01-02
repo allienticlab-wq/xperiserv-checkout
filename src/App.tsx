@@ -520,6 +520,7 @@ export default function App() {
   const [isAdminRoute, setIsAdminRoute] = useState<boolean>(() => {
     return window.location.pathname.startsWith('/admin');
   });
+  const [isNotFoundRoute, setIsNotFoundRoute] = useState<boolean>(false);
 
   // Automatically detect and sync routing between customer storefront and admin portal
   useEffect(() => {
@@ -527,7 +528,9 @@ export default function App() {
       const path = window.location.pathname;
       const params = new URLSearchParams(window.location.search);
       const queryPayToken = (params.get('pay') || '').trim();
+      setIsNotFoundRoute(false);
       if (path.startsWith('/admin')) {
+        document.title = 'Admin Console — Allientic Checkout';
         setIsAdminRoute(true);
         const pathSection = path.replace(/^\/admin\/?/, '').split('/')[0].trim();
         const validSectionIds = new Set(SIDEBAR_ITEMS.map((i) => i.id));
@@ -568,10 +571,12 @@ export default function App() {
           window.history.replaceState({}, '', '/admin');
         }
       } else if (path.startsWith('/merchant-pay/')) {
+        document.title = 'Secure Checkout — Allientic Checkout';
         setIsAdminRoute(false);
         setMerchantPageSlug('');
         setMerchantPayToken(path.replace('/merchant-pay/', '').split('/')[0].trim());
       } else if (path === '/track' || path === '/track/' || path.startsWith('/track/')) {
+        document.title = 'Track Order — Allientic Checkout';
         setIsAdminRoute(false);
         setMerchantPayToken('');
         setMerchantPageSlug('');
@@ -581,11 +586,13 @@ export default function App() {
             : ''
         );
       } else if (path.startsWith('/p/')) {
+        document.title = 'Payment Page — Allientic Checkout';
         setIsAdminRoute(false);
         setMerchantPayToken('');
         setPublicTrackingCode(null);
         setMerchantPageSlug(path.replace('/p/', '').split('/')[0].trim());
       } else if (path.startsWith('/pay/') || queryPayToken || path.startsWith('/private-link')) {
+        document.title = 'Private Payment Link — Allientic Checkout';
         setIsAdminRoute(false);
         setMerchantPayToken('');
         setMerchantPageSlug('');
@@ -598,20 +605,24 @@ export default function App() {
           setActiveCheckoutToken(`pay_${token}`);
         }
       } else if (path.startsWith('/track-order')) {
+        document.title = 'Track Order — Allientic Checkout';
         setIsAdminRoute(false);
         setMerchantPayToken('');
         setMerchantPageSlug('');
         const orderParam = new URLSearchParams(window.location.search).get('order') || '';
         setPublicTrackingCode(orderParam.trim());
       } else if (path.startsWith('/account')) {
+        document.title = 'Merchant Console — Allientic Checkout';
         setIsAdminRoute(false);
         setCheckoutPortalMode('ACCOUNT');
         setActiveCheckoutToken('public_storefront');
       } else if (path.startsWith('/products')) {
+        document.title = 'Products & Services — Allientic Checkout';
         setIsAdminRoute(false);
         setCheckoutPortalMode('PRODUCTS');
         setActiveCheckoutToken('public_storefront');
       } else if (path.startsWith('/policies')) {
+        document.title = 'Legal & Policies — Allientic Checkout';
         setIsAdminRoute(false);
         const slug = path.startsWith('/policies/')
           ? path.replace('/policies/', '').split('/')[0].trim()
@@ -620,17 +631,22 @@ export default function App() {
         setCheckoutPortalMode('POLICIES');
         setActiveCheckoutToken('public_storefront');
       } else if (path.startsWith('/checkout')) {
+        document.title = 'Checkout — Allientic Checkout';
         setIsAdminRoute(false);
         const token = path.startsWith('/checkout/')
           ? path.replace('/checkout/', '').split('/')[0].trim()
           : '';
         setCheckoutPortalMode('CHECKOUT');
         setActiveCheckoutToken(token || 'public_storefront');
-      } else {
-        // Root / and /pricing render the light futuristic Pricing-only front page
+      } else if (path === '/' || path === '/pricing' || path === '/pricing/') {
+        document.title = 'Allientic Checkout — Hosted Payment Pages & Multi-Gateway Checkout';
         setIsAdminRoute(false);
         setCheckoutPortalMode('PRICING');
         setActiveCheckoutToken('public_storefront');
+      } else {
+        document.title = 'Page Not Found — Allientic Checkout';
+        setIsAdminRoute(false);
+        setIsNotFoundRoute(true);
       }
     };
 
@@ -1276,6 +1292,51 @@ export default function App() {
     URL.revokeObjectURL(url);
     showToast(`Exported ${filename}`);
   };
+
+  // CLEAN 404 PAGE FOR UNKNOWN ROUTES
+  if (isNotFoundRoute && !isAdminRoute) {
+    return (
+      <div className="min-h-screen bg-[#f5f7f9] text-slate-900 flex items-center justify-center p-6">
+        <div className="max-w-md w-full bg-white border border-slate-200 rounded-2xl p-8 text-center space-y-4 shadow-sm">
+          <div className="font-mono text-xs font-semibold text-blue-600 uppercase tracking-wider">
+            404 · Page not found
+          </div>
+          <h1 className="font-display text-2xl font-semibold text-slate-900">
+            We couldn&apos;t find that page
+          </h1>
+          <p className="text-sm text-slate-600 leading-relaxed">
+            The link may be mistyped, expired, or moved. Check the address or head back to Allientic Checkout.
+          </p>
+          <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+            <button
+              type="button"
+              onClick={() => {
+                window.history.pushState({}, '', '/');
+                setIsNotFoundRoute(false);
+                setCheckoutPortalMode('PRICING');
+                document.title = 'Allientic Checkout — Hosted Payment Pages & Multi-Gateway Checkout';
+              }}
+              className="px-4 py-2.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold transition-colors"
+            >
+              Go to Homepage
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                window.history.pushState({}, '', '/account');
+                setIsNotFoundRoute(false);
+                setCheckoutPortalMode('ACCOUNT');
+                document.title = 'Merchant Console — Allientic Checkout';
+              }}
+              className="px-4 py-2.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-sm font-medium transition-colors"
+            >
+              Merchant Console
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   // PUBLIC PRIVACY-SAFE CUSTOMER ORDER TRACKING (/track/:trackingCode)
   if (!isAdminRoute && publicTrackingCode !== null) {
@@ -4883,7 +4944,13 @@ export default function App() {
                                   </span>{' '}
                                   · Secret:{' '}
                                   <span className="font-mono text-slate-700">
-                                    {gw.hasSecretConfigured ? 'Configured ✓' : 'Not Set'}
+                                    {gw.hasSecretConfigured ? (
+                                      <span className="inline-flex items-center gap-1">
+                                        Configured <Check className="w-3 h-3 text-emerald-600" />
+                                      </span>
+                                    ) : (
+                                      'Not Set'
+                                    )}
                                   </span>
                                 </p>
                               </div>
@@ -5033,7 +5100,11 @@ export default function App() {
                                       {draft.secretOrSalt?.trim()
                                         ? `${draft.secretOrSalt.trim().length} chars configured`
                                         : gw.hasSecretConfigured
-                                        ? 'Saved in Vault ✓'
+                                        ? (
+                                          <span className="inline-flex items-center gap-1">
+                                            Saved in Vault <Check className="w-3 h-3" />
+                                          </span>
+                                        )
                                         : 'Not Configured'}
                                     </div>
                                   </div>
@@ -7798,7 +7869,7 @@ export default function App() {
                 />
               )}
 
-              {/* 20. OFFICIAL XPERISERV.IN POLICIES & LEGAL COMPLIANCE MODULE */}
+              {/* 20. OFFICIAL ALLIENTIC GLOBAL INTERNET SERVICES POLICIES & LEGAL COMPLIANCE MODULE */}
               {activeSection === 'policies' && (
                 <div className="space-y-6">
                   {/* Interactive Merchant Policy Editor */}
@@ -7863,7 +7934,7 @@ export default function App() {
             </>
           )}
 
-          {/* Persistent Xperiserv.in Policy Footer across Admin & Platform */}
+          {/* Persistent Allientic Global Internet Services Policy Footer across Admin & Platform */}
           <div className="pt-6">
             <XperiservPolicyFooter
               onOpenPolicyId={(id) => setOpenPolicyModalId(id)}

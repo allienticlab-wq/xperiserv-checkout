@@ -34,6 +34,7 @@ import {
   BarChart3,
   Settings,
   Tag,
+  ShoppingCart,
 } from 'lucide-react';
 import { InvoicePreviewModal } from './AdminModals.tsx';
 import { MerchantConnectPanel } from './MerchantConnectPanel.tsx';
@@ -42,6 +43,7 @@ import { MerchantTeamWebhooksPanel } from './MerchantTeamWebhooksPanel.tsx';
 import { MerchantProductsPanel } from './MerchantProductsPanel.tsx';
 import { MerchantOrdersPanel } from './MerchantOrdersPanel.tsx';
 import { MerchantCouponsPanel } from './MerchantCouponsPanel.tsx';
+import { MerchantAbandonedCheckoutsPanel } from './MerchantAbandonedCheckoutsPanel.tsx';
 import {
   MerchantAnalyticsPanel,
   MerchantCustomersPanel,
@@ -103,6 +105,7 @@ export const CustomerAccountPortal: React.FC<CustomerAccountPortalProps> = ({
     | 'pages'
     | 'payment_links'
     | 'coupons'
+    | 'abandoned'
     | 'orders'
     | 'tracking'
     | 'customers'
@@ -138,7 +141,7 @@ export const CustomerAccountPortal: React.FC<CustomerAccountPortalProps> = ({
   // Action modals (zero window.confirm)
   const [actionModal, setActionModal] = useState<{
     sub: any;
-    action: 'UPGRADE' | 'PAUSE' | 'RESUME' | 'CANCEL';
+    action: 'UPGRADE' | 'DOWNGRADE' | 'PAUSE' | 'RESUME' | 'CANCEL';
   } | null>(null);
   const [targetPlanId, setTargetPlanId] = useState<number | ''>('');
   const [targetCycle, setTargetCycle] = useState<'MONTHLY' | 'YEARLY'>('MONTHLY');
@@ -330,6 +333,21 @@ export const CustomerAccountPortal: React.FC<CustomerAccountPortalProps> = ({
     if (!actionModal || !customerToken) return;
     setActionBusy(true);
     setFeedback(null);
+    const isPlanChange = actionModal.action === 'UPGRADE' || actionModal.action === 'DOWNGRADE';
+    const selectedPlan = isPlanChange
+      ? availablePlans.find((p) => Number(p.id) === Number(targetPlanId))
+      : null;
+    const selectedBasePaise = selectedPlan
+      ? targetCycle === 'YEARLY'
+        ? Number(selectedPlan.yearlyPricePaise || 0)
+        : Number(selectedPlan.monthlyPricePaise || 0)
+      : 0;
+    const effectiveAction = isPlanChange
+      ? selectedBasePaise > Number(actionModal.sub.amountPaise || 0)
+        ? 'UPGRADE'
+        : 'DOWNGRADE'
+      : actionModal.action;
+
     try {
       const res = await fetch(`/api/v1/account/subscriptions/${actionModal.sub.id}/action`, {
         method: 'POST',
@@ -338,8 +356,8 @@ export const CustomerAccountPortal: React.FC<CustomerAccountPortalProps> = ({
           Authorization: `Bearer ${customerToken}`,
         },
         body: JSON.stringify({
-          action: actionModal.action,
-          targetPlanId: actionModal.action === 'UPGRADE' ? Number(targetPlanId) : undefined,
+          action: effectiveAction,
+          targetPlanId: isPlanChange ? Number(targetPlanId) : undefined,
           billingCycle: targetCycle,
           reason: actionReason.trim() || undefined,
         }),
@@ -347,7 +365,7 @@ export const CustomerAccountPortal: React.FC<CustomerAccountPortalProps> = ({
       const data = await res.json();
       if (!res.ok) {
         setFeedback({ type: 'err', text: data.error || 'Could not update subscription.' });
-      } else if (actionModal.action === 'UPGRADE' && data.checkoutSession?.sessionToken) {
+      } else if (effectiveAction === 'UPGRADE' && data.checkoutSession?.sessionToken) {
         setActionModal(null);
         onSwitchSession(data.checkoutSession.sessionToken);
         onNavigate(`/checkout/${data.checkoutSession.sessionToken}`);
@@ -436,10 +454,11 @@ export const CustomerAccountPortal: React.FC<CustomerAccountPortalProps> = ({
                   type="text"
                   required
                   minLength={2}
+                  autoComplete="name"
                   value={nameInput}
                   onChange={(e) => setNameInput(e.target.value)}
                   placeholder="Priya Nair"
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50/70 text-sm text-slate-900 focus:outline-none focus:border-blue-600 focus:bg-white transition-colors"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50/70 text-sm text-slate-900 focus:border-blue-600 focus:bg-white transition-colors"
                 />
               </div>
               <div>
@@ -448,10 +467,11 @@ export const CustomerAccountPortal: React.FC<CustomerAccountPortalProps> = ({
                 </label>
                 <input
                   type="text"
+                  autoComplete="organization"
                   value={companyInput}
                   onChange={(e) => setCompanyInput(e.target.value)}
-                  placeholder="Acme Digital Pvt Ltd"
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50/70 text-sm text-slate-900 focus:outline-none focus:border-blue-600 focus:bg-white transition-colors"
+                  placeholder="Kaveri Digital Pvt Ltd"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50/70 text-sm text-slate-900 focus:border-blue-600 focus:bg-white transition-colors"
                 />
               </div>
               <div>
@@ -461,10 +481,11 @@ export const CustomerAccountPortal: React.FC<CustomerAccountPortalProps> = ({
                   <input
                     type="email"
                     required
+                    autoComplete="email"
                     value={emailInput}
                     onChange={(e) => setEmailInput(e.target.value)}
                     placeholder="you@company.com"
-                    className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 bg-slate-50/70 text-sm text-slate-900 focus:outline-none focus:border-blue-600 focus:bg-white transition-colors"
+                    className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 bg-slate-50/70 text-sm text-slate-900 focus:border-blue-600 focus:bg-white transition-colors"
                   />
                 </div>
               </div>
@@ -478,10 +499,11 @@ export const CustomerAccountPortal: React.FC<CustomerAccountPortalProps> = ({
                     type="password"
                     required
                     minLength={8}
+                    autoComplete="new-password"
                     value={passwordInput}
                     onChange={(e) => setPasswordInput(e.target.value)}
                     placeholder="Create a strong password"
-                    className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 bg-slate-50/70 text-sm text-slate-900 focus:outline-none focus:border-blue-600 focus:bg-white transition-colors"
+                    className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 bg-slate-50/70 text-sm text-slate-900 focus:border-blue-600 focus:bg-white transition-colors"
                   />
                 </div>
               </div>
@@ -503,10 +525,11 @@ export const CustomerAccountPortal: React.FC<CustomerAccountPortalProps> = ({
                   <input
                     type="email"
                     required
+                    autoComplete="email"
                     value={emailInput}
                     onChange={(e) => setEmailInput(e.target.value)}
                     placeholder="you@company.com"
-                    className="w-full pl-10 pr-4 py-3 rounded-xl border border-slate-200 bg-slate-50/70 text-sm text-slate-900 focus:outline-none focus:border-blue-600 focus:bg-white transition-colors"
+                    className="w-full pl-10 pr-4 py-3 rounded-xl border border-slate-200 bg-slate-50/70 text-sm text-slate-900 focus:border-blue-600 focus:bg-white transition-colors"
                   />
                 </div>
               </div>
@@ -517,10 +540,11 @@ export const CustomerAccountPortal: React.FC<CustomerAccountPortalProps> = ({
                   <input
                     type="password"
                     required
+                    autoComplete="current-password"
                     value={passwordInput}
                     onChange={(e) => setPasswordInput(e.target.value)}
                     placeholder="Enter your password"
-                    className="w-full pl-10 pr-4 py-3 rounded-xl border border-slate-200 bg-slate-50/70 text-sm text-slate-900 focus:outline-none focus:border-blue-600 focus:bg-white transition-colors"
+                    className="w-full pl-10 pr-4 py-3 rounded-xl border border-slate-200 bg-slate-50/70 text-sm text-slate-900 focus:border-blue-600 focus:bg-white transition-colors"
                   />
                 </div>
               </div>
@@ -544,17 +568,18 @@ export const CustomerAccountPortal: React.FC<CustomerAccountPortalProps> = ({
                   <input
                     type="email"
                     required
+                    autoComplete="email"
                     value={emailInput}
                     onChange={(e) => setEmailInput(e.target.value)}
                     placeholder="you@company.com"
-                    className="w-full pl-10 pr-4 py-3 rounded-xl border border-slate-200 bg-slate-50/70 text-sm text-slate-900 focus:outline-none focus:border-emerald-500 focus:bg-white transition-colors"
+                    className="w-full pl-10 pr-4 py-3 rounded-xl border border-slate-200 bg-slate-50/70 text-sm text-slate-900 focus:border-blue-600 focus:bg-white transition-colors"
                   />
                 </div>
               </div>
               <button
                 type="submit"
                 disabled={authBusy}
-                className="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-sm font-semibold flex items-center justify-center gap-2 transition-colors shadow-[0_8px_18px_-8px_rgba(5,150,105,0.55)]"
+                className="w-full py-3 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-sm font-semibold flex items-center justify-center gap-2 transition-colors shadow-[0_8px_18px_-8px_rgba(37,99,235,0.55)]"
               >
                 <span>{authBusy ? 'Sending code...' : 'Send Sign-In Code'}</span>
                 <ArrowRight className="w-4 h-4" />
@@ -574,7 +599,7 @@ export const CustomerAccountPortal: React.FC<CustomerAccountPortalProps> = ({
                       setOtpInput('');
                       setAuthError(null);
                     }}
-                    className="text-xs font-medium text-emerald-700 hover:underline"
+                    className="text-xs font-medium text-blue-600 hover:underline"
                   >
                     Change email
                   </button>
@@ -582,18 +607,19 @@ export const CustomerAccountPortal: React.FC<CustomerAccountPortalProps> = ({
                 <input
                   type="text"
                   inputMode="numeric"
+                  autoComplete="one-time-code"
                   maxLength={6}
                   required
                   value={otpInput}
                   onChange={(e) => setOtpInput(e.target.value.replace(/\D/g, '').slice(0, 6))}
                   placeholder="000000"
-                  className="w-full px-4 py-3 rounded-xl border border-slate-200 bg-slate-50/70 font-mono text-center text-xl tracking-[0.3em] text-slate-900 focus:outline-none focus:border-emerald-500 focus:bg-white"
+                  className="w-full px-4 py-3 rounded-xl border border-slate-200 bg-slate-50/70 font-mono text-center text-xl tracking-[0.3em] text-slate-900 focus:border-blue-600 focus:bg-white"
                 />
               </div>
               <button
                 type="submit"
                 disabled={authBusy || otpInput.length !== 6}
-                className="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-sm font-semibold transition-colors"
+                className="w-full py-3 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-sm font-semibold transition-colors"
               >
                 {authBusy ? 'Verifying...' : 'Verify & Open Portal'}
               </button>
@@ -601,7 +627,7 @@ export const CustomerAccountPortal: React.FC<CustomerAccountPortalProps> = ({
                 type="button"
                 disabled={authBusy}
                 onClick={handleSendOtp}
-                className="w-full py-2 text-xs font-medium text-slate-500 hover:text-emerald-700 transition-colors"
+                className="w-full py-2 text-xs font-medium text-slate-500 hover:text-blue-600 transition-colors"
               >
                 Resend verification code
               </button>
@@ -713,51 +739,62 @@ export const CustomerAccountPortal: React.FC<CustomerAccountPortalProps> = ({
         </div>
       )}
 
-      {/* Compact KPI Row */}
+      {/* Compact KPI Row (with loading skeleton) */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="surface-card rounded-2xl p-5 space-y-1">
-          <div className="text-[11px] font-mono uppercase tracking-wider text-slate-400">
-            Active Plans
-          </div>
-          <div className="font-display text-2xl font-semibold tabular-nums text-slate-900">
-            {activeSubsCount}
-          </div>
-        </div>
-        <div className="surface-card rounded-2xl p-5 space-y-1">
-          <div className="text-[11px] font-mono uppercase tracking-wider text-slate-400">
-            Total Subscriptions
-          </div>
-          <div className="font-display text-2xl font-semibold tabular-nums text-slate-900">
-            {subscriptions.length}
-          </div>
-        </div>
-        <div className="surface-card rounded-2xl p-5 space-y-1">
-          <div className="text-[11px] font-mono uppercase tracking-wider text-slate-400">
-            Services Live
-          </div>
-          <div className="font-display text-2xl font-semibold tabular-nums text-emerald-700">
-            {activeServicesCount} / {services.length}
-          </div>
-        </div>
-        <div className="surface-card rounded-2xl p-5 space-y-1">
-          <div className="text-[11px] font-mono uppercase tracking-wider text-slate-400">
-            Invoices &amp; Orders
-          </div>
-          <div className="font-display text-2xl font-semibold tabular-nums text-slate-900">
-            {myOrders.length}
-          </div>
-        </div>
+        {loading && !overview ? (
+          [0, 1, 2, 3].map((idx) => (
+            <div key={idx} className="surface-card rounded-2xl p-5 space-y-2.5 animate-pulse">
+              <div className="h-3 w-24 rounded bg-slate-200 dark:bg-slate-800" />
+              <div className="h-7 w-16 rounded bg-slate-200 dark:bg-slate-800" />
+            </div>
+          ))
+        ) : (
+          <>
+            <div className="surface-card rounded-2xl p-5 space-y-1">
+              <div className="text-[11px] font-mono uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                Active Plans
+              </div>
+              <div className="font-display text-2xl font-semibold tabular-nums text-slate-900 dark:text-slate-100">
+                {activeSubsCount}
+              </div>
+            </div>
+            <div className="surface-card rounded-2xl p-5 space-y-1">
+              <div className="text-[11px] font-mono uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                Total Subscriptions
+              </div>
+              <div className="font-display text-2xl font-semibold tabular-nums text-slate-900 dark:text-slate-100">
+                {subscriptions.length}
+              </div>
+            </div>
+            <div className="surface-card rounded-2xl p-5 space-y-1">
+              <div className="text-[11px] font-mono uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                Services Live
+              </div>
+              <div className="font-display text-2xl font-semibold tabular-nums text-emerald-700 dark:text-emerald-400">
+                {activeServicesCount} / {services.length}
+              </div>
+            </div>
+            <div className="surface-card rounded-2xl p-5 space-y-1">
+              <div className="text-[11px] font-mono uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                Invoices &amp; Orders
+              </div>
+              <div className="font-display text-2xl font-semibold tabular-nums text-slate-900 dark:text-slate-100">
+                {myOrders.length}
+              </div>
+            </div>
+          </>
+        )}
       </div>
 
       {/* Subscription Alert Banner when inactive or expired */}
       {entitlements && !entitlements.hasActiveSubscription && (
         <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-amber-200 dark:border-amber-900/50 bg-amber-50 dark:bg-amber-950/30 px-5 py-3.5 text-xs">
           <div className="flex items-center gap-2.5 text-amber-900 dark:text-amber-200">
-            <AlertCircle className="h-4 w-4 shrink-0 text-amber-600" />
+            <AlertCircle className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
             <span>
               {entitlements.reason === 'EXPIRED'
                 ? 'Your subscription has expired. Paid workspace features are restricted until renewed.'
-                : 'No active subscription detected. Subscribe to unlock Products, Private Checkout, Orders, Tracking, and Analytics.'}
+                : 'No active subscription yet. Choose a plan to enable Products, Private Checkout, Orders, Tracking, and Analytics.'}
             </span>
           </div>
           <button
@@ -801,6 +838,7 @@ export const CustomerAccountPortal: React.FC<CustomerAccountPortalProps> = ({
               { id: 'pages', label: 'Create Checkout', icon: QrCode, locked: Boolean(entitlements && !entitlements.features.custom_checkout) },
               { id: 'payment_links', label: 'Payment Links', icon: Link2, locked: Boolean(entitlements && !entitlements.features.custom_checkout) },
               { id: 'coupons', label: 'Coupons', icon: Tag, locked: Boolean(entitlements && !entitlements.features.custom_checkout) },
+              { id: 'abandoned', label: 'Abandoned Checkouts', icon: ShoppingCart, locked: Boolean(entitlements && !entitlements.features.custom_checkout) },
               { id: 'orders', label: 'Orders', icon: ShoppingBag, locked: Boolean(entitlements && !entitlements.features.orders) },
               { id: 'tracking', label: 'Order Tracking', icon: Truck, locked: Boolean(entitlements && !entitlements.features.order_tracking) },
               { id: 'customers', label: 'Customers', icon: Users, locked: Boolean(entitlements && !entitlements.hasActiveSubscription) },
@@ -1003,6 +1041,20 @@ export const CustomerAccountPortal: React.FC<CustomerAccountPortalProps> = ({
             />
           )}
 
+          {/* TAB: Abandoned Checkouts */}
+          {activeTab === 'abandoned' && customerToken && (
+            entitlements && !entitlements.features.custom_checkout ? (
+              <SubscriptionGateBanner
+                featureName="Abandoned Checkout Recovery"
+                reason={entitlements.reason}
+                planName={entitlements.subscription?.planName}
+                onUpgrade={() => onNavigate('/')}
+              />
+            ) : (
+              <MerchantAbandonedCheckoutsPanel customerToken={customerToken} />
+            )
+          )}
+
           {/* TAB: Orders & Order Tracking */}
           {(activeTab === 'orders' || activeTab === 'tracking') && customerToken && (
             <MerchantOrdersPanel
@@ -1051,15 +1103,15 @@ export const CustomerAccountPortal: React.FC<CustomerAccountPortalProps> = ({
         <div className="space-y-4">
           {subscriptions.length === 0 ? (
             <div className="surface-card rounded-2xl p-12 text-center space-y-3">
-              <Layers className="w-7 h-7 text-slate-400 mx-auto" />
-              <div className="text-base font-semibold text-slate-900">No subscriptions yet</div>
-              <p className="text-sm text-slate-500 max-w-md mx-auto">
+              <Layers className="w-7 h-7 text-slate-500 dark:text-slate-400 mx-auto" />
+              <div className="text-base font-semibold text-slate-900 dark:text-slate-100">No subscriptions yet</div>
+              <p className="text-sm text-slate-500 dark:text-slate-400 max-w-md mx-auto">
                 Explore our active SaaS plans on the pricing page to start a subscription with automated GST billing and tracked service delivery.
               </p>
               <button
                 type="button"
                 onClick={() => onNavigate('/')}
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold"
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold"
               >
                 <span>View Pricing Plans</span>
                 <ArrowRight className="w-3.5 h-3.5" />
@@ -1070,12 +1122,12 @@ export const CustomerAccountPortal: React.FC<CustomerAccountPortalProps> = ({
               {subscriptions.map((sub) => {
                 const statusColor =
                   sub.status === 'Active'
-                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800/60'
                     : sub.status === 'Paused'
-                    ? 'bg-amber-50 text-amber-800 border-amber-200'
+                    ? 'bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800/60'
                     : sub.status === 'Cancelled'
-                    ? 'bg-slate-100 text-slate-600 border-slate-200'
-                    : 'bg-sky-50 text-sky-700 border-sky-200';
+                    ? 'bg-slate-100 text-slate-600 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700'
+                    : 'bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-950/40 dark:text-sky-300 dark:border-sky-800/60';
                 return (
                   <div
                     key={sub.id}
@@ -1084,10 +1136,10 @@ export const CustomerAccountPortal: React.FC<CustomerAccountPortalProps> = ({
                     <div className="space-y-4">
                       <div className="flex items-start justify-between gap-3">
                         <div>
-                          <div className="font-mono text-[11px] text-slate-400">
+                          <div className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
                             {sub.subscriptionCode}
                           </div>
-                          <h3 className="font-display text-xl font-semibold text-slate-900">
+                          <h3 className="font-display text-xl font-semibold text-slate-900 dark:text-slate-100">
                             {sub.planName}
                           </h3>
                         </div>
@@ -1098,50 +1150,79 @@ export const CustomerAccountPortal: React.FC<CustomerAccountPortalProps> = ({
                         </span>
                       </div>
 
-                      <div className="grid grid-cols-2 gap-3 text-xs bg-slate-50 rounded-xl p-3.5 border border-slate-200/70">
+                      <div className="grid grid-cols-2 gap-3 text-xs bg-slate-50 dark:bg-slate-800/60 rounded-xl p-3.5 border border-slate-200/70 dark:border-slate-700/70">
                         <div>
-                          <div className="text-slate-400">Billing</div>
-                          <div className="font-mono font-semibold text-slate-900 mt-0.5">
+                          <div className="text-slate-500 dark:text-slate-400">Billing</div>
+                          <div className="font-mono font-semibold text-slate-900 dark:text-slate-100 mt-0.5">
                             {formatINR(sub.totalAmountPaise)} / {sub.billingCycle.toLowerCase()}
                           </div>
                         </div>
                         <div>
-                          <div className="text-slate-400">Seats Used</div>
-                          <div className="font-mono font-semibold text-slate-900 mt-0.5">
+                          <div className="text-slate-500 dark:text-slate-400">Seats Used</div>
+                          <div className="font-mono font-semibold text-slate-900 dark:text-slate-100 mt-0.5">
                             {sub.seatsUsed} / {sub.seatLimit} seats
                           </div>
                         </div>
                         <div>
-                          <div className="text-slate-400">Next Renewal</div>
-                          <div className="font-mono text-slate-800 mt-0.5">
+                          <div className="text-slate-500 dark:text-slate-400">Next Renewal</div>
+                          <div className="font-mono text-slate-800 dark:text-slate-200 mt-0.5">
                             {sub.nextBillingDate
                               ? new Date(sub.nextBillingDate).toLocaleDateString('en-IN')
                               : 'Pending activation'}
                           </div>
                         </div>
                         <div>
-                          <div className="text-slate-400">Auto-Renew</div>
-                          <div className="font-medium text-slate-800 mt-0.5">
+                          <div className="text-slate-500 dark:text-slate-400">Auto-Renew</div>
+                          <div className="font-medium text-slate-800 dark:text-slate-200 mt-0.5">
                             {sub.autoRenew ? 'Enabled' : 'Disabled'}
                           </div>
                         </div>
                       </div>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-slate-100">
+                    <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">
                       <button
                         type="button"
                         onClick={() => {
                           setActionModal({ sub, action: 'UPGRADE' });
-                          setTargetPlanId(availablePlans[0]?.id || '');
+                          setTargetPlanId(availablePlans.find((p) => Number(p.id) !== Number(sub.planId))?.id || availablePlans[0]?.id || '');
                           setTargetCycle(sub.billingCycle === 'YEARLY' ? 'YEARLY' : 'MONTHLY');
                           setActionReason('');
                         }}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-blue-600 hover:bg-blue-700 text-white"
                       >
                         <ArrowUpRight className="w-3.5 h-3.5" />
-                        <span>Upgrade Plan</span>
+                        <span>Upgrade / Change Plan</span>
                       </button>
+
+                      {availablePlans.some((p) => {
+                        const cyclePrice =
+                          sub.billingCycle === 'YEARLY'
+                            ? Number(p.yearlyPricePaise || 0)
+                            : Number(p.monthlyPricePaise || 0);
+                        return Number(p.id) !== Number(sub.planId) && cyclePrice <= Number(sub.amountPaise || 0);
+                      }) && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const lowerPlan = availablePlans.find((p) => {
+                              const cyclePrice =
+                                sub.billingCycle === 'YEARLY'
+                                  ? Number(p.yearlyPricePaise || 0)
+                                  : Number(p.monthlyPricePaise || 0);
+                              return Number(p.id) !== Number(sub.planId) && cyclePrice <= Number(sub.amountPaise || 0);
+                            });
+                            setActionModal({ sub, action: 'DOWNGRADE' });
+                            setTargetPlanId(lowerPlan?.id || availablePlans[0]?.id || '');
+                            setTargetCycle(sub.billingCycle === 'YEARLY' ? 'YEARLY' : 'MONTHLY');
+                            setActionReason('');
+                          }}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200"
+                        >
+                          <ArrowRight className="w-3.5 h-3.5 rotate-90" />
+                          <span>Downgrade</span>
+                        </button>
+                      )}
 
                       {sub.status === 'Active' && (
                         <button
@@ -1150,7 +1231,7 @@ export const CustomerAccountPortal: React.FC<CustomerAccountPortalProps> = ({
                             setActionModal({ sub, action: 'PAUSE' });
                             setActionReason('');
                           }}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-white border border-slate-200 hover:bg-amber-50 hover:border-amber-200 text-slate-700"
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-amber-50 dark:hover:bg-amber-950/40 hover:border-amber-200 dark:hover:border-amber-800 text-slate-700 dark:text-slate-200"
                         >
                           <PauseCircle className="w-3.5 h-3.5" />
                           <span>Pause</span>
@@ -1164,7 +1245,7 @@ export const CustomerAccountPortal: React.FC<CustomerAccountPortalProps> = ({
                             setActionModal({ sub, action: 'RESUME' });
                             setActionReason('');
                           }}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-white border border-emerald-200 hover:bg-emerald-50 text-emerald-700"
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-800 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300"
                         >
                           <PlayCircle className="w-3.5 h-3.5" />
                           <span>Resume</span>
@@ -1178,7 +1259,7 @@ export const CustomerAccountPortal: React.FC<CustomerAccountPortalProps> = ({
                             setActionModal({ sub, action: 'CANCEL' });
                             setActionReason('');
                           }}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-white border border-slate-200 hover:bg-rose-50 hover:border-rose-200 text-slate-600 hover:text-rose-700 ml-auto"
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-rose-50 dark:hover:bg-rose-950/40 hover:border-rose-200 dark:hover:border-rose-800 text-slate-600 dark:text-slate-300 hover:text-rose-700 dark:hover:text-rose-300 ml-auto"
                         >
                           <XCircle className="w-3.5 h-3.5" />
                           <span>Cancel</span>
@@ -1198,11 +1279,11 @@ export const CustomerAccountPortal: React.FC<CustomerAccountPortalProps> = ({
         <div className="space-y-4">
           {services.length === 0 ? (
             <div className="surface-card rounded-2xl p-12 text-center space-y-2">
-              <Wrench className="w-7 h-7 text-slate-400 mx-auto" />
-              <div className="text-base font-semibold text-slate-900">
+              <Wrench className="w-7 h-7 text-slate-500 dark:text-slate-400 mx-auto" />
+              <div className="text-base font-semibold text-slate-900 dark:text-slate-100">
                 No provisioned services yet
               </div>
-              <p className="text-sm text-slate-500">
+              <p className="text-sm text-slate-500 dark:text-slate-400">
                 Once your subscription payment is confirmed, each included service is tracked live here from setup through launch.
               </p>
             </div>
@@ -1215,14 +1296,14 @@ export const CustomerAccountPortal: React.FC<CustomerAccountPortalProps> = ({
                   <div key={svc.id} className="surface-card rounded-2xl p-6 space-y-4">
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div className="space-y-1">
-                        <div className="flex items-center gap-2 text-xs font-mono text-slate-400">
+                        <div className="flex items-center gap-2 text-xs font-mono text-slate-500 dark:text-slate-400">
                           <span>{svc.serviceCode}</span>
                           <span>·</span>
                           <span>{svc.category}</span>
                           <span>·</span>
-                          <span className="text-emerald-700 font-semibold">{svc.slaTier} SLA</span>
+                          <span className="text-emerald-700 dark:text-emerald-400 font-semibold">{svc.slaTier} SLA</span>
                         </div>
-                        <h3 className="font-display text-lg font-semibold text-slate-900">
+                        <h3 className="font-display text-lg font-semibold text-slate-900 dark:text-slate-100">
                           {svc.serviceName}
                         </h3>
                       </div>
@@ -1230,10 +1311,10 @@ export const CustomerAccountPortal: React.FC<CustomerAccountPortalProps> = ({
                         <span
                           className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border ${
                             svc.status === 'Active' || svc.status === 'Completed'
-                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800/60'
                               : svc.status === 'Paused'
-                              ? 'bg-amber-50 text-amber-800 border-amber-200'
-                              : 'bg-sky-50 text-sky-700 border-sky-200'
+                              ? 'bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800/60'
+                              : 'bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-950/40 dark:text-sky-300 dark:border-sky-800/60'
                           }`}
                         >
                           {svc.status}
@@ -1243,7 +1324,7 @@ export const CustomerAccountPortal: React.FC<CustomerAccountPortalProps> = ({
                             href={endpoint}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium"
+                            className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium"
                           >
                             <span>Open</span>
                             <ArrowUpRight className="w-3.5 h-3.5" />
@@ -1265,14 +1346,14 @@ export const CustomerAccountPortal: React.FC<CustomerAccountPortalProps> = ({
                                   ? 'bg-amber-400'
                                   : done
                                   ? 'bg-emerald-500'
-                                  : 'bg-slate-200'
+                                  : 'bg-slate-200 dark:bg-slate-700'
                               }`}
                             />
-                            <div className="text-[11px] font-medium text-slate-600 flex items-center gap-1">
+                            <div className="text-[11px] font-medium text-slate-600 dark:text-slate-300 flex items-center gap-1">
                               {done ? (
-                                <CheckCircle2 className="w-3 h-3 text-emerald-600 shrink-0" />
+                                <CheckCircle2 className="w-3 h-3 text-emerald-600 dark:text-emerald-400 shrink-0" />
                               ) : (
-                                <Clock className="w-3 h-3 text-slate-400 shrink-0" />
+                                <Clock className="w-3 h-3 text-slate-500 dark:text-slate-400 shrink-0" />
                               )}
                               <span>{stage}</span>
                             </div>
@@ -1282,7 +1363,7 @@ export const CustomerAccountPortal: React.FC<CustomerAccountPortalProps> = ({
                     </div>
 
                     {svc.notes && (
-                      <p className="text-xs text-slate-500 border-t border-slate-100 pt-3">
+                      <p className="text-xs text-slate-500 dark:text-slate-400 border-t border-slate-100 dark:border-slate-800 pt-3">
                         {svc.notes}
                       </p>
                     )}
@@ -1298,14 +1379,14 @@ export const CustomerAccountPortal: React.FC<CustomerAccountPortalProps> = ({
       {activeTab === 'billing' && (
         <div className="surface-card rounded-2xl overflow-hidden">
           {myOrders.length === 0 ? (
-            <div className="p-12 text-center text-sm text-slate-500">
+            <div className="p-12 text-center text-sm text-slate-500 dark:text-slate-400">
               No invoices or orders found for {overview?.email}.
             </div>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead>
-                  <tr className="border-b border-slate-200 bg-slate-50/80 text-slate-500">
+                  <tr className="border-b border-slate-200 dark:border-slate-700 bg-slate-50/80 dark:bg-slate-800/60 text-slate-500 dark:text-slate-400">
                     <th className="py-3 px-4">Order / Invoice</th>
                     <th className="py-3 px-4">Date</th>
                     <th className="py-3 px-4">Amount</th>
@@ -1313,37 +1394,37 @@ export const CustomerAccountPortal: React.FC<CustomerAccountPortalProps> = ({
                     <th className="py-3 px-4 text-right">GST Invoice</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                   {myOrders.map((ord) => {
                     const pmt = myPayments.find((p) => p.orderId === ord.id);
                     return (
-                      <tr key={ord.id} className="hover:bg-slate-50/60">
+                      <tr key={ord.id} className="hover:bg-slate-50/60 dark:hover:bg-slate-800/40">
                         <td className="py-3.5 px-4">
-                          <div className="font-mono font-semibold text-slate-900">
+                          <div className="font-mono font-semibold text-slate-900 dark:text-slate-100">
                             {ord.orderNumber}
                           </div>
-                          <div className="font-mono text-[11px] text-slate-400">
+                          <div className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
                             {ord.invoiceNumber || `INV-${ord.orderNumber}`}
                           </div>
                         </td>
-                        <td className="py-3.5 px-4 text-slate-600 font-mono">
+                        <td className="py-3.5 px-4 text-slate-600 dark:text-slate-300 font-mono">
                           {new Date(ord.createdAt).toLocaleDateString('en-IN')}
                         </td>
-                        <td className="py-3.5 px-4 font-mono tabular-nums font-semibold text-slate-900">
+                        <td className="py-3.5 px-4 font-mono tabular-nums font-semibold text-slate-900 dark:text-slate-100">
                           {formatINR(ord.totalAmountPaise)}
                         </td>
                         <td className="py-3.5 px-4">
                           <span
                             className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${
                               ord.paymentStatus === 'Paid' || ord.paymentStatus === 'Captured'
-                                ? 'bg-emerald-50 text-emerald-700'
-                                : 'bg-amber-50 text-amber-800'
+                                ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300'
+                                : 'bg-amber-50 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300'
                             }`}
                           >
                             {ord.paymentStatus}
                           </span>
                           {pmt?.gatewayCode && (
-                            <div className="text-[10px] font-mono text-slate-400 mt-0.5">
+                            <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400 mt-0.5">
                               {pmt.gatewayCode}
                             </div>
                           )}
@@ -1352,7 +1433,7 @@ export const CustomerAccountPortal: React.FC<CustomerAccountPortalProps> = ({
                           <button
                             type="button"
                             onClick={() => setInvoiceOrder(ord)}
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-50 hover:bg-emerald-50 border border-slate-200 hover:border-emerald-200 text-slate-700 hover:text-emerald-700 font-medium transition-colors"
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-800 hover:bg-blue-50 dark:hover:bg-blue-950/40 border border-slate-200 dark:border-slate-700 hover:border-blue-200 dark:hover:border-blue-800 text-slate-700 dark:text-slate-200 hover:text-blue-700 dark:hover:text-blue-300 font-medium transition-colors"
                           >
                             <FileText className="w-3.5 h-3.5" />
                             <span>View / Download</span>
@@ -1371,122 +1452,201 @@ export const CustomerAccountPortal: React.FC<CustomerAccountPortalProps> = ({
       </div>
 
       {/* Self-Serve Action Modal */}
-      {actionModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-sm flex items-center justify-center p-4">
-          <form
-            onSubmit={handleSubmitAction}
-            className="surface-modal rounded-2xl max-w-md w-full p-6 space-y-4 animate-fade-up"
-          >
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <h3 className="font-display text-lg font-semibold text-slate-900">
-                  {actionModal.action === 'UPGRADE'
-                    ? 'Upgrade Subscription Plan'
-                    : actionModal.action === 'PAUSE'
-                    ? 'Pause Subscription'
-                    : actionModal.action === 'RESUME'
-                    ? 'Resume Subscription'
-                    : 'Cancel Subscription'}
-                </h3>
-                <p className="text-xs text-slate-500 mt-0.5 font-mono">
-                  {actionModal.sub.subscriptionCode} · {actionModal.sub.planName}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setActionModal(null)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-900 hover:bg-slate-100"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
+      {actionModal && (() => {
+        const isPlanChange = actionModal.action === 'UPGRADE' || actionModal.action === 'DOWNGRADE';
+        const selectedPlan = isPlanChange
+          ? availablePlans.find((p) => Number(p.id) === Number(targetPlanId))
+          : null;
+        const currentBasePaise = Number(actionModal.sub.amountPaise || 0);
+        const selectedBasePaise = selectedPlan
+          ? targetCycle === 'YEARLY'
+            ? Number(selectedPlan.yearlyPricePaise || 0)
+            : Number(selectedPlan.monthlyPricePaise || 0)
+          : 0;
+        const isUpgradeTarget = isPlanChange && selectedBasePaise > currentBasePaise;
+        const isSameCurrent =
+          isPlanChange &&
+          selectedPlan &&
+          Number(selectedPlan.id) === Number(actionModal.sub.planId) &&
+          targetCycle === actionModal.sub.billingCycle;
 
-            {actionModal.action === 'UPGRADE' ? (
-              <div className="space-y-3">
+        return (
+          <div className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-sm flex items-center justify-center p-4">
+            <form
+              onSubmit={handleSubmitAction}
+              className="surface-modal rounded-2xl max-w-md w-full p-6 space-y-4 animate-fade-up"
+            >
+              <div className="flex items-start justify-between gap-3">
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
-                    Select Target Plan
-                  </label>
-                  <select
-                    required
-                    value={targetPlanId}
-                    onChange={(e) => setTargetPlanId(Number(e.target.value))}
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm text-slate-900"
-                  >
-                    {availablePlans.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name} — {formatINR(targetCycle === 'YEARLY' ? p.yearlyPricePaise : p.monthlyPricePaise)}
-                        {targetCycle === 'YEARLY' ? '/yr' : '/mo'}
-                      </option>
-                    ))}
-                  </select>
+                  <h3 className="font-display text-lg font-semibold text-slate-900 dark:text-slate-100">
+                    {isPlanChange
+                      ? isUpgradeTarget
+                        ? 'Upgrade Subscription Plan'
+                        : 'Downgrade / Switch Plan'
+                      : actionModal.action === 'PAUSE'
+                      ? 'Pause Subscription'
+                      : actionModal.action === 'RESUME'
+                      ? 'Resume Subscription'
+                      : 'Cancel Subscription'}
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 font-mono">
+                    {actionModal.sub.subscriptionCode} · {actionModal.sub.planName}
+                  </p>
                 </div>
-                <div className="grid grid-cols-2 gap-2">
-                  {(['MONTHLY', 'YEARLY'] as const).map((cycle) => (
-                    <button
-                      key={cycle}
-                      type="button"
-                      onClick={() => setTargetCycle(cycle)}
-                      className={`py-2 rounded-lg text-xs font-semibold border transition-colors ${
-                        targetCycle === cycle
-                          ? 'bg-emerald-600 text-white border-emerald-600'
-                          : 'bg-white text-slate-600 border-slate-200'
-                      }`}
-                    >
-                      {cycle === 'MONTHLY' ? 'Monthly Billing' : 'Yearly (Save 17%)'}
-                    </button>
-                  ))}
-                </div>
+                <button
+                  type="button"
+                  aria-label="Close modal"
+                  onClick={() => setActionModal(null)}
+                  className="p-2 rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800"
+                >
+                  <X className="w-4 h-4" />
+                </button>
               </div>
-            ) : (
-              <div className="space-y-2">
-                <p className="text-xs text-slate-600 leading-relaxed">
-                  {actionModal.action === 'PAUSE'
-                    ? 'Pausing disables auto-renewal immediately. You can resume anytime from this portal.'
-                    : actionModal.action === 'RESUME'
-                    ? 'Resuming reactivates your subscription and turns auto-renewal back on.'
-                    : 'Cancelling stops future renewals immediately. Paid GST invoices remain accessible anytime.'}
-                </p>
-                <label className="block text-xs font-medium text-slate-700 pt-1">
-                  Reason (optional)
-                </label>
-                <textarea
-                  rows={2}
-                  value={actionReason}
-                  onChange={(e) => setActionReason(e.target.value)}
-                  placeholder="Share any context for our support team..."
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-900"
-                />
-              </div>
-            )}
 
-            <div className="flex items-center justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setActionModal(null)}
-                className="px-4 py-2 rounded-lg text-xs font-medium text-slate-600 hover:bg-slate-100"
-              >
-                Keep Current
-              </button>
-              <button
-                type="submit"
-                disabled={actionBusy}
-                className={`px-4 py-2 rounded-lg text-xs font-semibold text-white disabled:opacity-60 ${
-                  actionModal.action === 'CANCEL'
-                    ? 'bg-rose-600 hover:bg-rose-700'
-                    : 'bg-emerald-600 hover:bg-emerald-700'
-                }`}
-              >
-                {actionBusy
-                  ? 'Processing...'
-                  : actionModal.action === 'UPGRADE'
-                  ? 'Continue to Checkout'
-                  : `Confirm ${actionModal.action.charAt(0) + actionModal.action.slice(1).toLowerCase()}`}
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
+              {isPlanChange ? (
+                <div className="space-y-3">
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                      Select Target Plan
+                    </label>
+                    <select
+                      required
+                      value={targetPlanId}
+                      onChange={(e) => setTargetPlanId(Number(e.target.value))}
+                      className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2.5 text-sm text-slate-900 dark:text-slate-100"
+                    >
+                      {availablePlans.map((p) => {
+                        const price =
+                          targetCycle === 'YEARLY' ? p.yearlyPricePaise : p.monthlyPricePaise;
+                        const labelSuffix =
+                          Number(p.id) === Number(actionModal.sub.planId) &&
+                          targetCycle === actionModal.sub.billingCycle
+                            ? ' (Current)'
+                            : Number(price) > currentBasePaise
+                            ? ' · Upgrade'
+                            : ' · Downgrade';
+                        return (
+                          <option key={p.id} value={p.id}>
+                            {p.name} — {formatINR(price)}
+                            {targetCycle === 'YEARLY' ? '/yr' : '/mo'}
+                            {labelSuffix}
+                          </option>
+                        );
+                      })}
+                    </select>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    {(['MONTHLY', 'YEARLY'] as const).map((cycle) => (
+                      <button
+                        key={cycle}
+                        type="button"
+                        onClick={() => setTargetCycle(cycle)}
+                        className={`py-2 rounded-lg text-xs font-semibold border transition-colors ${
+                          targetCycle === cycle
+                            ? 'bg-blue-600 text-white border-blue-600'
+                            : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                        }`}
+                      >
+                        {cycle === 'MONTHLY' ? 'Monthly Billing' : 'Yearly (Save 17%)'}
+                      </button>
+                    ))}
+                  </div>
+                  {selectedPlan && (
+                    <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 p-3 space-y-1.5 text-xs">
+                      <div className="flex justify-between text-slate-600 dark:text-slate-300">
+                        <span>Current base price</span>
+                        <span className="font-mono text-slate-900 dark:text-slate-100">
+                          {formatINR(currentBasePaise)}/{actionModal.sub.billingCycle === 'YEARLY' ? 'yr' : 'mo'}
+                        </span>
+                      </div>
+                      <div className="flex justify-between text-slate-600 dark:text-slate-300">
+                        <span>New base price</span>
+                        <span className="font-mono font-semibold text-slate-900 dark:text-slate-100">
+                          {formatINR(selectedBasePaise)}/{targetCycle === 'YEARLY' ? 'yr' : 'mo'}
+                        </span>
+                      </div>
+                      <div className="flex justify-between text-slate-600 dark:text-slate-300 pt-1 border-t border-slate-200 dark:border-slate-700">
+                        <span>Team seat limit</span>
+                        <span className="font-mono text-slate-900 dark:text-slate-100">
+                          {actionModal.sub.seatLimit || '—'} → {selectedPlan.seatLimit || '—'}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 pt-1 leading-relaxed">
+                        {isSameCurrent
+                          ? 'You are already on this plan and billing cycle.'
+                          : isUpgradeTarget
+                          ? 'Upgrades redirect you to secure checkout to pay for the new plan.'
+                          : 'Downgrades switch immediately with no extra checkout required. Updated seat and feature limits take effect right away.'}
+                      </p>
+                    </div>
+                  )}
+                  {!isUpgradeTarget && !isSameCurrent && (
+                    <div>
+                      <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                        Reason (optional)
+                      </label>
+                      <textarea
+                        rows={2}
+                        value={actionReason}
+                        onChange={(e) => setActionReason(e.target.value)}
+                        placeholder="Share any context for our support team..."
+                        className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-xs text-slate-900 dark:text-slate-100"
+                      />
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                    {actionModal.action === 'PAUSE'
+                      ? 'Pausing disables auto-renewal immediately. You can resume anytime from this portal.'
+                      : actionModal.action === 'RESUME'
+                      ? 'Resuming reactivates your subscription and turns auto-renewal back on.'
+                      : 'Cancelling stops future renewals immediately. Paid GST invoices remain accessible anytime.'}
+                  </p>
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 pt-1">
+                    Reason (optional)
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={actionReason}
+                    onChange={(e) => setActionReason(e.target.value)}
+                    placeholder="Share any context for our support team..."
+                    className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-xs text-slate-900 dark:text-slate-100"
+                  />
+                </div>
+              )}
+
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setActionModal(null)}
+                  className="px-4 py-2 rounded-lg text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+                >
+                  Keep Current
+                </button>
+                <button
+                  type="submit"
+                  disabled={actionBusy || Boolean(isSameCurrent)}
+                  className={`px-4 py-2 rounded-lg text-xs font-semibold text-white disabled:opacity-60 ${
+                    actionModal.action === 'CANCEL'
+                      ? 'bg-rose-600 hover:bg-rose-700'
+                      : 'bg-blue-600 hover:bg-blue-700'
+                  }`}
+                >
+                  {actionBusy
+                    ? 'Processing...'
+                    : isPlanChange
+                    ? isUpgradeTarget
+                      ? 'Continue to Checkout'
+                      : 'Confirm Plan Switch'
+                    : `Confirm ${actionModal.action.charAt(0) + actionModal.action.slice(1).toLowerCase()}`}
+                </button>
+              </div>
+            </form>
+          </div>
+        );
+      })()}
 
       {invoiceOrder && (
         <InvoicePreviewModal

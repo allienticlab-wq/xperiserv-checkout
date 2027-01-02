@@ -355,7 +355,13 @@ export const ZohoEasySetupCard: React.FC<ZohoEasySetupCardProps> = ({
                     : 'bg-amber-50 border-amber-300 text-amber-800'
                 }`}
               >
-                {isConnected ? 'Connected ✓' : 'Easy 3-Step Setup'}
+                {isConnected ? (
+                  <span className="inline-flex items-center gap-1">
+                    Connected <Check className="w-3 h-3" />
+                  </span>
+                ) : (
+                  'Easy 3-Step Setup'
+                )}
               </span>
               {gw.isDefault && (
                 <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/35 border border-emerald-300 text-emerald-700 dark:text-emerald-400">
@@ -463,7 +469,7 @@ export const ZohoEasySetupCard: React.FC<ZohoEasySetupCardProps> = ({
                         : 'bg-slate-100 text-slate-800 border border-slate-300'
                     }`}
                   >
-                    {step1Done ? '✓' : '1'}
+                    {step1Done ? <Check className="w-3 h-3" /> : '1'}
                   </span>
                   <span className="font-semibold text-slate-900 dark:text-slate-100">Enter Zoho India Account ID</span>
                 </div>
@@ -545,7 +551,7 @@ export const ZohoEasySetupCard: React.FC<ZohoEasySetupCardProps> = ({
                         : 'bg-slate-100 text-slate-800 border border-slate-300'
                     }`}
                   >
-                    {step2Done ? '✓' : '2'}
+                    {step2Done ? <Check className="w-3 h-3" /> : '2'}
                   </span>
                   <span className="font-semibold text-slate-900 dark:text-slate-100">Create Zoho India App &amp; Paste Keys</span>
                 </div>
@@ -840,7 +846,13 @@ export const ZohoEasySetupCard: React.FC<ZohoEasySetupCardProps> = ({
           >
             <div className="font-semibold flex items-center justify-between">
               <span>
-                {verifyResult.verified ? 'Zoho Payments India Verified ✓' : 'Zoho Connection Notice'}
+                {verifyResult.verified ? (
+                  <span className="inline-flex items-center gap-1">
+                    Zoho Payments India Verified <Check className="w-3.5 h-3.5" />
+                  </span>
+                ) : (
+                  'Zoho Connection Notice'
+                )}
               </span>
               <span className="text-[10px] font-mono opacity-75">
                 {new Date(verifyResult.checkedAt).toLocaleTimeString()}

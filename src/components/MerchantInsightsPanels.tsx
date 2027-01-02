@@ -85,7 +85,7 @@ export function SubscriptionGateBanner({
       </div>
       <div className="space-y-1.5 max-w-lg mx-auto">
         <h3 className="text-lg font-bold text-slate-900 dark:text-white">
-          {expired ? `Renew your plan to restore ${featureName}` : `Upgrade to unlock ${featureName}`}
+          {expired ? `Renew your plan to restore ${featureName}` : `Upgrade to enable ${featureName}`}
         </h3>
         <p className="text-sm text-slate-600 dark:text-slate-300">
           {expired

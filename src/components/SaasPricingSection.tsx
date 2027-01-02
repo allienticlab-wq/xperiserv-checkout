@@ -678,7 +678,7 @@ export const SaasPricingSection: React.FC<SaasPricingSectionProps> = ({
               Simple pricing in INR &amp; USD
             </h2>
             <p className="text-sm text-slate-600">
-              Connect your PayU India and Zoho Payments keys on every plan. Unlock custom white-label domains on Growth and Enterprise.
+              Connect your PayU India and Zoho Payments keys on every plan. Enable custom white-label domains on Growth and Enterprise.
             </p>
             {platformStatus && (
               <p className="text-xs font-mono text-slate-500">
@@ -1071,7 +1071,7 @@ export const SaasPricingSection: React.FC<SaasPricingSectionProps> = ({
                 value={quoteForm.name}
                 onChange={(e) => setQuoteForm({ ...quoteForm, name: e.target.value })}
                 placeholder="Your name"
-                className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-slate-900 focus:bg-white focus:border-blue-600 focus:outline-none"
+                className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-slate-900 focus:bg-white focus:border-blue-600 focus-visible:ring-2 focus-visible:ring-blue-600/25"
               />
             </div>
             <div>
@@ -1082,7 +1082,7 @@ export const SaasPricingSection: React.FC<SaasPricingSectionProps> = ({
                 value={quoteForm.email}
                 onChange={(e) => setQuoteForm({ ...quoteForm, email: e.target.value })}
                 placeholder="name@company.com"
-                className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-slate-900 focus:bg-white focus:border-blue-600 focus:outline-none"
+                className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-slate-900 focus:bg-white focus:border-blue-600 focus-visible:ring-2 focus-visible:ring-blue-600/25"
               />
             </div>
             <div>
@@ -1093,7 +1093,7 @@ export const SaasPricingSection: React.FC<SaasPricingSectionProps> = ({
                 value={quoteForm.companyName}
                 onChange={(e) => setQuoteForm({ ...quoteForm, companyName: e.target.value })}
                 placeholder="Organization Pvt. Ltd."
-                className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-slate-900 focus:bg-white focus:border-blue-600 focus:outline-none"
+                className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-slate-900 focus:bg-white focus:border-blue-600 focus-visible:ring-2 focus-visible:ring-blue-600/25"
               />
             </div>
             <div>
@@ -1103,7 +1103,7 @@ export const SaasPricingSection: React.FC<SaasPricingSectionProps> = ({
                 value={quoteForm.phone}
                 onChange={(e) => setQuoteForm({ ...quoteForm, phone: e.target.value })}
                 placeholder="+91 98XXXXXXXX"
-                className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-slate-900 focus:bg-white focus:border-blue-600 focus:outline-none"
+                className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-slate-900 focus:bg-white focus:border-blue-600 focus-visible:ring-2 focus-visible:ring-blue-600/25"
               />
             </div>
             <div>
@@ -1114,7 +1114,7 @@ export const SaasPricingSection: React.FC<SaasPricingSectionProps> = ({
                 max={100000}
                 value={quoteForm.expectedSeats}
                 onChange={(e) => setQuoteForm({ ...quoteForm, expectedSeats: e.target.value })}
-                className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-slate-900 font-mono focus:bg-white focus:border-blue-600 focus:outline-none"
+                className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-slate-900 font-mono focus:bg-white focus:border-blue-600 focus-visible:ring-2 focus-visible:ring-blue-600/25"
               />
             </div>
             <div>
@@ -1122,7 +1122,7 @@ export const SaasPricingSection: React.FC<SaasPricingSectionProps> = ({
               <select
                 value={quoteForm.monthlyVolume}
                 onChange={(e) => setQuoteForm({ ...quoteForm, monthlyVolume: e.target.value })}
-                className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-slate-900 focus:bg-white focus:border-blue-600 focus:outline-none"
+                className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-slate-900 focus:bg-white focus:border-blue-600 focus-visible:ring-2 focus-visible:ring-blue-600/25"
               >
                 <option value="Under $10k / mo">Under $10k / mo</option>
                 <option value="$10k – $50k / mo">$10k – $50k / mo</option>
@@ -1140,7 +1140,7 @@ export const SaasPricingSection: React.FC<SaasPricingSectionProps> = ({
               value={quoteForm.requirements}
               onChange={(e) => setQuoteForm({ ...quoteForm, requirements: e.target.value })}
               placeholder="Custom domain hostname, PayU / Zoho volume, or SLA targets..."
-              className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-slate-900 focus:bg-white focus:border-blue-600 focus:outline-none"
+              className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-slate-900 focus:bg-white focus:border-blue-600 focus-visible:ring-2 focus-visible:ring-blue-600/25"
             />
           </div>
 

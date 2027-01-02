@@ -74,7 +74,9 @@ import {
   getMerchantDashboardState,
   getOrCreateMerchantWorkspace,
   getPublicMerchantCheckoutSession,
+  listMerchantAbandonedCheckouts,
   listMerchantWorkspacesForAdmin,
+  resendMerchantAbandonedCheckoutReminder,
   resolvePublicTenantByHost,
   resolveWorkspaceByApiKey,
   rotateMerchantApiKey,
@@ -215,8 +217,40 @@ const orderTrackingOtpMap = new Map<
 >();
 
 const app = express();
+app.disable('x-powered-by');
 app.set('trust proxy', 1);
 const PORT = Number(process.env.PORT) || 3000;
+
+// In-memory brute-force protection for password-only Admin login (8 failed attempts / 15 min)
+const adminLoginAttempts = new Map<string, { count: number; resetAt: number }>();
+const ADMIN_LOGIN_MAX_ATTEMPTS = 8;
+const ADMIN_LOGIN_WINDOW_MS = 15 * 60 * 1000;
+
+function getAdminLoginLockoutSeconds(key: string): number {
+  const rec = adminLoginAttempts.get(key);
+  if (!rec) return 0;
+  if (Date.now() > rec.resetAt) {
+    adminLoginAttempts.delete(key);
+    return 0;
+  }
+  if (rec.count < ADMIN_LOGIN_MAX_ATTEMPTS) return 0;
+  return Math.max(1, Math.ceil((rec.resetAt - Date.now()) / 1000));
+}
+
+function recordAdminLoginFailure(key: string) {
+  const now = Date.now();
+  const existing = adminLoginAttempts.get(key);
+  if (!existing || now > existing.resetAt) {
+    adminLoginAttempts.set(key, { count: 1, resetAt: now + ADMIN_LOGIN_WINDOW_MS });
+  } else {
+    existing.count += 1;
+  }
+  if (adminLoginAttempts.size > 500) {
+    for (const [k, v] of adminLoginAttempts.entries()) {
+      if (now > v.resetAt) adminLoginAttempts.delete(k);
+    }
+  }
+}
 
 app.use(
   express.json({
@@ -438,6 +472,14 @@ app.post('/api/v1/auth/admin-login', async (req, res) => {
 
     const normalizedUser = String(userId).trim().toLowerCase();
     const rawPassword = String(password);
+    const rateKey = `${req.ip || '127.0.0.1'}:${normalizedUser}`;
+    const lockoutSeconds = getAdminLoginLockoutSeconds(rateKey);
+    if (lockoutSeconds > 0) {
+      return res.status(429).json({
+        error: `Too many failed sign-in attempts. Please wait ${Math.ceil(lockoutSeconds / 60)} minute(s) before trying again.`,
+        retryAfterSeconds: lockoutSeconds,
+      });
+    }
 
     const envAdminUser = normalizeEnvValue(process.env.ADMIN_USER_ID).toLowerCase() || 'admin@allienticlab.in';
     const envAdminPassword = normalizeEnvValue(process.env.ADMIN_PASSWORD);
@@ -482,6 +524,7 @@ app.post('/api/v1/auth/admin-login', async (req, res) => {
       : verifyPasswordHash(rawPassword, storedHash);
 
     if (!validUser || !validPassword) {
+      recordAdminLoginFailure(rateKey);
       const failCode = !validUser
         ? 'USER_MISMATCH'
         : envAdminPassword
@@ -506,6 +549,8 @@ app.post('/api/v1/auth/admin-login', async (req, res) => {
       });
       return res.status(401).json({ error: 'Invalid Admin User ID or Password' });
     }
+
+    adminLoginAttempts.delete(rateKey);
 
     const targetEmail = isValidCheckoutEmail(normalizedUser)
       ? normalizedUser
@@ -5293,7 +5338,7 @@ app.get('/api/v1/policies', async (_req, res) => {
   }
 });
 
-// Update & Publish Official Xperiserv.in Legal Policies
+// Update & Publish Official Allientic Global Internet Services Legal Policies
 app.put('/api/v1/policies', requireAdminAuth, async (req: AuthRequest, res) => {
   try {
     await ensureSeeded();
@@ -6021,7 +6066,7 @@ app.post('/api/v1/account/subscriptions/:id/action', requireCustomerAuth, async 
       return res.status(400).json({ error: 'Invalid subscription ID' });
     }
     const action = String(req.body?.action || '').toUpperCase();
-    if (!['UPGRADE', 'PAUSE', 'RESUME', 'CANCEL'].includes(action)) {
+    if (!['UPGRADE', 'DOWNGRADE', 'PAUSE', 'RESUME', 'CANCEL'].includes(action)) {
       return res.status(400).json({ error: 'Unsupported subscription action' });
     }
     const result = await handleCustomerSubscriptionAction({
@@ -6820,6 +6865,233 @@ app.post('/api/v1/track/:code/request-refund', async (req, res) => {
     res.status(201).json({ request });
   } catch (error: any) {
     res.status(400).json({ error: error.message || 'Could not submit refund request' });
+  }
+});
+
+// Merchant: Abandoned / Open Checkout Sessions Tracker & Reminder Follow-up
+app.get('/api/v1/account/merchant/abandoned-checkouts', requireCustomerAuth, async (req, res) => {
+  try {
+    const email = (req as any).customerEmail as string;
+    const sessions = await listMerchantAbandonedCheckouts(email, getRequestBaseUrl(req));
+    res.json({ sessions });
+  } catch (error: any) {
+    res.status(500).json({ error: error.message || 'Failed to load abandoned checkouts' });
+  }
+});
+
+app.post('/api/v1/account/merchant/abandoned-checkouts/:id/resend', requireCustomerAuth, async (req, res) => {
+  try {
+    const email = (req as any).customerEmail as string;
+    const sessionId = Number(req.params.id);
+    if (!Number.isInteger(sessionId) || sessionId <= 0) {
+      return res.status(400).json({ error: 'Invalid checkout session ID.' });
+    }
+    const result = await resendMerchantAbandonedCheckoutReminder(
+      email,
+      sessionId,
+      getRequestBaseUrl(req)
+    );
+    res.json(result);
+  } catch (error: any) {
+    res.status(400).json({ error: error.message || 'Could not send checkout reminder' });
+  }
+});
+
+// Superadmin: Production Security & Launch Readiness Checklist (never exposes secret values)
+app.get('/api/v1/superadmin/launch-readiness', requireAdminAuth, async (_req: AuthRequest, res) => {
+  try {
+    const checks: Array<{
+      id: string;
+      category: 'Security' | 'Database' | 'Payments' | 'Email' | 'Platform';
+      title: string;
+      status: 'PASS' | 'WARN' | 'FAIL';
+      detail: string;
+      remediation?: string;
+    }> = [];
+
+    // 1. Encryption Master Key
+    const encKey = normalizeEnvValue(process.env.ENCRYPTION_MASTER_KEY);
+    const encIsPlaceholder =
+      !encKey || encKey === 'replace_with_32_byte_hex_master_key_for_aes_256_gcm';
+    checks.push({
+      id: 'encryption-key',
+      category: 'Security',
+      title: 'AES-256-GCM Master Encryption Key',
+      status: !encIsPlaceholder && encKey.length >= 32 ? 'PASS' : 'WARN',
+      detail: !encIsPlaceholder && encKey.length >= 32
+        ? 'Custom ENCRYPTION_MASTER_KEY is configured.'
+        : 'Using temporary in-memory key — merchant gateway keys reset on container restart.',
+      remediation: !encIsPlaceholder && encKey.length >= 32
+        ? undefined
+        : 'Set a random 64-character hex ENCRYPTION_MASTER_KEY in Easypanel Environment.',
+    });
+
+    // 2. Webhook Signing Secret
+    const whSecret = normalizeEnvValue(process.env.WEBHOOK_SIGNING_SECRET);
+    const whIsDefault = !whSecret || whSecret.includes('default_hmac_sha256_key');
+    checks.push({
+      id: 'webhook-secret',
+      category: 'Security',
+      title: 'Webhook HMAC Signing Secret',
+      status: !whIsDefault && whSecret.length >= 16 ? 'PASS' : 'WARN',
+      detail: !whIsDefault && whSecret.length >= 16
+        ? 'Custom WEBHOOK_SIGNING_SECRET is configured.'
+        : 'Default or empty signing secret detected.',
+      remediation: !whIsDefault && whSecret.length >= 16
+        ? undefined
+        : 'Set a unique WEBHOOK_SIGNING_SECRET in Easypanel Environment.',
+    });
+
+    // 3. Admin Login Protection
+    const envAdminPwd = normalizeEnvValue(process.env.ADMIN_PASSWORD);
+    const otpEnabled = normalizeEnvValue(process.env.ADMIN_REQUIRE_EMAIL_OTP).toLowerCase() === 'true';
+    checks.push({
+      id: 'admin-auth-mode',
+      category: 'Security',
+      title: 'Admin Login & Brute-Force Protection',
+      status: 'PASS',
+      detail: `${otpEnabled ? 'Password + Email OTP' : 'Password-only (CPaaS OTP bypassed)'} · ${envAdminPwd ? 'Managed by ADMIN_PASSWORD env var' : 'Managed by database hash'} · Rate limit: 8 attempts / 15 min.`,
+      remediation: otpEnabled
+        ? undefined
+        : 'Use a strong unique ADMIN_PASSWORD and rotate credentials after setup. Set ADMIN_REQUIRE_EMAIL_OTP=true once Zoho CPaaS is live.',
+    });
+
+    // 4. App URL & HTTPS
+    const appUrl = normalizeEnvValue(process.env.APP_URL);
+    const isHttpsProd = appUrl.startsWith('https://');
+    checks.push({
+      id: 'app-url',
+      category: 'Platform',
+      title: 'Production HTTPS Domain (APP_URL)',
+      status: isHttpsProd ? 'PASS' : 'WARN',
+      detail: isHttpsProd ? `Configured as ${appUrl}.` : 'APP_URL is missing or not using HTTPS.',
+      remediation: isHttpsProd ? undefined : 'Set APP_URL=https://checkout.allienticlab.in in Environment.',
+    });
+
+    // 5. Database Connectivity & Required Tables
+    const dbStart = Date.now();
+    try {
+      await db.execute(sql`SELECT 1`);
+      const latencyMs = Date.now() - dbStart;
+      const tblRes: any = await db.execute(
+        sql`SELECT table_name FROM information_schema.tables WHERE table_schema = current_schema()`
+      );
+      const tblRows: any[] = Array.isArray(tblRes) ? tblRes : tblRes?.rows ?? [];
+      const tableSet = new Set(tblRows.map((r) => String(r?.table_name)));
+      const requiredTables = [
+        'saas_plans',
+        'saas_subscriptions',
+        'merchant_workspaces',
+        'merchant_products',
+        'merchant_orders',
+        'merchant_coupons',
+        'merchant_refund_requests',
+      ];
+      const missing = requiredTables.filter((t) => !tableSet.has(t));
+      checks.push({
+        id: 'database',
+        category: 'Database',
+        title: 'PostgreSQL Connection & Multi-Tenant Schema',
+        status: missing.length === 0 ? 'PASS' : 'FAIL',
+        detail:
+          missing.length === 0
+            ? `Connected (${latencyMs}ms) · All ${requiredTables.length} core SaaS & merchant tables present.`
+            : `Connected (${latencyMs}ms) · Missing tables: ${missing.join(', ')}.`,
+        remediation:
+          missing.length === 0
+            ? undefined
+            : 'Ensure the database user can create tables or run schema migration.',
+      });
+    } catch (err: any) {
+      checks.push({
+        id: 'database',
+        category: 'Database',
+        title: 'PostgreSQL Connection & Multi-Tenant Schema',
+        status: 'FAIL',
+        detail: `Database probe failed: ${err?.cause?.message || err?.message || 'Unreachable'}`,
+        remediation: 'Verify DATABASE_URL and PostgreSQL container health in Easypanel.',
+      });
+    }
+
+    // 6. Payment Gateways
+    try {
+      const gws = await db.select().from(paymentGateways);
+      const enabledGws = gws.filter((g) => g.enabled);
+      checks.push({
+        id: 'gateways',
+        category: 'Payments',
+        title: 'Active Payment Gateways',
+        status: enabledGws.length > 0 ? 'PASS' : 'WARN',
+        detail:
+          enabledGws.length > 0
+            ? `${enabledGws.length} enabled: ${enabledGws.map((g) => g.displayName).join(', ')}.`
+            : 'No payment gateways are currently enabled.',
+        remediation:
+          enabledGws.length > 0
+            ? undefined
+            : 'Enable at least one gateway (PayU India or Zoho Payments) in Gateways settings.',
+      });
+    } catch {
+      checks.push({
+        id: 'gateways',
+        category: 'Payments',
+        title: 'Active Payment Gateways',
+        status: 'WARN',
+        detail: 'Could not read payment gateway status.',
+      });
+    }
+
+    // 7. Outbound Email / Zoho CPaaS
+    try {
+      const mailCfg = await NotificationService.getSavedZohoCpaasConfig();
+      const hasToken = Boolean(mailCfg.sendMailToken);
+      const hasSmtp = Boolean(mailCfg.smtpPassword);
+      checks.push({
+        id: 'email-cpaas',
+        category: 'Email',
+        title: 'Zoho CPaaS / Transactional Email',
+        status: hasToken ? 'PASS' : hasSmtp ? 'WARN' : 'WARN',
+        detail: hasToken
+          ? `HTTPS REST API token configured (Region: ${mailCfg.zohoRegion}, Sender: ${mailCfg.fromEmail}).`
+          : hasSmtp
+            ? `SMTP password only (port 587 may be blocked on VPS). Prefer HTTPS REST token.`
+            : 'No Zoho CPaaS token or SMTP password configured yet (optional while email OTP is disabled).',
+        remediation: hasToken
+          ? undefined
+          : 'Add ZOHO_CPAAS_REGION, ZOHO_CPAAS_SEND_MAIL_TOKEN, and ZOHO_CPAAS_FROM_EMAIL for order & OTP emails over HTTPS port 443.',
+      });
+    } catch {
+      checks.push({
+        id: 'email-cpaas',
+        category: 'Email',
+        title: 'Zoho CPaaS / Transactional Email',
+        status: 'WARN',
+        detail: 'Unable to verify mail configuration.',
+      });
+    }
+
+    // 8. Reverse Proxy & Server Hardening
+    checks.push({
+      id: 'proxy-hardening',
+      category: 'Platform',
+      title: 'Reverse Proxy & HTTP Hardening',
+      status: 'PASS',
+      detail: 'trust proxy enabled · X-Powered-By disabled · keepAliveTimeout 65s · graceful SIGTERM shutdown · HTTP 424 mail error guard.',
+    });
+
+    const passCount = checks.filter((c) => c.status === 'PASS').length;
+    const warnCount = checks.filter((c) => c.status === 'WARN').length;
+    const failCount = checks.filter((c) => c.status === 'FAIL').length;
+    const scorePercent = Math.round(((passCount + warnCount * 0.5) / checks.length) * 100);
+
+    res.json({
+      checkedAt: new Date().toISOString(),
+      scorePercent,
+      summary: { total: checks.length, passCount, warnCount, failCount },
+      checks,
+    });
+  } catch (error: any) {
+    res.status(500).json({ error: error.message || 'Failed to compute launch readiness' });
   }
 });
 

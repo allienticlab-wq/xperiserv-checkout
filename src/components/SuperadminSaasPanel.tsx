@@ -26,8 +26,9 @@ import {
 } from 'lucide-react';
 import { adminFetch } from '../lib/adminAuthClient.ts';
 import { KpiGrowthBadge, computePeriodGrowth } from './KpiGrowthBadge.tsx';
+import { LaunchReadinessPanel } from './LaunchReadinessPanel.tsx';
 
-type SaasAdminTab = 'plans' | 'subscriptions' | 'merchants' | 'services' | 'users' | 'quotes';
+type SaasAdminTab = 'plans' | 'subscriptions' | 'merchants' | 'services' | 'users' | 'quotes' | 'readiness';
 
 interface SuperadminSaasPanelProps {
   initialTab?: SaasAdminTab;
@@ -817,7 +818,8 @@ export const SuperadminSaasPanel: React.FC<SuperadminSaasPanelProps> = ({
             { id: 'services', label: 'Services Provided', icon: Wrench, count: services.length },
             { id: 'users', label: 'User Management', icon: Users, count: usersList.length },
             { id: 'quotes', label: 'Enterprise Quotes', icon: MessageSquare, count: quotesList.length },
-          ] as const
+            { id: 'readiness', label: 'Launch Readiness', icon: ShieldCheck },
+          ] as Array<{ id: SaasAdminTab; label: string; icon: React.ComponentType<{ className?: string }>; count?: number }>
         ).map((item) => {
           const Icon = item.icon;
           const active = tab === item.id;
@@ -831,13 +833,15 @@ export const SuperadminSaasPanel: React.FC<SuperadminSaasPanelProps> = ({
               }}
               className={`inline-flex items-center gap-2 px-4 py-3 text-[13px] border-b-2 transition-colors whitespace-nowrap shrink-0 ${
                 active
-                  ? 'border-blue-600 text-slate-900 font-semibold'
-                  : 'border-transparent text-slate-500 hover:text-slate-900 font-medium'
+                  ? 'border-blue-600 text-slate-900 dark:text-slate-100 font-semibold'
+                  : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 font-medium'
               }`}
             >
-              <Icon className={`w-4 h-4 ${active ? 'text-blue-600' : 'text-slate-400'}`} />
+              <Icon className={`w-4 h-4 ${active ? 'text-blue-600 dark:text-blue-400' : 'text-slate-500 dark:text-slate-400'}`} />
               <span>{item.label}</span>
-              <span className="font-mono text-[11px] text-slate-400">{item.count}</span>
+              {typeof item.count === 'number' && (
+                <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400">{item.count}</span>
+              )}
             </button>
           );
         })}
@@ -1630,6 +1634,8 @@ export const SuperadminSaasPanel: React.FC<SuperadminSaasPanelProps> = ({
               </div>
             </div>
           )}
+
+          {tab === 'readiness' && <LaunchReadinessPanel />}
         </>
       )}
 
@@ -1641,7 +1647,7 @@ export const SuperadminSaasPanel: React.FC<SuperadminSaasPanelProps> = ({
               <h3 className="font-display text-lg font-semibold text-slate-900 dark:text-slate-100">
                 {editingPlan ? `Edit Plan: ${editingPlan.name}` : 'Create SaaS Pricing Plan'}
               </h3>
-              <button type="button" onClick={() => setPlanModalOpen(false)} className="p-1.5 text-slate-400 hover:text-slate-900 dark:hover:text-slate-100">
+              <button type="button" aria-label="Close plan modal" onClick={() => setPlanModalOpen(false)} className="p-2 rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800">
                 <X className="w-4 h-4" />
               </button>
             </div>
@@ -1861,7 +1867,7 @@ export const SuperadminSaasPanel: React.FC<SuperadminSaasPanelProps> = ({
           <form onSubmit={handleCreateService} className="surface-modal rounded-2xl max-w-lg w-full p-6 space-y-4">
             <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-700 pb-3.5">
               <h3 className="font-display text-lg font-semibold text-slate-900 dark:text-slate-100">Add Service Delivery</h3>
-              <button type="button" onClick={() => setServiceModalOpen(false)} className="p-1.5 text-slate-400 hover:text-slate-900 dark:hover:text-slate-100">
+              <button type="button" aria-label="Close service modal" onClick={() => setServiceModalOpen(false)} className="p-2 rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800">
                 <X className="w-4 h-4" />
               </button>
             </div>
@@ -1919,7 +1925,7 @@ export const SuperadminSaasPanel: React.FC<SuperadminSaasPanelProps> = ({
           <form onSubmit={handleCreateUser} className="surface-modal rounded-2xl max-w-md w-full p-6 space-y-4">
             <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-700 pb-3.5">
               <h3 className="font-display text-lg font-semibold text-slate-900 dark:text-slate-100">Add Platform User</h3>
-              <button type="button" onClick={() => setUserModalOpen(false)} className="p-1.5 text-slate-400 hover:text-slate-900 dark:hover:text-slate-100">
+              <button type="button" aria-label="Close user modal" onClick={() => setUserModalOpen(false)} className="p-2 rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800">
                 <X className="w-4 h-4" />
               </button>
             </div>
@@ -1966,8 +1972,9 @@ export const SuperadminSaasPanel: React.FC<SuperadminSaasPanelProps> = ({
               </div>
               <button
                 type="button"
+                aria-label="Close suspend modal"
                 onClick={() => setSuspendTarget(null)}
-                className="p-1.5 text-slate-400 hover:text-slate-900 dark:hover:text-slate-100"
+                className="p-2 rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800"
               >
                 <X className="w-4 h-4" />
               </button>

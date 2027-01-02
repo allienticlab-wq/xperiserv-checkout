@@ -773,8 +773,8 @@ export const MerchantConnectPanel: React.FC<MerchantConnectPanelProps> = ({
                 type="text"
                 value={brandForm.brandName}
                 onChange={(e) => setBrandForm({ ...brandForm, brandName: e.target.value })}
-                placeholder="Acme Global"
-                className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 px-3 py-2 text-slate-900 dark:text-slate-100 focus:bg-white dark:focus:bg-slate-900 focus:border-blue-600 focus:outline-none"
+                placeholder="Kaveri Studio"
+                className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 px-3 py-2 text-slate-900 dark:text-slate-100 focus:bg-white dark:focus:bg-slate-900 focus:border-blue-600 focus-visible:ring-2 focus-visible:ring-blue-600/25"
               />
             </div>
             <div>
@@ -838,8 +838,8 @@ export const MerchantConnectPanel: React.FC<MerchantConnectPanelProps> = ({
                   onChange={(e) =>
                     setBrandForm({ ...brandForm, merchantLegalName: e.target.value })
                   }
-                  placeholder="Acme Commerce Pvt. Ltd."
-                  className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 px-3 py-2 text-slate-900 dark:text-slate-100 focus:bg-white dark:focus:bg-slate-900 focus:border-blue-600 focus:outline-none"
+                  placeholder="Kaveri Commerce Pvt. Ltd."
+                  className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 px-3 py-2 text-slate-900 dark:text-slate-100 focus:bg-white dark:focus:bg-slate-900 focus:border-blue-600 focus-visible:ring-2 focus-visible:ring-blue-600/25"
                 />
               </div>
               <div>

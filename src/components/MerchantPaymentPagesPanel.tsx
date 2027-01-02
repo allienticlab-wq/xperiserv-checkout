@@ -288,7 +288,7 @@ export const MerchantPaymentPagesPanel: React.FC<MerchantPaymentPagesPanelProps>
                 value={form.title}
                 onChange={(e) => setForm({ ...form, title: e.target.value })}
                 placeholder="e.g. Monthly Design Retainer"
-                className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-slate-900 dark:text-slate-100 focus:bg-white dark:focus:bg-slate-900 focus:border-blue-500 focus:outline-none"
+                className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-slate-900 dark:text-slate-100 focus:bg-white dark:focus:bg-slate-900 focus:border-blue-500 focus-visible:ring-2 focus-visible:ring-blue-600/25"
               />
             </div>
             <div>
@@ -298,7 +298,7 @@ export const MerchantPaymentPagesPanel: React.FC<MerchantPaymentPagesPanelProps>
                 value={form.slug}
                 onChange={(e) => setForm({ ...form, slug: e.target.value })}
                 placeholder="monthly-retainer"
-                className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 font-mono text-slate-900 dark:text-slate-100 focus:bg-white dark:focus:bg-slate-900 focus:border-blue-500 focus:outline-none"
+                className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 font-mono text-slate-900 dark:text-slate-100 focus:bg-white dark:focus:bg-slate-900 focus:border-blue-500 focus-visible:ring-2 focus-visible:ring-blue-600/25"
               />
             </div>
             <div className="md:col-span-2">
@@ -308,7 +308,7 @@ export const MerchantPaymentPagesPanel: React.FC<MerchantPaymentPagesPanelProps>
                 value={form.description}
                 onChange={(e) => setForm({ ...form, description: e.target.value })}
                 placeholder="What the buyer is paying for..."
-                className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-slate-900 dark:text-slate-100 focus:bg-white dark:focus:bg-slate-900 focus:border-blue-500 focus:outline-none"
+                className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-slate-900 dark:text-slate-100 focus:bg-white dark:focus:bg-slate-900 focus:border-blue-500 focus-visible:ring-2 focus-visible:ring-blue-600/25"
               />
             </div>
 
@@ -317,7 +317,7 @@ export const MerchantPaymentPagesPanel: React.FC<MerchantPaymentPagesPanelProps>
               <select
                 value={form.pricingMode}
                 onChange={(e) => setForm({ ...form, pricingMode: e.target.value as any })}
-                className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-slate-900 dark:text-slate-100 focus:outline-none"
+                className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-slate-900 dark:text-slate-100 focus-visible:ring-2 focus-visible:ring-blue-600/25"
               >
                 <option value="ONE_TIME">One-Time Fixed Price</option>
                 <option value="RECURRING">Recurring Subscription</option>
@@ -331,7 +331,7 @@ export const MerchantPaymentPagesPanel: React.FC<MerchantPaymentPagesPanelProps>
                 <select
                   value={form.currency}
                   onChange={(e) => setForm({ ...form, currency: e.target.value as 'INR' | 'USD' })}
-                  className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 font-mono text-slate-900 dark:text-slate-100 focus:outline-none"
+                  className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 font-mono text-slate-900 dark:text-slate-100 focus-visible:ring-2 focus-visible:ring-blue-600/25"
                 >
                   <option value="INR">INR (₹)</option>
                   <option value="USD">USD ($)</option>
@@ -342,7 +342,7 @@ export const MerchantPaymentPagesPanel: React.FC<MerchantPaymentPagesPanelProps>
                 <select
                   value={form.gatewayCode}
                   onChange={(e) => setForm({ ...form, gatewayCode: e.target.value as any })}
-                  className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-slate-900 dark:text-slate-100 focus:outline-none"
+                  className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-slate-900 dark:text-slate-100 focus-visible:ring-2 focus-visible:ring-blue-600/25"
                 >
                   <option value="PAYU">PayU India</option>
                   <option value="ZOHO_PAYMENTS">Zoho Payments</option>

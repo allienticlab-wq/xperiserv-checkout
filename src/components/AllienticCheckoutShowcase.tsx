@@ -543,15 +543,15 @@ export const AllienticCheckoutShowcase: React.FC<AllienticCheckoutShowcaseProps>
                         <input
                           type="text"
                           defaultValue="Rohan Kulkarni"
-                          className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-slate-900 focus:bg-white focus:outline-none"
+                          className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-slate-900 focus:bg-white focus-visible:ring-2 focus-visible:ring-blue-600/25"
                         />
                       </div>
                       <div>
                         <label className="block text-slate-600 font-medium mb-1">Email</label>
                         <input
                           type="email"
-                          defaultValue="rohan@example.com"
-                          className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-slate-900 focus:bg-white focus:outline-none"
+                          defaultValue="rohan@kaveristudio.in"
+                          className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-slate-900 focus:bg-white focus-visible:ring-2 focus-visible:ring-blue-600/25"
                         />
                       </div>
                     </div>

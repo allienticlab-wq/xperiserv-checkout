@@ -1026,7 +1026,13 @@ export const PayGlocalEasySetupCard: React.FC<PayGlocalEasySetupCardProps> = ({
                           : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-100'
                       }`}
                     >
-                      {authMode === 'API_KEY' ? 'Active ✓' : 'Use API Key'}
+                      {authMode === 'API_KEY' ? (
+                        <span className="inline-flex items-center gap-1">
+                          Active <Check className="w-3 h-3" />
+                        </span>
+                      ) : (
+                        'Use API Key'
+                      )}
                     </button>
                   </div>
 
@@ -1166,7 +1172,13 @@ export const PayGlocalEasySetupCard: React.FC<PayGlocalEasySetupCardProps> = ({
           >
             <div className="flex items-center justify-between gap-2">
               <span className="font-semibold">
-                {verifyResult.verified ? 'Verified ✓' : 'Needs attention'}
+                {verifyResult.verified ? (
+                  <span className="inline-flex items-center gap-1">
+                    Verified <Check className="w-3.5 h-3.5" />
+                  </span>
+                ) : (
+                  'Needs attention'
+                )}
               </span>
               <span className="text-[10px] font-mono opacity-75">{verifyResult.checkedAt}</span>
             </div>
